@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mvvm documentation</title>
+<style>
+  :root {
+    --bg: #fbfbfa;
+    --fg: #1d1d1f;
+    --muted: #63636b;
+    --line: #e4e4e0;
+    --code-bg: #f2f2ee;
+    --accent: #2f5bd3;
+    --accent-soft: #e8eefc;
+    --note-bg: #fff8e1;
+    --note-line: #e9cf72;
+    --comment: #7b7f87;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416;
+      --fg: #e8e8ea;
+      --muted: #9a9aa3;
+      --line: #2a2a2f;
+      --code-bg: #1d1d21;
+      --accent: #8aa8ff;
+      --accent-soft: #1e2640;
+      --note-bg: #2a2412;
+      --note-line: #6b5a1e;
+      --comment: #7f8590;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --fg: #e8e8ea; --muted: #9a9aa3; --line: #2a2a2f;
+    --code-bg: #1d1d21; --accent: #8aa8ff; --accent-soft: #1e2640;
+    --note-bg: #2a2412; --note-line: #6b5a1e; --comment: #7f8590;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1080px; margin: 0 auto; }
+  nav {
+    position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+    padding: 40px 16px 40px 24px; font-size: 14px; border-right: 1px solid var(--line);
+  }
+  nav .brand { font-weight: 700; font-size: 18px; margin-bottom: 4px; }
+  nav .tag { color: var(--muted); font-size: 12px; margin-bottom: 24px; }
+  nav a { display: block; color: var(--muted); text-decoration: none; padding: 3px 0; }
+  nav a:hover { color: var(--accent); }
+  main { padding: 40px 48px 120px; min-width: 0; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 24px; margin: 64px 0 12px; letter-spacing: -0.01em; scroll-margin-top: 24px; }
+  h3 { font-size: 17px; margin: 32px 0 8px; }
+  p, ul, ol { margin: 0 0 14px; }
+  li { margin-bottom: 4px; }
+  .lead { font-size: 18px; color: var(--muted); max-width: 60ch; }
+  a { color: var(--accent); }
+  code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  :not(pre) > code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 14px 16px; overflow-x: auto; margin: 0 0 18px;
+  }
+  pre .c { color: var(--comment); }
+  .file { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); margin: 0 0 4px; }
+  .note {
+    background: var(--note-bg); border: 1px solid var(--note-line);
+    padding: 10px 14px; border-radius: 8px; margin: 0 0 18px; font-size: 15px;
+  }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 18px; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  .principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 24px 0; }
+  .principles div { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 15px; }
+  .principles b { display: block; margin-bottom: 2px; }
+  .flow { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; margin: 24px 0 8px; font-size: 14px; }
+  .flow .box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; flex: 1 1 140px; background: var(--bg); }
+  .flow .box b { display: block; }
+  .flow .box span { color: var(--muted); font-size: 13px; }
+  .flow .box.hl { border-color: var(--accent); background: var(--accent-soft); }
+  .flow .arrow { display: flex; align-items: center; justify-content: center; padding: 0 8px; color: var(--muted); font-size: 12px; text-align: center; flex: 0 0 auto; }
+  .caption { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: 1fr; }
+    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 16px; }
+    nav .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    main { padding: 24px 16px 80px; }
+    h1 { font-size: 28px; }
+    .flow { flex-direction: column; }
+    .flow .arrow { padding: 6px 0; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand">mvvm</div>
+  <div class="tag">working name · draft 0.1</div>
+  <div class="links">
+    <a href="#overview">Overview</a>
+    <a href="#quick-start">Quick start</a>
+    <a href="#model">Model</a>
+    <a href="#viewmodel">ViewModel</a>
+    <a href="#view">View</a>
+    <a href="#templates">Templates</a>
+    <a href="#reactivity">Reactivity</a>
+    <a href="#inputs">Inputs</a>
+    <a href="#di">Dependency injection</a>
+    <a href="#gallery">Gallery and stories</a>
+    <a href="#annotations">Annotations and agents</a>
+    <a href="#testing">Testing</a>
+    <a href="#open-questions">Open questions</a>
+  </div>
+</nav>
+
+<main>
+
+<h1 id="overview">mvvm</h1>
+<p class="lead">A small TypeScript frontend framework built on MVVM. Views are light DOM web components, ViewModels are interfaces, and dependency injection is resolved at build time.</p>
+
+<div class="principles">
+  <div><b>View knows only an interface</b>A view depends on a ViewModel <em>interface</em>. The implementation lives elsewhere and can be swapped for a mock.</div>
+  <div><b>Compile-time DI</b>A Vite plugin reads your types and generates a plain container, similar to Dagger or Wire. Nothing is resolved by reflection at runtime.</div>
+  <div><b>Web standards</b>Views are custom elements rendered into light DOM using lit-html style tagged templates.</div>
+  <div><b>Observable state</b>Models and ViewModels are proxies (as in Valtio or MobX). Views re-render when the data they read changes.</div>
+  <div><b>Gallery for free</b>Stories are mocked ViewModels. The gallery renders every component in every state on a single canvas.</div>
+  <div><b>Agent friendly</b>Annotations made in the gallery are stored as files, so a coding agent can pick them up and act on them.</div>
+</div>
+
+<div class="flow">
+  <div class="box"><b>View</b><span>custom element, <code>render(vm)</code></span></div>
+  <div class="arrow">InjectEvent<br>→</div>
+  <div class="box hl"><b>Container</b><span>generated by the Vite plugin</span></div>
+  <div class="arrow">creates<br>→</div>
+  <div class="box"><b>ViewModel impl</b><span>implements the interface</span></div>
+  <div class="arrow">uses<br>→</div>
+  <div class="box"><b>Model</b><span>stores, services, APIs</span></div>
+</div>
+<p class="caption">In the gallery, a story provides a mock in place of the ViewModel implementation. The view itself does not change.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>npm install mvvm</code></pre>
+<p class="file">vite.config.ts</p>
+<pre><code>import { defineConfig } from "vite";
+import mvvm from "mvvm/vite";
+
+export default defineConfig({
+  plugins: [mvvm({ container: "src/app.container.ts" })],
+});</code></pre>
+<p class="file">src/main.ts</p>
+<pre><code>import { mount } from "mvvm";
+import { createContainer } from "virtual:mvvm/container";
+
+mount(document.body, createContainer());</code></pre>
+<p class="file">index.html</p>
+<pre><code>&lt;body&gt;
+  &lt;todo-list&gt;&lt;/todo-list&gt;
+  &lt;script type="module" src="/src/main.ts"&gt;&lt;/script&gt;
+&lt;/body&gt;</code></pre>
+<p>The rest of this page builds that <code>&lt;todo-list&gt;</code> component.</p>
+
+<h2 id="model">Model</h2>
+<p>The model holds application state and talks to the outside world. A model is any class. Extend <code>Observable</code> so that views can react to its changes.</p>
+<p class="file">src/todos/TodoStore.ts</p>
+<pre><code>import { Observable } from "mvvm";
+
+export interface Todo { id: string; title: string; done: boolean }
+
+export interface TodoApi {
+  list(): Promise&lt;Todo[]&gt;;
+}
+
+export class TodoStore extends Observable {
+  todos: Todo[] = [];
+
+  constructor(private api: TodoApi) { super(); }
+
+  async load() { this.todos = await this.api.list(); }
+
+  add(title: string) {
+    this.todos.push({ id: crypto.randomUUID(), title, done: false });
+  }
+
+  toggle(id: string) {
+    const todo = this.todos.find((t) =&gt; t.id === id);
+    if (todo) todo.done = !todo.done;
+  }
+}</code></pre>
+
+<h2 id="viewmodel">ViewModel</h2>
+<p>A ViewModel is split into two parts:</p>
+<ul>
+  <li><b>Interface</b>: the contract the view renders from. It contains display-ready data and commands, and has no knowledge of where the data comes from.</li>
+  <li><b>Implementation</b>: a class that <code>implements</code> the interface and gets its dependencies through its constructor.</li>
+</ul>
+<p class="file">src/todos/TodoList.ts</p>
+<pre><code>import type { Todo } from "./TodoStore";
+
+export interface TodoListViewModel {
+  readonly items: readonly Todo[];
+  readonly remaining: number;
+  readonly loading: boolean;
+  draft: string;
+  add(): void;
+}</code></pre>
+<p class="file">src/todos/TodoListViewModelImpl.ts</p>
+<pre><code>import { Observable, type OnConnect } from "mvvm";
+import type { TodoListViewModel } from "./TodoList";
+import { TodoStore } from "./TodoStore";
+
+export class TodoListViewModelImpl extends Observable
+  implements TodoListViewModel, OnConnect {
+
+  draft = "";
+  loading = false;
+
+  constructor(private store: TodoStore) { super(); }
+
+  get items() { return this.store.todos; }
+  get remaining() { return this.items.filter((t) =&gt; !t.done).length; }
+
+  async connected() {        <span class="c">// called when the element is attached</span>
+    this.loading = true;
+    await this.store.load();
+    this.loading = false;
+  }
+
+  add() {
+    if (!this.draft.trim()) return;
+    this.store.add(this.draft.trim());
+    this.draft = "";
+  }
+}</code></pre>
+<p>The lifecycle hooks are optional interfaces: <code>OnConnect.connected()</code> and <code>OnDisconnect.disconnected()</code>.</p>
+
+<h2 id="view">View</h2>
+<p>A view is a custom element. It is typed with its ViewModel interface and implements a single method, <code>render(vm)</code>.</p>
+<p class="file">src/todos/TodoList.ts (continued)</p>
+<pre><code>import { View, html, repeat } from "mvvm";
+
+export class TodoList extends View&lt;TodoListViewModel&gt; {
+  static tag = "todo-list";
+
+  render(vm: TodoListViewModel) {
+    if (vm.loading) return html`&lt;p&gt;Loading…&lt;/p&gt;`;
+
+    return html`
+      &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
+        &lt;input .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
+        &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
+      &lt;/form&gt;
+      &lt;ul&gt;
+        ${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`
+          &lt;li&gt;&lt;todo-item .todo=${t}&gt;&lt;/todo-item&gt;&lt;/li&gt;
+        `)}
+      &lt;/ul&gt;
+      &lt;p&gt;${vm.remaining} left&lt;/p&gt;
+    `;
+  }
+}</code></pre>
+<ul>
+  <li><b>Light DOM.</b> Views render as children of the element, with no shadow root. Global CSS, forms and accessibility tooling work as usual. Scope styles using the tag name: <code>todo-list ul { … }</code> or <code>@scope (todo-list)</code>.</li>
+  <li><b>Registration.</b> The Vite plugin finds every <code>View</code> subclass and calls <code>customElements.define(tag, …)</code> for it.</li>
+  <li><b>No slots.</b> Light DOM has no <code>&lt;slot&gt;</code>. To pass content into a view, give it a template as an <a href="#inputs">input</a>.</li>
+</ul>
+
+<h2 id="templates">Templates</h2>
+<p>The syntax follows lit-html. Templates are parsed once, and later renders update only the parts that changed.</p>
+<table>
+  <tr><th>Syntax</th><th>Meaning</th></tr>
+  <tr><td><code>${value}</code></td><td>Text content, a nested template, or an array of templates</td></tr>
+  <tr><td><code>attr=${v}</code></td><td>Sets an attribute</td></tr>
+  <tr><td><code>.prop=${v}</code></td><td>Sets a property (use this to pass objects to child views)</td></tr>
+  <tr><td><code>?attr=${bool}</code></td><td>Toggles a boolean attribute</td></tr>
+  <tr><td><code>@event=${fn}</code></td><td>Adds an event listener</td></tr>
+  <tr><td><code>repeat(items, key, fn)</code></td><td>Keyed list rendering</td></tr>
+</table>
+
+<h2 id="reactivity">Reactivity</h2>
+<ul>
+  <li><code>Observable</code> (a base class) and <code>observable(obj)</code> (for plain objects) return deep proxies. Nested objects and arrays are tracked as well.</li>
+  <li>While <code>render(vm)</code> runs, the view records which properties it reads. A change to any of them schedules a re-render. Re-renders are batched in a microtask, so several changes cause a single render.</li>
+  <li>Getters act as computed values: they are cached until something they depend on changes.</li>
+  <li>Outside views, use <code>watch(() =&gt; expr, callback)</code> or <code>effect(fn)</code>. Both return a dispose function.</li>
+</ul>
+<pre><code>import { observable, watch } from "mvvm";
+
+const state = observable({ count: 0 });
+const stop = watch(() =&gt; state.count, (n) =&gt; console.log(n));
+state.count++;   <span class="c">// logs 1</span>
+stop();</code></pre>
+
+<h2 id="inputs">Inputs</h2>
+<p>A parent passes data to a child view through inputs. Declare their shape as the second type parameter of <code>View</code>. The element exposes them as properties, and the ViewModel implementation receives them as an observable <code>Inputs&lt;T&gt;</code> object.</p>
+<p class="file">src/todos/TodoItem.ts</p>
+<pre><code>export interface TodoItemViewModel {
+  readonly title: string;
+  readonly done: boolean;
+  toggle(): void;
+}
+
+export class TodoItem extends View&lt;TodoItemViewModel, { todo: Todo }&gt; {
+  static tag = "todo-item";
+
+  render(vm: TodoItemViewModel) {
+    return html`
+      &lt;label class=${vm.done ? "done" : ""}&gt;
+        &lt;input type="checkbox" .checked=${vm.done} @change=${() =&gt; vm.toggle()}&gt;
+        ${vm.title}
+      &lt;/label&gt;
+    `;
+  }
+}
+
+export class TodoItemViewModelImpl extends Observable implements TodoItemViewModel {
+  constructor(private inputs: Inputs&lt;{ todo: Todo }&gt;, private store: TodoStore) { super(); }
+
+  get title() { return this.inputs.todo.title; }
+  get done() { return this.inputs.todo.done; }
+  toggle() { this.store.toggle(this.inputs.todo.id); }
+}</code></pre>
+<p>Inputs exist only to connect a view to its own ViewModel. Stories mock the ViewModel directly and do not use inputs.</p>
+
+<h2 id="di">Dependency injection</h2>
+
+<h3>Bindings</h3>
+<p>The container file lists bindings. Concrete classes need no binding: they are constructed through their constructor, as with Dagger's <code>@Inject</code> constructors. Interfaces need an explicit binding, because TypeScript interfaces do not exist at runtime.</p>
+<p class="file">src/app.container.ts</p>
+<pre><code>import { bind, singleton, provide } from "mvvm/di";
+
+export default [
+  bind&lt;TodoListViewModel&gt;().to(TodoListViewModelImpl),
+  bind&lt;TodoItemViewModel&gt;().to(TodoItemViewModelImpl),
+  bind&lt;TodoApi&gt;().to(HttpTodoApi).singleton(),
+  singleton(TodoStore),
+  provide((): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL })),
+];</code></pre>
+<table>
+  <tr><th>Helper</th><th>Meaning</th></tr>
+  <tr><td><code>bind&lt;I&gt;().to(C)</code></td><td>Resolve interface <code>I</code> with class <code>C</code></td></tr>
+  <tr><td><code>singleton(C)</code></td><td>One instance of <code>C</code> for the whole app</td></tr>
+  <tr><td><code>provide(fn)</code></td><td>Factory function. Its parameters are injected and its return type is the binding</td></tr>
+</table>
+<p>By default every request creates a new instance. That suits ViewModels, where each element gets its own. Stores and services are usually <code>singleton</code>.</p>
+
+<h3>Compilation</h3>
+<p>The Vite plugin uses the TypeScript compiler API to read the container file, constructor parameter types and each <code>View&lt;VM&gt;</code> type argument. From these it generates plain code:</p>
+<p class="file">virtual:mvvm/container (generated, simplified)</p>
+<pre><code>export function createContainer() {
+  let todoStore, todoApi;
+  const getTodoApi = () =&gt; (todoApi ??= new HttpTodoApi(getConfig()));
+  const getTodoStore = () =&gt; (todoStore ??= observe(new TodoStore(getTodoApi())));
+
+  return {
+    "todos/TodoList#TodoListViewModel": (el) =&gt; new TodoListViewModelImpl(getTodoStore()),
+    "todos/TodoItem#TodoItemViewModel": (el) =&gt; new TodoItemViewModelImpl(el.inputs, getTodoStore()),
+  };
+}</code></pre>
+<p>Problems are reported as build errors, both in the dev server overlay and in <code>vite build</code>:</p>
+<ul>
+  <li>no binding for an interface</li>
+  <li>more than one binding for the same type</li>
+  <li>a dependency cycle (the error shows the whole chain)</li>
+  <li>a constructor parameter that cannot be resolved, such as a primitive with no <code>provide</code></li>
+</ul>
+
+<h3>Injection into views</h3>
+<p>Views never import the container. When an element connects, it dispatches a synchronous, bubbling <code>InjectEvent</code> carrying the token of its ViewModel interface. The nearest provider above it in the DOM handles the event and sets the instance. Because the event is synchronous, the ViewModel is available as soon as <code>dispatchEvent</code> returns.</p>
+<pre><code><span class="c">// inside View.connectedCallback (simplified)</span>
+const event = new InjectEvent(this.constructor.vm, this);
+this.dispatchEvent(event);
+if (!event.instance) throw new Error(`No provider for ${event.token}`);
+this.vm = event.instance;</code></pre>
+<p><code>mount(root, container)</code> installs the top-level provider. Any subtree can override bindings with <code>provide(element, overrides)</code>. The gallery uses this mechanism to inject mocks.</p>
+
+<h2 id="gallery">Gallery and stories</h2>
+<p>A story is a ViewModel object, typically a plain object that satisfies the interface. Because the view only knows the interface, any state can be shown without a backend, without fixtures and without sitting through loading states.</p>
+<p class="file">src/todos/TodoList.stories.ts</p>
+<pre><code>import { stories } from "mvvm/gallery";
+import { TodoList, type TodoListViewModel } from "./TodoList";
+
+const base: TodoListViewModel = {
+  items: [], remaining: 0, loading: false, draft: "",
+  add() {},
+};
+
+export default stories(TodoList, {
+  empty: base,
+  loading: { ...base, loading: true },
+  withItems: {
+    ...base,
+    remaining: 1,
+    items: [
+      { id: "1", title: "Buy milk", done: false },
+      { id: "2", title: "Write docs", done: true },
+    ],
+  },
+}, {
+  <span class="c">// ViewModels for child views rendered inside these stories</span>
+  nested: {
+    TodoItem: ({ todo }) =&gt; ({ title: todo.title, done: todo.done, toggle() {} }),
+  },
+});</code></pre>
+<ul>
+  <li>Stories are type checked against the interface. If the interface changes, every story that no longer matches fails to compile.</li>
+  <li>Story objects are wrapped in <code>observable()</code>, so interacting with a story works: typing into the input updates <code>draft</code>.</li>
+  <li>A story can also be a function that returns a ViewModel, for stateful scenarios.</li>
+  <li>Child views use the ViewModel factory from <code>nested</code>. If none is given, they fall back to their own <code>default</code> story.</li>
+</ul>
+<h3>The canvas</h3>
+<p>Run <code>vite</code> and open <code>/__gallery</code>. The plugin collects every <code>*.stories.ts</code> file and lays the stories out on a zoomable canvas: one row per component and one frame per story. Frames can be set to viewport presets (mobile, tablet, desktop), opened alone in focus mode, and they update through HMR.</p>
+
+<h2 id="annotations">Annotations and agents</h2>
+<p>In the gallery, press <kbd>A</kbd> and click an element or drag a box over a frame, then write a note. Annotations are saved next to the component and are meant to be committed:</p>
+<p class="file">src/todos/TodoList.annotations.json</p>
+<pre><code>[
+  {
+    "id": "a1",
+    "story": "withItems",
+    "target": { "selector": "ul &gt; li:nth-child(2)", "rect": [24, 96, 320, 32] },
+    "text": "Done items should be struck through and greyed out.",
+    "status": "open",
+    "createdAt": "2026-11-03T10:00:00Z"
+  }
+]</code></pre>
+<p>Annotations are plain files, so a coding agent can work through them:</p>
+<pre><code>npx mvvm annotations                    <span class="c"># list open annotations with the related view, interface and story files</span>
+npx mvvm screenshot TodoList/withItems  <span class="c"># render a story headlessly to a PNG</span>
+npx mvvm annotations resolve a1 --note "Added .done styles"</code></pre>
+<p>The loop: a human annotates, the agent edits the view, ViewModel or story, checks the result with a screenshot and marks the annotation resolved. The human then reviews it in the gallery and closes or reopens it. <code>npx mvvm mcp</code> exposes the same commands as an MCP server.</p>
+
+<h2 id="testing">Testing</h2>
+<p>ViewModel implementations are plain classes, so they can be tested without a DOM:</p>
+<pre><code>const vm = new TodoListViewModelImpl(new TodoStore(fakeApi));
+vm.draft = "Buy milk";
+vm.add();
+expect(vm.remaining).toBe(1);
+expect(vm.draft).toBe("");</code></pre>
+<p>Views can be tested with a mock ViewModel, and existing stories can be reused:</p>
+<pre><code>import { renderStory } from "mvvm/testing";
+import stories from "./TodoList.stories";
+
+const el = renderStory(stories.withItems);
+expect(el.querySelectorAll("li")).toHaveLength(2);</code></pre>
+
+<h2 id="open-questions">Open questions</h2>
+<div class="note">These are decisions we still need to make before implementation starts.</div>
+<ol>
+  <li><b>Name.</b> "mvvm" is a placeholder.</li>
+  <li><b>Auto-binding.</b> Should an interface with exactly one implementing class bind automatically, without <code>bind&lt;I&gt;().to(C)</code>?</li>
+  <li><b>Templates.</b> Use lit-html directly as the renderer, or write our own with the same syntax and built-in dependency tracking?</li>
+  <li><b>Tag names.</b> Keep <code>static tag</code>, or derive the tag from the class name (<code>TodoList</code> → <code>todo-list</code>)?</li>
+  <li><b>Scopes.</b> Is "transient" and "singleton" enough, or do we need scopes per route or per subtree, such as a dialog?</li>
+  <li><b>Where annotations live.</b> Next to the component (as shown), or in a single <code>.mvvm/</code> directory?</li>
+  <li><b>SSR.</b> Out of scope for v1?</li>
+</ol>
+
+</main>
+</div>
+</body>
+</html>
