@@ -173,11 +173,10 @@
   <tr><td>ViewModel implementation</td><td><code>Props</code>, <code>Factory</code>, <code>Lazy</code></td><td>Makes it observable, constructs it once per container, or once per view element when it takes <code>Props</code></td></tr>
   <tr><td>Model</td><td><code>OnStart</code>, <code>OnStop</code>, <code>Lazy</code>, <code>Snapshot</code></td><td>Makes it observable, constructs it once per container, starts and stops it, transfers its state after SSR</td></tr>
   <tr><td>Stories</td><td><code>Meta</code>, <code>Story</code>, <code>UIStory</code>, <code>nest</code></td><td>Shows them on the gallery canvas and lets tests reuse them</td></tr>
-  <tr><td>Entry point</td><td><code>mount</code></td><td>Creates the root view element, or adopts the server-rendered one</td></tr>
+  <tr><td><code>index.html</code></td><td>nothing (the root element's tag)</td><td>Adds the script that defines every element, so the root element upgrades itself</td></tr>
 </table>
 <p>A typical project layout:</p>
 <pre><code>src/
-  main.ts                      <span class="c"># 5. entry point</span>
   TodoApp.ts                   <span class="c"># root view element</span>
   TodoApp.container.ts         <span class="c"># 1. root container</span>
   ui/
@@ -192,6 +191,7 @@
     TodoEditor.ts
     TodoEditor.container.ts    <span class="c"># nested container, one per editor</span>
 .mvvm/                         <span class="c"># open gallery annotations, one file each</span>
+index.html                     <span class="c"># 5. the root element</span>
 vite.config.ts</code></pre>
 
 <h2 id="api">Framework API</h2>
@@ -276,11 +276,8 @@ export function unsafeHTML(markup: string): Template;</code></pre>
 <pre><code>export function createRef&lt;E extends Element&gt;(): Ref&lt;E&gt;;
 export interface Ref&lt;E extends Element&gt; { readonly value: E | null }</code></pre>
 
-<h4 id="api-mount"><code>mount</code> and <code>override</code></h4>
-<pre><code><span class="c">/** Create the root view element in `target`, or adopt the server-rendered one already there. */</span>
-export function mount&lt;P extends object&gt;(view: ViewElementClass&lt;object, P&gt;, target: Element, props?: P): HTMLElement;
-
-<span class="c">/** Replace bindings for everything inside `root`. Used by the gallery and tests. */</span>
+<h4 id="api-override"><code>override</code></h4>
+<pre><code><span class="c">/** Replace bindings for everything inside `root`. Used by the gallery and tests. */</span>
 export function override(root: Element, bindings: Binding[]): Dispose;</code></pre>
 
 <h3>mvvm/di</h3>
@@ -640,7 +637,7 @@ export class TodoModel implements OnStart {
 }</code></pre>
 
 <h2 id="together"><span class="n">5.</span>Putting it together</h2>
-<p>Add the plugin, write the root view element, and mount it.</p>
+<p>Add the plugin, write the root view element, and put its tag in the page.</p>
 <p class="file">vite.config.ts</p>
 <pre><code>import { defineConfig } from "vite";
 import mvvm from "mvvm/vite";
@@ -664,20 +661,17 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
     `;
   }
 }</code></pre>
-<p class="file">src/main.ts</p>
-<pre><code>import { mount } from "mvvm";
-import { TodoApp } from "./TodoApp";
-
-mount(TodoApp, document.body);</code></pre>
 <p class="file">index.html</p>
 <pre><code>&lt;body&gt;
-  &lt;script type="module" src="/src/main.ts"&gt;&lt;/script&gt;
+  &lt;x-todo-app&gt;&lt;/x-todo-app&gt;
 &lt;/body&gt;</code></pre>
+<p>There is no entry point and no <code>mount()</code>. A view element creates everything it needs when it connects: its container, its ViewModel, its DOM. The plugin adds the script that defines the elements to <code>index.html</code>, and the browser upgrades <code>&lt;x-todo-app&gt;</code> like any custom element. Props of the root are attributes (<code>&lt;x-todo-app locale="cs"&gt;</code>). The element in <code>index.html</code> is also how the plugin knows which container is the root, for <a href="#gallery">container stories</a>.</p>
+<p>An app that needs code to run first (error reporting, polyfills) can still have a <code>main.ts</code> and import it from <code>index.html</code>. It just does not need to do anything for the framework.</p>
 
 <h3>What happens at runtime</h3>
 <ol>
   <li><b>Build.</b> The Vite plugin scans the sources, places every component, ViewModel and model in a container, generates the containers, writes <code>static tag</code>, the ViewModel token and the container into each component class, makes the container classes observable, precompiles the templates, and registers the elements.</li>
-  <li><b>Mount.</b> <code>mount(TodoApp, document.body)</code> creates <code>&lt;x-todo-app&gt;</code> in <code>body</code>, or adopts the one the server rendered there.</li>
+  <li><b>Upgrade.</b> The generated script defines the elements, and the browser upgrades the <code>&lt;x-todo-app&gt;</code> already in the page, whether it is empty or was rendered by the server.</li>
   <li><b>Start.</b> <code>&lt;x-todo-app&gt;</code> connects, creates its container and starts it. <code>TodoModel</code> is built, and its <code>start()</code> begins loading.</li>
   <li><b>Resolve.</b> The element dispatches an <code>InjectEvent</code> for its own ViewModel, and its container answers. The event is synchronous, so the ViewModel is there as soon as <code>dispatchEvent</code> returns.</li>
   <li><b>Render.</b> <code>render(vm, props)</code> runs, and the view records which properties it read. <code>&lt;x-todo-list&gt;</code> connects, and its <code>InjectEvent</code> bubbles up to <code>&lt;x-todo-app&gt;</code>, whose container builds the <code>TodoListViewModel</code> on first use.</li>
@@ -1062,7 +1056,7 @@ export const FromApi: Story&lt;TodoListViewModel&gt; = {
 <ul>
   <li><b>Type checked.</b> Stories are checked against the interface. If the interface changes, every story that no longer matches fails to compile.</li>
   <li><b>Interactive.</b> Mock objects are made observable, so interacting with a story works: typing into the input updates <code>draft</code>.</li>
-  <li><b>Two kinds of story.</b> A <code>vm</code> story shows one exact state with a mock. A <code>container</code> story runs the real containers with some bindings replaced (usually the API) and starts them before rendering, which shows the real ViewModels and models working together. It uses the root container (that of the view element passed to <code>mount()</code>) and the component's own, if it has one.</li>
+  <li><b>Two kinds of story.</b> A <code>vm</code> story shows one exact state with a mock. A <code>container</code> story runs the real containers with some bindings replaced (usually the API) and starts them before rendering, which shows the real ViewModels and models working together. It uses the root container (that of the view element in <code>index.html</code>) and the component's own, if it has one.</li>
   <li><b>Inside a nested container.</b> A component that needs a nested container's bindings, such as <code>TodoTitleField</code>, is shown with a <code>vm</code> mock, or as part of a story of the element that owns the container.</li>
   <li><b>Child view elements</b> get their ViewModel from <code>nested</code>. If none is given, they fall back to the first story of their own stories module.</li>
   <li><b>Variants.</b> <code>variantOf</code> puts a proposed version next to its base in a labelled set. <code>component</code> renders it with another class, typically a subclass that overrides <code>render</code>. To adopt the winner, move its code into the base component and delete the variant export. This is a cheap way for an agent to offer alternatives.</li>
@@ -1157,7 +1151,7 @@ Done items should be struck through and greyed out.</code></pre>
 }</code></pre>
 
 <h3>3. Hydration</h3>
-<p>The server-side render leaves small comment markers where the template's dynamic parts are. In the browser, <code>mount()</code> finds the server-rendered root element, and each view element's first render adopts the existing DOM by walking those markers instead of creating new nodes. In development, a first render that would produce different markup is reported as a hydration mismatch. Shadow roots are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>).</p>
+<p>The server-side render leaves small comment markers where the template's dynamic parts are. In the browser, a view element that connects with server-rendered children adopts them: its first render walks the existing DOM along those markers instead of creating new nodes. In development, a first render that would produce different markup is reported as a hydration mismatch. Shadow roots are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>).</p>
 
 <h3>Missing browser APIs</h3>
 <p>Lightpanda is not a full browser. Where it lacks an API that components commonly call, the framework installs a harmless stand-in for the server render, so the render completes, and logs a warning naming the API and the element that called it. For example:</p>
