@@ -245,15 +245,32 @@ describe("view elements", () => {
     expect(vm.count).toBe(6);
   });
 
-  it("re-renders a view only once for several changes", async () => {
+  it("updates a view only once for several changes", async () => {
     const root = mountRoot();
     const panel = mount("x-counter-panel", undefined, root);
     const button = panel.querySelector("button")!;
+    const updates: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => updates.push(...records));
+    observer.observe(panel.querySelector(".count")!, { characterData: true, subtree: true, childList: true });
     button.click();
     button.click();
     button.click();
     await flush();
-    expect(counterPanelRenders.count).toBe(2);
+    await Promise.resolve();
+    observer.disconnect();
+    expect(text(panel, ".count")).toBe("3");
+    expect(updates).toHaveLength(1);
+  });
+
+  it("updates only the parts that read changed data, without calling render() again", async () => {
+    const root = mountRoot();
+    const panel = mount("x-counter-panel", undefined, root);
+    const renders = counterPanelRenders.count;
+    panel.querySelector("button")!.click();
+    await flush();
+    expect(text(panel, ".count")).toBe("1");
+    expect(text(panel, ".doubled")).toBe("2");
+    expect(counterPanelRenders.count).toBe(renders);
   });
 });
 

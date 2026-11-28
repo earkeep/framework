@@ -7,8 +7,8 @@
 export type Dispose = () => void;
 
 export interface Observer {
-  /** What it read, with the run (epoch) that last read it. */
-  deps: Map<Dep, number>;
+  /** What it read, with the run (epoch) that last read it. Created on the first tracked read. */
+  deps: Map<Dep, number> | null;
   epoch: number;
   /** Computed values propagate at once; effects may be deferred to the end of a batch. */
   readonly eager: boolean;
@@ -45,10 +45,11 @@ export function track(target: object, key: PropertyKey) {
 export function trackDep(dep: Dep) {
   const observer = active;
   if (!observer) return;
-  const seen = observer.deps.get(dep);
+  const deps = (observer.deps ??= new Map());
+  const seen = deps.get(dep);
   if (seen === observer.epoch) return;
   if (seen === undefined) dep.add(observer);
-  observer.deps.set(dep, observer.epoch);
+  deps.set(dep, observer.epoch);
 }
 
 export function trigger(target: object, key: PropertyKey) {
@@ -111,6 +112,7 @@ export function untracked<T>(fn: () => T): T {
 }
 
 function cleanup(observer: Observer) {
+  if (!observer.deps) return;
   for (const dep of observer.deps.keys()) dep.delete(observer);
   observer.deps.clear();
 }
@@ -124,7 +126,7 @@ export function runTracked<T, A = undefined>(observer: Observer, fn: (arg: A) =>
     return fn(arg as A);
   } finally {
     active = previous;
-    for (const [dep, seen] of observer.deps) {
+    if (observer.deps) for (const [dep, seen] of observer.deps) {
       if (seen !== epoch) {
         dep.delete(observer);
         observer.deps.delete(dep);
@@ -139,11 +141,11 @@ export function stopObserver(observer: Observer) {
 
 /** An observer that calls `onChange` when anything it read changes. */
 export function createObserver(onChange: () => void): Observer {
-  return { deps: new Map(), epoch: 0, eager: false, notify: onChange };
+  return { deps: null, epoch: 0, eager: false, notify: onChange };
 }
 
 class Computed<T> implements Observer {
-  deps = new Map<Dep, number>();
+  deps: Map<Dep, number> | null = null;
   epoch = 0;
   readonly eager = true;
   dirty = true;
@@ -184,7 +186,7 @@ export function withScope<T>(scope: Dispose[], fn: () => T): T {
 }
 
 class Effect implements Observer {
-  deps = new Map<Dep, number>();
+  deps: Map<Dep, number> | null = null;
   epoch = 0;
   readonly eager = false;
   running = false;

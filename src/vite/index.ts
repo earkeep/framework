@@ -378,6 +378,22 @@ interface Edit {
   text: string;
 }
 
+/** Expressions that cannot read observable state: they are passed as values, not thunks. */
+function readsNothing(e: ts.Expression): boolean {
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  return (
+    ts.isArrowFunction(e) ||
+    ts.isFunctionExpression(e) ||
+    ts.isStringLiteral(e) ||
+    ts.isNumericLiteral(e) ||
+    ts.isNoSubstitutionTemplateLiteral(e) ||
+    ts.isIdentifier(e) ||
+    e.kind === ts.SyntaxKind.TrueKeyword ||
+    e.kind === ts.SyntaxKind.FalseKeyword ||
+    e.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
 /** `html` tagged templates → `__ekHtml(__ekT0, [values])`, with the markup scanned now instead of at runtime. */
 function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>): string | undefined {
   const local = new Set<string>();
@@ -407,7 +423,9 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
         return;
       }
       const name = `__ekT${hoisted.length}`;
-      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(scanned.html)}, ${JSON.stringify(scanned.names)}, ${JSON.stringify(scanned.kinds)});`);
+      const expressions = ts.isNoSubstitutionTemplateLiteral(tpl) ? [] : tpl.templateSpans.map((span) => span.expression);
+      const lazy = expressions.map((e) => (readsNothing(e) ? 0 : 1));
+      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(scanned.html)}, ${JSON.stringify(scanned.names)}, ${JSON.stringify(scanned.kinds)}${lazy.some(Boolean) ? `, ${JSON.stringify(lazy)}` : ""});`);
       helpers.add("__ekCompiled");
       helpers.add("__ekHtml");
       const start = node.getStart();
@@ -418,6 +436,11 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
         tpl.templateSpans.forEach((span, i) => {
           const last = i === tpl.templateSpans.length - 1;
           edits.push({ pos: span.expression.end, end: span.literal.end, text: last ? "])" : ", " });
+          if (lazy[i]) {
+            // A thunk: the part evaluates it in its own reactive scope.
+            edits.push({ pos: span.expression.getStart(), text: "() => (" });
+            edits.push({ pos: span.expression.end, text: ")" });
+          }
           visit(span.expression);
         });
       }

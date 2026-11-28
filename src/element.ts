@@ -1,5 +1,5 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
-import { render as renderTemplate, type Template } from "./template.ts";
+import { render as renderTemplate, unrender, type Template } from "./template.ts";
 import { reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
@@ -138,6 +138,7 @@ abstract class BaseElement extends HTMLElement {
       this.#connected = false;
       live.delete(this);
       stopObserver(this.#observer);
+      if (this.#shadowRoot || !(this.constructor as typeof BaseElement).shadow) unrender(this.renderRoot);
       this.teardown();
     }));
   }

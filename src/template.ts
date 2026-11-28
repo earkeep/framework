@@ -14,6 +14,8 @@ import { scheduleRender } from "./scheduler.ts";
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Scanned {
   readonly __compiled: true;
+  /** For each value, 1 when the compiler passed it as a thunk to evaluate in the part's own reactive scope. */
+  lazy?: readonly number[];
   /** Filled on first use. */
   prepared?: Prepared;
 }
@@ -131,9 +133,11 @@ interface Prepared {
 const prepared = new WeakMap<object, Prepared>();
 
 /** Called by code the Vite plugin generates for an `html` template. */
-export function compiled(html: string, names: string[], kinds: Scanned["kinds"]): CompiledTemplate {
-  return { html, names, kinds, __compiled: true };
+export function compiled(html: string, names: string[], kinds: Scanned["kinds"], lazy?: number[]): CompiledTemplate {
+  return { html, names, kinds, lazy, __compiled: true };
 }
+
+const lazyOf = (result: TemplateResult) => (result.strings as CompiledTemplate).lazy;
 
 /** Called by code the Vite plugin generates in place of an `html` tagged template. */
 export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Template {
@@ -234,8 +238,19 @@ const LIVE = new Set(["value", "checked", "selected"]);
 
 const UNSET = Symbol("unset");
 
-class AttrPart {
+class AttrPart implements Observer {
   private last: unknown = UNSET;
+  // Bound to thunks: the part evaluates them in its own reactive scope and updates itself when they change.
+  private src: readonly unknown[] | null = null;
+  private srcOffset = 0;
+  private srcLazy: readonly number[] | null = null;
+  private dirty = false;
+  private job: (() => void) | null = null;
+  deps: Map<Set<Observer>, number> | null = null;
+  epoch = 0;
+  get eager() {
+    return false;
+  }
   private listener: ((e: Event) => void) | null = null;
   private handler: unknown;
   private kind: "attr" | "prop" | "bool" | "event" | "ref";
@@ -317,9 +332,56 @@ class AttrPart {
     }
   }
 
-  dispose() {
-    if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
+  /** Take values[offset..offset+count), some of them thunks, and keep them up to date. */
+  bind(values: readonly unknown[], offset: number, lazy: readonly number[]) {
+    this.src = values;
+    this.srcOffset = offset;
+    this.srcLazy = lazy;
+    this.refresh();
   }
+
+  unbind() {
+    if (!this.src) return;
+    this.src = null;
+    stopObserver(this);
+  }
+
+  notify() {
+    if (this.dirty || !this.src) return;
+    this.dirty = true;
+    scheduleRender((this.job ??= () => {
+      if (this.dirty && this.src) this.refresh();
+    }));
+  }
+
+  private refresh() {
+    this.dirty = false;
+    const resolved = runTracked(this, resolveAttr, this);
+    untracked(() => this.set(resolved, 0));
+  }
+
+  resolve(): unknown[] {
+    const out = new Array(this.count);
+    const { src, srcOffset, srcLazy } = this;
+    for (let i = 0; i < this.count; i++) {
+      const v = src![srcOffset + i];
+      out[i] = srcLazy![srcOffset + i] ? (v as () => unknown)() : v;
+    }
+    return out;
+  }
+
+  dispose() {
+    this.unbind();
+    if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
+    if (this.listener) {
+      this.el.removeEventListener(this.key, this.listener);
+      this.listener = null;
+    }
+  }
+}
+
+function resolveAttr(part: AttrPart): unknown[] {
+  return part.resolve();
 }
 
 function setRef(ref: unknown, el: Element | null) {
@@ -380,13 +442,24 @@ class TemplateInstance {
     }
   }
 
-  update(values: readonly unknown[]) {
+  update(values: readonly unknown[], lazy?: readonly number[]) {
     const offsets = this.prepared.offsets;
     const parts = this.parts;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      if (part instanceof AttrPart) part.set(values, offsets[i]);
-      else part.set(values[offsets[i]]);
+      const o = offsets[i];
+      if (part instanceof AttrPart) {
+        if (lazy && anyLazy(lazy, o, part.count)) part.bind(values, o, lazy);
+        else {
+          part.unbind();
+          part.set(values, o);
+        }
+      } else if (lazy && lazy[o]) {
+        part.bindThunk(values[o] as () => unknown);
+      } else {
+        part.unbindThunk();
+        part.set(values[o], false);
+      }
     }
   }
 
@@ -408,28 +481,48 @@ class ChildPart implements Part {
   content: Content = { kind: "empty" };
   /** Set while hydrating: the next set() adopts the DOM between the markers. */
   hydrating = false;
-  // An item of repeat() renders in its own reactive scope, so a change to what it read re-renders only that item.
-  // The part is the observer itself, to keep large lists light.
+  // A part can update itself, in its own reactive scope: bound to a thunk from a compiled template, or
+  // rendering an item of repeat(). Then only what read the changed data updates. The part is the observer
+  // itself, to keep large lists light.
+  source: ((part: ChildPart) => unknown) | null = null;
+  thunk: (() => unknown) | null = null;
   itemRender: ((item: unknown, index: number) => unknown) | null = null;
   itemValue: unknown;
   itemIndex = 0;
   private dirty = false;
-  private itemDeps: Map<Set<Observer>, number> | null = null;
   private job: (() => void) | null = null;
+  deps: Map<Set<Observer>, number> | null = null;
   epoch = 0;
   get eager() {
     return false;
   }
-  get deps(): Map<Set<Observer>, number> {
-    return (this.itemDeps ??= new Map());
-  }
 
   notify() {
-    if (this.dirty || !this.itemRender) return;
+    if (this.dirty || !this.source) return;
     this.dirty = true;
     scheduleRender((this.job ??= () => {
-      if (this.dirty && this.itemRender) this.runItem();
+      // A thunk that re-ran on its own keeps the items of a list it returns (see setKeyed).
+      if (this.dirty && this.source) this.refresh(this.source === evalThunk);
     }));
+  }
+
+  private refresh(own: boolean) {
+    this.dirty = false;
+    const value = runTracked(this, this.source!, this);
+    untracked(() => this.set(value, own));
+  }
+
+  bindThunk(thunk: () => unknown) {
+    this.thunk = thunk;
+    this.source = evalThunk;
+    this.refresh(false);
+  }
+
+  unbindThunk() {
+    if (this.source !== evalThunk) return;
+    this.source = null;
+    this.thunk = null;
+    stopObserver(this);
   }
 
   constructor(
@@ -438,7 +531,8 @@ class ChildPart implements Part {
     private options: RenderOptions,
   ) {}
 
-  set(value: unknown) {
+  /** `own`: the value comes from this part's thunk re-running on its own, not from its template re-rendering. */
+  set(value: unknown, own = false) {
     if (this.hydrating) {
       this.hydrating = false;
       try {
@@ -457,17 +551,17 @@ class ChildPart implements Part {
     } else if (value instanceof TemplateResult) {
       const p = prepare(value.strings);
       if (this.content.kind === "template" && this.content.instance.prepared === p) {
-        this.content.instance.update(value.values);
+        this.content.instance.update(value.values, lazyOf(value));
       } else {
         this.clear();
         const instance = new TemplateInstance(p, this.options);
         const fragment = instance.create();
-        instance.update(value.values);
+        instance.update(value.values, lazyOf(value));
         this.insert(fragment);
         this.content = { kind: "template", instance };
       }
     } else if (value instanceof RepeatResult) {
-      this.setKeyed(value);
+      this.setKeyed(value, own);
     } else if (value instanceof UnsafeHTMLResult) {
       if (this.content.kind === "html" && this.content.markup === value.markup) return;
       this.clear();
@@ -504,18 +598,26 @@ class ChildPart implements Part {
     this.itemRender = render;
     this.itemValue = value;
     this.itemIndex = index;
-    this.runItem();
+    this.source = renderItemOf;
+    this.refresh(false);
   }
 
-  private runItem() {
-    this.dirty = false;
-    const result = runTracked(this, renderItemOf, this);
-    untracked(() => this.set(result));
+  /**
+   * Keep an item without rendering it again, when the list changed but not the template that made it:
+   * the render function comes from the same render, so it would give the same result. An item rendered
+   * with its index renders again when the index changes.
+   */
+  keepItem(render: (item: unknown, index: number) => unknown, value: unknown, index: number) {
+    if (this.itemValue !== value || (render.length > 1 && this.itemIndex !== index)) return this.renderItem(render, value, index);
+    this.itemRender = render;
+    this.itemIndex = index;
   }
 
   private stopItem() {
+    this.source = null;
     this.itemRender = null;
-    if (this.itemDeps) stopObserver(this);
+    this.thunk = null;
+    stopObserver(this);
   }
 
   private insert(node: Node) {
@@ -543,7 +645,7 @@ class ChildPart implements Part {
     while (parts.length > items.length) parts.pop()!.remove();
   }
 
-  private setKeyed(result: RepeatResult) {
+  private setKeyed(result: RepeatResult, own: boolean) {
     const newKeys = result.keys;
     const newLen = newKeys.length;
     if (newLen > 1) {
@@ -574,11 +676,15 @@ class ChildPart implements Part {
     let oldEnd = oldLen - 1;
     let newEnd = newLen - 1;
     while (start <= oldEnd && start <= newEnd && oldKeys[start] === newKeys[start]) {
-      (parts[start] = oldParts[start]).renderItem(render, items[start], start);
+      const part = (parts[start] = oldParts[start]);
+      if (own) part.keepItem(render, items[start], start);
+      else part.renderItem(render, items[start], start);
       start++;
     }
     while (oldEnd >= start && newEnd >= start && oldKeys[oldEnd] === newKeys[newEnd]) {
-      (parts[newEnd] = oldParts[oldEnd]).renderItem(render, items[newEnd], newEnd);
+      const part = (parts[newEnd] = oldParts[oldEnd]);
+      if (own) part.keepItem(render, items[newEnd], newEnd);
+      else part.renderItem(render, items[newEnd], newEnd);
       oldEnd--;
       newEnd--;
     }
@@ -626,7 +732,8 @@ class ChildPart implements Part {
           continue;
         }
         const part = parts[j];
-        part.renderItem(render, items[j], j);
+        if (own) part.keepItem(render, items[j], j);
+        else part.renderItem(render, items[j], j);
         if (stay && (s < 0 || stay[s] !== j - start)) part.moveBefore(ref);
         else s--;
       }
@@ -718,7 +825,7 @@ class ChildPart implements Part {
       const live = adopt(p.template.content, nodes, this.end);
       instance.bind(this.start.parentNode!, live);
       for (const part of instance.parts) if (part instanceof ChildPart) part.hydrating = true;
-      instance.update(value.values);
+      instance.update(value.values, lazyOf(value));
       this.content = { kind: "template", instance };
       return true;
     }
@@ -806,6 +913,15 @@ function condenseWhitespace(root: Node) {
     }
     n = next;
   }
+}
+
+function anyLazy(lazy: readonly number[], offset: number, count: number): boolean {
+  for (let i = 0; i < count; i++) if (lazy[offset + i]) return true;
+  return false;
+}
+
+function evalThunk(part: ChildPart): unknown {
+  return part.thunk!();
 }
 
 function renderItemOf(part: ChildPart): unknown {
@@ -951,5 +1067,8 @@ export function render(value: unknown, container: Element | ShadowRoot | Documen
 /** Dispose refs of what was rendered into `container`. */
 export function unrender(container: Node) {
   const part = roots.get(container);
-  part?.dispose();
+  if (!part) return;
+  roots.delete(container);
+  // Stop every binding and remove what was rendered; rendering again starts fresh.
+  part.remove();
 }
