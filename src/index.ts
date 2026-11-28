@@ -3,6 +3,7 @@ export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, Compone
 export type { ContainerModule } from "./container.ts";
 export { override, containerOf } from "./container.ts";
 export { watch, effect, selector, batch } from "./reactivity.ts";
+export { flushNow as renderNow } from "./scheduler.ts";
 export type { Dispose } from "./reactivity.ts";
 export { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef } from "./template.ts";
 export type { Template, Ref } from "./template.ts";

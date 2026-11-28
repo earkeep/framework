@@ -264,6 +264,15 @@ export function effect(fn: () =&gt; void): Dispose;
 export function batch&lt;T&gt;(fn: () =&gt; T): T;
 export type Dispose = () =&gt; void;</code></pre>
 
+<h4 id="api-render-now"><code>renderNow</code></h4>
+<p>Runs the updates waiting for the next microtask now. A template's event handler already ends with it; call it where code must see the DOM drawn before it goes on, such as a dialog that opens on a click with the focus in its content: shown inside the click, a modal's focus is the pointer's and draws no focus ring, as it would a microtask later.</p>
+<pre><code>export function renderNow(): void;
+
+<span class="c">// In a click listener of the element's own</span>
+this.open = true;
+renderNow();
+this.#dialog.showModal();</code></pre>
+
 <h4 id="api-selector"><code>selector</code></h4>
 <p>A test for "is this the current one?" that notifies only the keys that changed. When <code>source()</code> changes from one key to another, only what asked about those two keys updates, however many asked.</p>
 <pre><code>export function selector&lt;K&gt;(source: () =&gt; K): (key: K) =&gt; boolean;

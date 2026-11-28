@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, selector, type Template } from "@earkeep/framework";
+import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, selector, renderNow, type Template } from "@earkeep/framework";
 import { render, flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
 import { captureErrors, text } from "./helpers";
@@ -537,6 +537,13 @@ describe("re-rendering", () => {
     expect(text(el, "p")).toBe("x");
     await Promise.resolve();
     await Promise.resolve();
+    expect(text(el, "p")).toBe("y");
+  });
+
+  it("re-renders at once when asked to with renderNow", () => {
+    const { el, vm } = show({ a: "x" }, (s) => html`<p>${s.a}</p>`);
+    vm.a = "y";
+    renderNow();
     expect(text(el, "p")).toBe("y");
   });
 
