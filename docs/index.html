@@ -1064,7 +1064,20 @@ stop();</code></pre>
   <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.06</td><td>1.19</td><td>1.19</td><td>1.79</td><td>1.64</td><td>1.09</td></tr>
   <tr><td><b>Against Solid, over three runs</b> <span class="c">(geometric mean)</span></td><td>1.00</td><td>1.13</td><td>1.12</td><td>1.70</td><td>1.57</td><td>1.03</td></tr>
 </table>
-<p>Results move a few percent from run to run, so the last row averages three full runs on a quiet machine. Earkeep is faster than Solid at partial updates and selection, and within 3 to 8% of it elsewhere.</p>
+<p>Results move a few percent from run to run, so the last row averages three full runs on a quiet machine. Against the fastest of these frameworks, <code>bench/parity.sh</code> runs three more rounds of Earkeep, Solid and hand-written code, each started on a quiet machine. Averaged over them, Earkeep is within 2% of Solid overall and within 8% on every benchmark:</p>
+<table>
+  <tr><th>Benchmark</th><th>Earkeep against Solid</th></tr>
+  <tr><td>create rows</td><td>0.99</td></tr>
+  <tr><td>replace all rows</td><td>1.03</td></tr>
+  <tr><td>partial update</td><td>1.02</td></tr>
+  <tr><td>select row</td><td>0.96</td></tr>
+  <tr><td>swap rows</td><td>1.03</td></tr>
+  <tr><td>remove row</td><td>1.01</td></tr>
+  <tr><td>create many rows</td><td>1.06</td></tr>
+  <tr><td>append rows</td><td>1.08</td></tr>
+  <tr><td>clear rows</td><td>1.04</td></tr>
+  <tr><td><b>Geometric mean</b></td><td>1.02</td></tr>
+</table>
 <p>The Earkeep app is written the way these docs teach: a view element, a ViewModel class and a model class per row, with <code>repeat()</code>, and <code>selector()</code> for the selected row as Solid's app uses <code>createSelector</code>. What makes it fast:</p>
 <ul>
   <li><b>Fine-grained updates.</b> Each dynamic part of a compiled template tracks what it reads, so editing a label updates one text node, without calling <code>render()</code>.</li>
