@@ -17,7 +17,32 @@ export interface Observer {
   readonly eager: boolean;
   notify(): void;
 }
-type Dep = Set<Observer>;
+/**
+ * The observers of one value. Most values have one observer (a template part, an effect), which is kept
+ * inline; a Set is made for a second one.
+ */
+export class Dep {
+  one: Observer | null = null;
+  many: Set<Observer> | null = null;
+
+  get size(): number {
+    return this.many ? this.many.size : this.one ? 1 : 0;
+  }
+
+  add(observer: Observer) {
+    if (this.many) this.many.add(observer);
+    else if (!this.one) this.one = observer;
+    else if (this.one !== observer) {
+      this.many = new Set([this.one, observer]);
+      this.one = null;
+    }
+  }
+
+  delete(observer: Observer) {
+    if (this.many) this.many.delete(observer);
+    else if (this.one === observer) this.one = null;
+  }
+}
 
 let active: Observer | null = null;
 /** Dependencies the active observer read for the first time in its current run. */
@@ -39,7 +64,7 @@ export function depOf(target: object, key: PropertyKey): Dep {
   let deps = targets.get(target);
   if (!deps) targets.set(target, (deps = new Map()));
   let dep = deps.get(key);
-  if (!dep) deps.set(key, (dep = new Set()));
+  if (!dep) deps.set(key, (dep = new Dep()));
   return dep;
 }
 
@@ -82,21 +107,21 @@ export function trigger(target: object, key: PropertyKey) {
 }
 
 export function triggerDep(dep: Dep) {
-  if (!dep.size) return;
-  // Mark every computed first, then run effects: they never see a half-updated state.
-  if (dep.size === 1) {
-    for (const observer of dep) {
-      batchDepth++;
-      try {
-        schedule(observer);
-      } finally {
-        endBatch();
-      }
+  const one = dep.one;
+  if (one) {
+    batchDepth++;
+    try {
+      schedule(one);
+    } finally {
+      endBatch();
     }
     return;
   }
+  if (!dep.many?.size) return;
+  // Mark every computed first, then run effects: they never see a half-updated state.
+  const observers = [...dep.many];
   batch(() => {
-    for (const observer of [...dep]) schedule(observer);
+    for (const observer of observers) schedule(observer);
   });
 }
 
@@ -292,6 +317,21 @@ export function watch<T>(read: () => T, onChange: (value: T, previous: T) => voi
   });
 }
 
+/** A key's observers in a selector: the key leaves the table when its last observer does. */
+class KeyDep<K> extends Dep {
+  constructor(
+    private table: Map<K, Dep>,
+    private key: K,
+  ) {
+    super();
+  }
+
+  delete(observer: Observer) {
+    super.delete(observer);
+    if (!this.size && this.table.get(this.key) === this) this.table.delete(this.key);
+  }
+}
+
 /**
  * `isSelected(key)`, true for the key `source()` returns. When the source changes, only what asked about
  * the previous or the new key is notified: selecting one row of a thousand updates two rows.
@@ -300,7 +340,6 @@ export function selector<K>(source: () => K): (key: K) => boolean {
   const byKey = new Map<K, Dep>();
   let current: K;
   let started = false;
-  let live = 0;
   const watcher: Observer = {
     deps: null,
     dep: null,
@@ -326,14 +365,7 @@ export function selector<K>(source: () => K): (key: K) => boolean {
     }
     if (active) {
       let dep = byKey.get(key);
-      if (!dep) {
-        // Drop keys nobody follows any more, now and then, so the table does not grow with every key ever asked.
-        if (byKey.size > 2 * live + 64) {
-          for (const [k, d] of byKey) if (!d.size) byKey.delete(k);
-          live = byKey.size;
-        }
-        byKey.set(key, (dep = new Set()));
-      }
+      if (!dep) byKey.set(key, (dep = new KeyDep(byKey, key)));
       trackDep(dep);
     }
     return Object.is(key, current);
@@ -602,7 +634,7 @@ function observeField(instance: object, key: string, initial: unknown, enumerabl
     enumerable,
     configurable: true,
     get() {
-      if (active) trackDep((dep ??= new Set()));
+      if (active) trackDep((dep ??= new Dep()));
       return value !== null && typeof value === "object" ? wrap(value) : value;
     },
     set(next: unknown) {

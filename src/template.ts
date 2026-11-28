@@ -8,7 +8,7 @@ export interface Template {
 }
 
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
-import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
+import { itemsOf, pauseTracking, type Dep, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { flushNow, scheduleFlush } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 
@@ -330,8 +330,8 @@ class AttrPart implements Observer {
   private srcOffset = 0;
   private srcLazy: readonly number[] | null = null;
   private dirty = false;
-  deps: Map<Set<Observer>, number> | null = null;
-  dep: Set<Observer> | null = null;
+  deps: Map<Dep, number> | null = null;
+  dep: Dep | null = null;
   depEpoch = 0;
   epoch = 0;
   get eager() {
@@ -637,8 +637,8 @@ class ChildPart implements Part {
   itemValue: unknown;
   itemIndex = 0;
   private dirty = false;
-  deps: Map<Set<Observer>, number> | null = null;
-  dep: Set<Observer> | null = null;
+  deps: Map<Dep, number> | null = null;
+  dep: Dep | null = null;
   depEpoch = 0;
   epoch = 0;
   get eager() {
