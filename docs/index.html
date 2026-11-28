@@ -1044,25 +1044,28 @@ stop();</code></pre>
 <p>The <code>bench/</code> folder runs the duration benchmarks of <a href="https://github.com/krausest/js-framework-benchmark">js-framework-benchmark</a> against Earkeep and other frameworks on one machine, with the same keyed table app in each, the official warmups and CPU throttling, and durations from the click to the end of rendering in a Chrome trace. Median milliseconds of 15 samples (25 for select row), Chrome on an Apple laptop:</p>
 <table>
   <tr><th>Benchmark</th><th>Solid 1.9</th><th>Svelte 5</th><th>Vue 3.5</th><th>Lit 3.3</th><th>React 19</th><th>Earkeep</th></tr>
-  <tr><td>create rows <span class="c">(1,000 rows)</span></td><td>22.5</td><td>22.3</td><td>23.5</td><td>24.7</td><td>23.4</td><td>22.4</td></tr>
-  <tr><td>replace all rows <span class="c">(1,000 rows)</span></td><td>24.6</td><td>24.6</td><td>27.6</td><td>70.3</td><td>30.6</td><td>25.2</td></tr>
-  <tr><td>partial update <span class="c">(every 10th row, 4x slower CPU)</span></td><td>18.1</td><td>18.7</td><td>20.8</td><td>17.4</td><td>23.6</td><td>17.5</td></tr>
-  <tr><td>select row <span class="c">(4x slower CPU)</span></td><td>4.1</td><td>6.7</td><td>5.5</td><td>5.3</td><td>6.6</td><td>4.3</td></tr>
-  <tr><td>swap rows <span class="c">(4x slower CPU)</span></td><td>14.8</td><td>16.6</td><td>14.8</td><td>14.3</td><td>88.6</td><td>13.9</td></tr>
-  <tr><td>remove row <span class="c">(2x slower CPU)</span></td><td>13.0</td><td>14.0</td><td>14.5</td><td>13.5</td><td>14.6</td><td>13.4</td></tr>
-  <tr><td>create many rows <span class="c">(10,000 rows)</span></td><td>174.4</td><td>179.2</td><td>188.8</td><td>221.4</td><td>285.9</td><td>182.9</td></tr>
-  <tr><td>append rows <span class="c">(1,000 to 1,000)</span></td><td>22.7</td><td>23.4</td><td>23.3</td><td>23.2</td><td>25.3</td><td>24.0</td></tr>
-  <tr><td>clear rows <span class="c">(1,000 rows, 4x slower CPU)</span></td><td>10.4</td><td>12.1</td><td>13.1</td><td>197.0</td><td>16.2</td><td>9.9</td></tr>
-  <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.07</td><td>1.18</td><td>1.20</td><td>1.77</td><td>1.66</td><td>1.08</td></tr>
+  <tr><td>create rows <span class="c">(1,000 rows)</span></td><td>18.0</td><td>17.7</td><td>18.0</td><td>20.8</td><td>19.6</td><td>19.1</td></tr>
+  <tr><td>replace all rows <span class="c">(1,000 rows)</span></td><td>18.7</td><td>20.2</td><td>21.3</td><td>49.4</td><td>23.7</td><td>19.7</td></tr>
+  <tr><td>partial update <span class="c">(every 10th row, 4x slower CPU)</span></td><td>12.1</td><td>13.0</td><td>13.1</td><td>12.1</td><td>14.4</td><td>11.9</td></tr>
+  <tr><td>select row <span class="c">(4x slower CPU)</span></td><td>3.3</td><td>5.3</td><td>4.2</td><td>3.8</td><td>5.2</td><td>3.2</td></tr>
+  <tr><td>swap rows <span class="c">(4x slower CPU)</span></td><td>13.1</td><td>14.7</td><td>14.5</td><td>14.1</td><td>84.5</td><td>13.6</td></tr>
+  <tr><td>remove row <span class="c">(2x slower CPU)</span></td><td>14.1</td><td>15.5</td><td>16.4</td><td>15.3</td><td>15.2</td><td>15.3</td></tr>
+  <tr><td>create many rows <span class="c">(10,000 rows)</span></td><td>172.3</td><td>177.9</td><td>184.5</td><td>219.7</td><td>285.0</td><td>179.4</td></tr>
+  <tr><td>append rows <span class="c">(1,000 to 1,000)</span></td><td>19.6</td><td>20.7</td><td>21.1</td><td>21.7</td><td>22.7</td><td>21.0</td></tr>
+  <tr><td>clear rows <span class="c">(1,000 rows, 4x slower CPU)</span></td><td>9.4</td><td>11.6</td><td>11.3</td><td>186.0</td><td>14.4</td><td>9.5</td></tr>
+  <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.06</td><td>1.19</td><td>1.19</td><td>1.79</td><td>1.64</td><td>1.09</td></tr>
+  <tr><td><b>Against Solid, over three runs</b> <span class="c">(geometric mean)</span></td><td>1.00</td><td>1.13</td><td>1.12</td><td>1.70</td><td>1.57</td><td>1.03</td></tr>
 </table>
+<p>Results move a few percent from run to run, so the last row averages three full runs on a quiet machine. Earkeep is faster than Solid at partial updates and selection, and within 3 to 8% of it elsewhere.</p>
 <p>The Earkeep app is written the way these docs teach: a view element, a ViewModel class and a model class per row, with <code>repeat()</code>, and <code>selector()</code> for the selected row as Solid's app uses <code>createSelector</code>. What makes it fast:</p>
 <ul>
   <li><b>Fine-grained updates.</b> Each dynamic part of a compiled template tracks what it reads, so editing a label updates one text node, without calling <code>render()</code>.</li>
   <li><b>Lists keep their items.</b> <code>repeat()</code> renders each item in its own reactive scope and moves only the items that are out of order, so a swap moves two rows and renders none.</li>
-  <li><b>Light DOM and few allocations.</b> Templates are cloned from prepared markup; an item with one root element and a part that fills an element need no comment markers; events are delegated; instances of a class share one shape.</li>
-  <li><b>Cheap tracking.</b> Dependencies that did not change are kept between runs, a part with one dependency needs no table, arrays count as one dependency, array methods notify once, and <code>readonly</code> fields holding primitives are not tracked at all.</li>
+  <li><b>Light DOM and few allocations.</b> Templates are cloned from prepared markup; an item with one root element and a part that fills an element need no comment markers; events are delegated; a value with one observer keeps it without a Set.</li>
+  <li><b>Cheap tracking.</b> Dependencies that did not change are kept between runs, arrays count as one dependency, array methods notify once, and <code>readonly</code> fields holding primitives are not tracked at all.</li>
+  <li><b>Prompt rendering.</b> What an event handler changes is applied before the event ends, so the browser renders it at once.</li>
 </ul>
-<p>The numbers compare frameworks with each other on one machine, and vary by a few percent from run to run; they are not comparable with the official results table. See <code>bench/README.md</code> to run them.</p>
+<p>The numbers compare frameworks with each other on one machine; they are not comparable with the official results table. See <code>bench/README.md</code> to run them.</p>
 
 <h2 id="injection">Injection</h2>
 <p>View elements never import a container. When one connects, it dispatches a synchronous, bubbling, composed <code>InjectEvent</code> with its token. The nearest container above it (or its own) that holds the token handles the event and sets the instance.</p>
