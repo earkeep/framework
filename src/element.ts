@@ -1,6 +1,7 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
 import { render as renderTemplate, type Template } from "./template.ts";
-import { reportError, scheduleRender } from "./scheduler.ts";
+import { reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { isServerRender } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
@@ -115,10 +116,12 @@ abstract class BaseElement extends HTMLElement {
     this.#teardown = null;
     live.add(this);
     try {
-      untracked(() => this.setup());
-      this.#update();
+      withCurrentElement(this, () => {
+        untracked(() => this.setup());
+        this.#update();
+      });
     } catch (error) {
-      reportError(error);
+      reportError(error, this);
     }
     const waiters = waiting.get(this);
     if (waiters) {
@@ -142,7 +145,7 @@ abstract class BaseElement extends HTMLElement {
   /** Used by hot module replacement. */
   hotUpdate() {
     const ctor = this.constructor as typeof BaseElement;
-    if (ctor.shadow && this.shadowRoot) this.shadowRoot.adoptedStyleSheets = [...(ctor.styles ?? [])];
+    if (ctor.shadow && this.#shadowRoot) this.#shadowRoot.adoptedStyleSheets = [...(ctor.styles ?? [])];
     this.#update();
   }
 
@@ -158,15 +161,34 @@ abstract class BaseElement extends HTMLElement {
     return null;
   }
 
+  #shadowRoot: ShadowRoot | null = null;
+
   /** The root that rendered content goes into. */
   protected get renderRoot(): Element | ShadowRoot {
     const ctor = this.constructor as typeof BaseElement;
     if (!ctor.shadow) return this;
-    if (!this.shadowRoot) {
-      const root = this.attachShadow(ctor.shadow === true ? { mode: "open" } : ctor.shadow);
+    if (!this.#shadowRoot) {
+      const init: ShadowRootInit = ctor.shadow === true ? { mode: "open" } : ctor.shadow;
+      // A declarative shadow root from the server render: keep its content for hydration.
+      let root = this.shadowRoot;
+      if (!root && init.mode === "closed" && typeof this.attachInternals === "function") {
+        try {
+          root = this.attachInternals().shadowRoot;
+        } catch {
+          root = null;
+        }
+      }
+      if (root) {
+        for (const style of root.querySelectorAll("style[data-earkeep-style]")) style.remove();
+      } else {
+        root = this.attachShadow(init);
+      }
       if (ctor.styles?.length) root.adoptedStyleSheets = [...ctor.styles];
+      // The renderer serializes closed shadow roots too.
+      if (init.mode === "closed" && isServerRender()) Object.defineProperty(this, Symbol.for("earkeep.shadowRoot"), { value: root });
+      this.#shadowRoot = root;
     }
-    return this.shadowRoot ?? this;
+    return this.#shadowRoot;
   }
 
   protected abstract setup(): void;
@@ -175,8 +197,10 @@ abstract class BaseElement extends HTMLElement {
 
   #update = () => {
     if (!this.#connected) return;
-    const result = runTracked(this.#observer, () => this.renderTemplate());
-    untracked(() => renderTemplate(result, this.renderRoot, { host: this }));
+    withCurrentElement(this, () => {
+      const result = runTracked(this.#observer, () => this.renderTemplate());
+      untracked(() => renderTemplate(result, this.renderRoot, { host: this }));
+    });
   };
 }
 
@@ -235,7 +259,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     this.#vm = null;
     const container = this.#container;
     this.#container = null;
-    if (container) container.stop().catch(reportError);
+    if (container) container.stop().catch((e) => reportError(e, this));
   }
 
   protected renderTemplate(): Template {

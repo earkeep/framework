@@ -12,8 +12,8 @@ export interface EarkeepOptions {
   stories?: string;
   /** Prepended to every tag, default "x". */
   tagPrefix?: string;
-  /** Render pages through Lightpanda in the dev server, default false. */
-  ssr?: boolean;
+  /** Render pages through Lightpanda (or Chrome) in the dev server, default false. */
+  ssr?: boolean | { browser?: "lightpanda" | "chrome"; lightpanda?: string; allowHosts?: string[]; timeout?: number };
   /** Scan \`html\` templates at build time instead of in the browser, default true. */
   compileTemplates?: boolean;
   gallery?:
@@ -59,6 +59,33 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     configResolved(resolved) {
       config = resolved;
+    },
+
+    configureServer(server) {
+      if (!options.ssr) return;
+      const ssr = options.ssr === true ? {} : options.ssr;
+      let renderer: Promise<import("../server/renderer.ts").Renderer> | null = null;
+      server.httpServer?.once("close", () => void renderer?.then((r) => r.close()));
+      server.middlewares.use(async (req, res, next) => {
+        const url = req.url ?? "/";
+        const accept = req.headers.accept ?? "";
+        if (req.method !== "GET" || req.headers["x-earkeep-render"] || !accept.includes("text/html") || url.startsWith("/@") || url.startsWith("/__")) return next();
+        try {
+          const { createRenderer } = await import("../server/renderer.ts");
+          const { handle } = await import("../server/proxy.ts");
+          renderer ??= createRenderer({ browser: ssr.browser, lightpanda: ssr.lightpanda, allowHosts: ssr.allowHosts, timeout: ssr.timeout });
+          const address = server.httpServer?.address();
+          const port = typeof address === "object" && address ? address.port : config.server.port;
+          await handle(req, res, {
+            upstream: `http://127.0.0.1:${port}`,
+            renderer: await renderer,
+            log: (m, level) => config.logger[level](m, { timestamp: true }),
+          });
+        } catch (e) {
+          config.logger.error(`earkeep ssr: ${(e as Error).message}`);
+          if (!res.headersSent) next();
+        }
+      });
     },
 
     resolveId(id) {

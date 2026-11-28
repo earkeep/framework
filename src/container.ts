@@ -479,7 +479,7 @@ export function attachContainer(element: HTMLElement, module: ContainerModule | 
   };
   const started = container.start();
   const complete = started
-    .catch(reportError)
+    .catch((e) => reportError(e, element))
     .then(() => flushRenders())
     .then(() => {
       if (isServerRender()) writeSnapshots();

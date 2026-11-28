@@ -10,7 +10,8 @@
     "./gallery": "./src/gallery.ts",
     "./testing": "./src/testing.ts",
     "./internal": "./src/internal.ts",
-    "./vite": "./src/vite/index.ts"
+    "./vite": "./src/vite/index.ts",
+    "./server": "./src/server/renderer.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -18,7 +19,8 @@
     "dev": "vite test/app"
   },
   "dependencies": {
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "playwright-core": "^1.65.1"
   },
   "peerDependencies": {
     "vite": "^8.0.0"
@@ -30,5 +32,8 @@
     "playwright": "^1.65.1",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "bin": {
+    "earkeep": "./bin/earkeep.js"
   }
 }
