@@ -1,0 +1,5 @@
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+x-todo-list ul { list-style: none; padding: 0; }
+x-todo-item label.done { text-decoration: line-through; color: #888; }
+x-tag-chip .tag { display: inline-block; font-size: 12px; padding: 0 6px; margin-left: 4px; border-radius: 8px; background: #eef; }
+x-todo-editor form { margin-top: 1rem; padding: 1rem; border: 1px solid #ddd; border-radius: 8px; }

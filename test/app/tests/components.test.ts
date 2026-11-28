@@ -1,0 +1,278 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import { InjectEvent } from "@earkeep/framework/di";
+import { render, flush } from "@earkeep/framework/testing";
+import { TodoList } from "../src/todos/TodoList";
+import { TodoListCompact } from "../src/todos/TodoList.variants";
+import { TagChip } from "../src/ui/TagChip";
+import { Button } from "../src/ui/Button";
+import { CustomTagged } from "../src/components/CustomTagged";
+import { ProfileCard, profileCardRenders } from "../src/components/ProfileCard";
+import { CounterPanel, counterPanelRenders } from "../src/components/CounterPanel";
+import { presenceLog } from "../src/components/PresenceBadgeViewModel";
+import { captureErrors, mount, mountRoot, settle, text } from "./helpers";
+
+beforeEach(() => {
+  profileCardRenders.count = 0;
+  counterPanelRenders.count = 0;
+  presenceLog.length = 0;
+});
+
+describe("tag names and registration", () => {
+  it("derives tags from class names, with the prefix", () => {
+    expect(customElements.get("x-todo-list")).toBe(TodoList);
+    expect(customElements.get("x-tag-chip")).toBe(TagChip);
+    expect(customElements.get("x-todo-list-compact")).toBe(TodoListCompact);
+  });
+
+  it("allows one-word UI elements", () => {
+    expect(customElements.get("x-button")).toBe(Button);
+  });
+
+  it("writes the tag into the class as static tag", () => {
+    expect((TodoList as unknown as { tag: string }).tag).toBe("x-todo-list");
+    expect((TagChip as unknown as { tag: string }).tag).toBe("x-tag-chip");
+  });
+
+  it("keeps a static tag set by hand", () => {
+    expect((CustomTagged as unknown as { tag: string }).tag).toBe("my-custom-thing");
+    expect(customElements.get("my-custom-thing")).toBe(CustomTagged);
+  });
+
+  it("defines every element without importing it", () => {
+    // Nothing in this file imports these classes.
+    for (const tag of ["x-todo-app", "x-todo-item", "x-todo-editor", "x-todo-title-field", "x-profile-card", "x-disclosure", "x-shadow-badge", "x-test-root"]) {
+      expect(customElements.get(tag), tag).toBeDefined();
+    }
+  });
+});
+
+describe("UI elements", () => {
+  it("maps string, number and boolean attributes to props", () => {
+    document.body.innerHTML = `<x-profile-card name="Ada" age="36" verified display-name="Countess"></x-profile-card>`;
+    const card = document.body.firstElementChild!;
+    expect(text(card, ".name")).toBe("Countess");
+    expect(text(card, ".age")).toBe("number:36");
+    expect(card.querySelector(".verified")).not.toBeNull();
+  });
+
+  it("renders once on connect, after all attributes are present", () => {
+    document.body.innerHTML = `<x-profile-card name="Ada" age="36" verified></x-profile-card>`;
+    expect(profileCardRenders.count).toBe(1);
+  });
+
+  it("re-renders when an attribute changes or is removed", async () => {
+    document.body.innerHTML = `<x-profile-card name="Ada" age="36" verified></x-profile-card>`;
+    const card = document.body.firstElementChild!;
+    card.setAttribute("age", "37");
+    card.removeAttribute("verified");
+    await flush();
+    expect(text(card, ".age")).toBe("number:37");
+    expect(card.querySelector(".verified")).toBeNull();
+    card.removeAttribute("age");
+    await flush();
+    expect(text(card, ".age")).toBe("unknown");
+  });
+
+  it("has a property for every prop, including objects and arrays", async () => {
+    const card = mount<HTMLElement & { name: string; tags: string[]; age?: number }>("x-profile-card", (el) => {
+      el.name = "Grace";
+      el.tags = ["navy", "cobol"];
+    });
+    expect(text(card, ".name")).toBe("Grace");
+    expect([...card.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["navy", "cobol"]);
+    card.tags = ["compilers"];
+    card.age = 85;
+    await flush();
+    expect([...card.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["compilers"]);
+    expect(text(card, ".age")).toBe("number:85");
+  });
+
+  it("batches several prop changes into one render", async () => {
+    const card = mount<HTMLElement & { name: string; age?: number }>("x-profile-card", (el) => (el.name = "A"));
+    card.name = "B";
+    card.age = 1;
+    card.setAttribute("verified", "");
+    await flush();
+    expect(profileCardRenders.count).toBe(2);
+  });
+
+  it("keeps a prop set before the element was upgraded", () => {
+    const el = document.createElement("x-profile-card") as HTMLElement & { name: string };
+    el.name = "Early";
+    document.body.append(el);
+    expect(text(el, ".name")).toBe("Early");
+  });
+
+  it("reports what happened with ordinary DOM events", () => {
+    const removed: string[] = [];
+    document.body.innerHTML = `<x-tag-chip label="urgent" removable></x-tag-chip>`;
+    document.body.addEventListener("remove", (e) => removed.push((e.target as Element).localName));
+    document.body.querySelector("button")!.click();
+    expect(removed).toEqual(["x-tag-chip"]);
+  });
+
+  it("can keep local state in the element", async () => {
+    document.body.innerHTML = `<x-disclosure summary="More"></x-disclosure>`;
+    const el = document.body.firstElementChild!;
+    const toggles: boolean[] = [];
+    el.addEventListener("toggle-open", (e) => toggles.push((e as CustomEvent).detail));
+    expect(el.querySelector(".body")).toBeNull();
+    el.querySelector("button")!.click();
+    await flush();
+    expect(text(el, ".body")).toBe("Details");
+    el.querySelector("button")!.click();
+    await flush();
+    expect(el.querySelector(".body")).toBeNull();
+    expect(toggles).toEqual([true, false]);
+  });
+
+  it("renders into light DOM by default", () => {
+    document.body.innerHTML = `<x-tag-chip label="a"></x-tag-chip>`;
+    const chip = document.body.firstElementChild!;
+    expect(chip.shadowRoot).toBeNull();
+    expect(text(chip, ".tag")).toBe("a");
+  });
+
+  it("renders into a shadow root with adopted styles when static shadow is set", () => {
+    document.body.innerHTML = `<x-shadow-badge text="new"></x-shadow-badge>`;
+    const badge = document.body.firstElementChild!;
+    expect(badge.shadowRoot).not.toBeNull();
+    expect(badge.querySelector("span")).toBeNull();
+    expect(text(badge.shadowRoot!, "span")).toBe("new");
+    expect(badge.shadowRoot!.adoptedStyleSheets).toHaveLength(1);
+  });
+
+  it("re-renders when the same element is moved", async () => {
+    document.body.innerHTML = `<div id="a"><x-tag-chip label="a"></x-tag-chip></div><div id="b"></div>`;
+    const chip = document.querySelector("x-tag-chip") as HTMLElement & { label: string };
+    document.getElementById("b")!.append(chip);
+    chip.label = "moved";
+    await flush();
+    expect(text(chip, ".tag")).toBe("moved");
+    expect(chip.querySelectorAll(".tag")).toHaveLength(1);
+  });
+});
+
+describe("view elements", () => {
+  it("gets its ViewModel from the container above it and re-renders on change", async () => {
+    const root = mountRoot();
+    const panel = mount("x-counter-panel", undefined, root);
+    expect(text(panel, ".count")).toBe("0");
+    panel.querySelector("button")!.click();
+    panel.querySelector("button")!.click();
+    await flush();
+    expect(text(panel, ".count")).toBe("2");
+    expect(text(panel, ".doubled")).toBe("4");
+  });
+
+  it("gets the same ViewModel back when it is remounted", async () => {
+    const root = mountRoot();
+    const panel = mount("x-counter-panel", undefined, root);
+    panel.querySelector("button")!.click();
+    panel.remove();
+    await settle();
+    const again = mount("x-counter-panel", undefined, root);
+    expect(text(again, ".count")).toBe("1");
+  });
+
+  it("shares the ViewModel between elements in the same container", async () => {
+    const root = mountRoot();
+    const a = mount("x-counter-panel", undefined, root);
+    const b = mount("x-counter-panel", undefined, root);
+    a.querySelector("button")!.click();
+    await flush();
+    expect(text(b, ".count")).toBe("1");
+  });
+
+  it("gets a separate ViewModel in a separate container", async () => {
+    const a = mount("x-counter-panel", undefined, mountRoot());
+    const b = mount("x-counter-panel", undefined, mountRoot());
+    a.querySelector("button")!.click();
+    await flush();
+    expect(text(b, ".count")).toBe("0");
+  });
+
+  it("resolves across shadow roots, because InjectEvent is composed", () => {
+    const root = mountRoot();
+    const frame = mount("x-shadow-frame", undefined, root);
+    expect(text(frame.shadowRoot!, "h2")).toBe("Framed");
+    expect(text(frame.shadowRoot!.querySelector("x-counter-panel"), ".count")).toBe("0");
+  });
+
+  it("uses its props in render, and a ViewModel created for it from its props", async () => {
+    const root = mountRoot();
+    root.innerHTML = `<x-page-heading heading="Hello" level="2"></x-page-heading><x-page-heading heading="World"></x-page-heading>`;
+    const [first, second] = root.querySelectorAll("x-page-heading");
+    expect(text(first, "h1")).toBe("Hello");
+    expect(first.querySelector("h1")!.getAttribute("data-level")).toBe("2");
+    expect(text(first, "p")).toBe("about hello");
+    expect(text(second, "p")).toBe("about world");
+    first.setAttribute("heading", "Changed");
+    await flush();
+    expect(text(first, "h1")).toBe("Changed");
+    expect(text(first, "p")).toBe("about changed");
+    expect(text(second, "p")).toBe("about world");
+  });
+
+  it("calls connected() when the first element using a ViewModel connects, disconnected() after the last", async () => {
+    const root = mountRoot();
+    const a = mount("x-presence-badge", undefined, root);
+    const b = mount("x-presence-badge", undefined, root);
+    expect(presenceLog).toEqual(["connected"]);
+    await flush();
+    expect(text(a)).toBe("online");
+    a.remove();
+    await settle();
+    expect(presenceLog).toEqual(["connected"]);
+    b.remove();
+    await settle();
+    expect(presenceLog).toEqual(["connected", "disconnected"]);
+  });
+
+  it("fails to connect, naming the element, when nothing provides its ViewModel", () => {
+    const errors = captureErrors(() => mount("x-counter-panel"));
+    expect(String(errors[0])).toMatch(/x-counter-panel/);
+  });
+
+  it("can be rendered with a mock ViewModel", async () => {
+    const vm = { count: 5, doubled: 10, increment() { this.count++; this.doubled = this.count * 2; } };
+    const el = render(CounterPanel, vm);
+    expect(text(el, ".count")).toBe("5");
+    el.querySelector("button")!.click();
+    await flush();
+    expect(text(el, ".count")).toBe("6");
+    expect(text(el, ".doubled")).toBe("12");
+    expect(vm.count).toBe(6);
+  });
+
+  it("re-renders a view only once for several changes", async () => {
+    const root = mountRoot();
+    const panel = mount("x-counter-panel", undefined, root);
+    const button = panel.querySelector("button")!;
+    button.click();
+    button.click();
+    button.click();
+    await flush();
+    expect(counterPanelRenders.count).toBe(2);
+  });
+});
+
+describe("InjectEvent", () => {
+  it("is a synchronous, bubbling, composed event answered by the nearest container", () => {
+    const root = mountRoot();
+    const probe = mount("div", undefined, root);
+    const event = new InjectEvent<{ count: number }>("components/CounterPanel#CounterPanelViewModel" as never, probe);
+    expect(InjectEvent.type).toBe("earkeep:inject");
+    expect(event.bubbles).toBe(true);
+    expect(event.composed).toBe(true);
+    probe.dispatchEvent(event);
+    expect(event.instance?.count).toBe(0);
+  });
+
+  it("is not answered outside any container", () => {
+    const probe = mount("div");
+    const event = new InjectEvent("components/CounterPanel#CounterPanelViewModel" as never, probe);
+    probe.dispatchEvent(event);
+    expect(event.instance).toBeUndefined();
+  });
+});

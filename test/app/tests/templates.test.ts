@@ -1,0 +1,401 @@
+import { describe, it, expect, vi } from "vitest";
+import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, type Template } from "@earkeep/framework";
+import { render, flush } from "@earkeep/framework/testing";
+import { TemplateHost } from "../src/templates/TemplateHost";
+import { captureErrors, text } from "./helpers";
+
+/** Render a template that reads from `state`; mutating `state` re-renders. */
+function show<S extends object>(state: S, template: (s: S) => Template) {
+  const stats = { renders: 0 }; // plain and not observable, so counting does not re-render
+  const vm = Object.assign(state, {
+    render(this: S) {
+      stats.renders++;
+      return template(this);
+    },
+  });
+  const el = render(TemplateHost, vm);
+  return { el, vm, stats };
+}
+
+describe("text", () => {
+  it("renders values as escaped text", () => {
+    const { el } = show({ value: "<b>bold</b> & co" }, (s) => html`<p>${s.value}</p>`);
+    expect(el.querySelector("b")).toBeNull();
+    expect(text(el, "p")).toBe("<b>bold</b> & co");
+  });
+
+  it("renders numbers, including 0, and strings next to static text", () => {
+    const { el } = show({ n: 0, name: "Ada" }, (s) => html`<p>${s.n} items for ${s.name}!</p>`);
+    expect(text(el, "p")).toBe("0 items for Ada!");
+  });
+
+  it("renders nothing for null, undefined and false", () => {
+    const { el } = show({}, () => html`<p>[${null}][${undefined}][${false}]</p>`);
+    expect(text(el, "p")).toBe("[][][]");
+  });
+
+  it("updates text in place on change", async () => {
+    const { el, vm } = show({ value: "a" }, (s) => html`<p>${s.value}</p>`);
+    const p = el.querySelector("p")!;
+    vm.value = "b";
+    await flush();
+    expect(el.querySelector("p")).toBe(p);
+    expect(text(p)).toBe("b");
+  });
+
+  it("renders nested templates and arrays of templates", () => {
+    const { el } = show({ items: ["x", "y"] }, (s) => html`
+      <section>${html`<h2>Title</h2>`}<ul>${s.items.map((i) => html`<li>${i}</li>`)}</ul></section>
+    `);
+    expect(text(el, "h2")).toBe("Title");
+    expect([...el.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["x", "y"]);
+  });
+
+  it("swaps one template for another", async () => {
+    const { el, vm } = show({ on: false }, (s) => (s.on ? html`<b>on</b>` : html`<i>off</i>`));
+    expect(el.querySelector("i")).not.toBeNull();
+    vm.on = true;
+    await flush();
+    expect(el.querySelector("i")).toBeNull();
+    expect(text(el, "b")).toBe("on");
+  });
+
+  it("supports an early return of a different template from render", async () => {
+    const { el, vm } = show({ loading: true, n: 1 }, (s) => {
+      if (s.loading) return html`<p class="loading">Loading…</p>`;
+      return html`<p class="done">${s.n}</p>`;
+    });
+    expect(el.querySelector(".loading")).not.toBeNull();
+    vm.loading = false;
+    await flush();
+    expect(text(el, ".done")).toBe("1");
+  });
+
+  it("keeps static markup with comments and attributes that contain >", () => {
+    const { el } = show({ v: "1" }, (s) => html`<!-- a comment --><p title="a > b" data-x='${s.v}'>${s.v}</p>`);
+    const p = el.querySelector("p")!;
+    expect(p.getAttribute("title")).toBe("a > b");
+    expect(p.getAttribute("data-x")).toBe("1");
+  });
+});
+
+describe("attributes and properties", () => {
+  it("sets, updates and removes an attribute", async () => {
+    const { el, vm } = show({ title: "a" as string | null }, (s) => html`<p title=${s.title}></p>`);
+    const p = el.querySelector("p")!;
+    expect(p.getAttribute("title")).toBe("a");
+    vm.title = "b";
+    await flush();
+    expect(p.getAttribute("title")).toBe("b");
+    vm.title = null;
+    await flush();
+    expect(p.hasAttribute("title")).toBe(false);
+  });
+
+  it("interpolates several values into one attribute", async () => {
+    const { el, vm } = show({ a: "x", b: "y" }, (s) => html`<p class="static ${s.a} mid-${s.b}"></p>`);
+    expect(el.querySelector("p")!.className).toBe("static x mid-y");
+    vm.b = "z";
+    await flush();
+    expect(el.querySelector("p")!.className).toBe("static x mid-z");
+  });
+
+  it("sets a property with .prop, including objects", () => {
+    const data = { deep: [1, 2] };
+    const { el } = show({}, () => html`<div .data=${data} .hidden=${true}></div>`);
+    const div = el.querySelector("div") as HTMLDivElement & { data: unknown };
+    expect(div.data).toEqual(data);
+    expect(div.hidden).toBe(true);
+    expect(div.hasAttribute(".data")).toBe(false);
+  });
+
+  it("toggles a boolean attribute with ?attr", async () => {
+    const { el, vm } = show({ off: true }, (s) => html`<button ?disabled=${s.off}>Go</button>`);
+    const button = el.querySelector("button")!;
+    expect(button.hasAttribute("disabled")).toBe(true);
+    vm.off = false;
+    await flush();
+    expect(button.hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("events", () => {
+  it("adds a listener with @event and calls the latest handler", async () => {
+    const calls: string[] = [];
+    const { el, vm } = show({ label: "first" }, (s) => html`<button @click=${(e: Event) => calls.push(`${s.label}:${e.type}`)}>x</button>`);
+    const button = el.querySelector("button")!;
+    button.click();
+    vm.label = "second";
+    await flush();
+    button.click();
+    expect(calls).toEqual(["first:click", "second:click"]);
+  });
+
+  it("listens to custom events with dashes in their names", () => {
+    const seen: unknown[] = [];
+    const { el } = show({}, () => html`<div @toggle-open=${(e: CustomEvent) => seen.push(e.detail)}><span></span></div>`);
+    el.querySelector("span")!.dispatchEvent(new CustomEvent("toggle-open", { bubbles: true, detail: 42 }));
+    expect(seen).toEqual([42]);
+  });
+
+  it("does not write event bindings to the DOM", () => {
+    const { el } = show({}, () => html`<button @click=${() => {}}>x</button>`);
+    expect(el.querySelector("button")!.getAttributeNames()).toEqual([]);
+  });
+});
+
+describe("refs", () => {
+  it("holds the element in an object ref while it is rendered", async () => {
+    const ref = createRef<HTMLInputElement>();
+    const { el, vm } = show({ shown: true }, (s) => (s.shown ? html`<input ref=${ref}>` : html`<p>gone</p>`));
+    expect(ref.value).toBe(el.querySelector("input"));
+    vm.shown = false;
+    await flush();
+    expect(ref.value).toBeNull();
+  });
+
+  it("calls a callback ref with the element and with null when it goes away", async () => {
+    const seen: (Element | null)[] = [];
+    const callback = (e: Element | null) => seen.push(e);
+    const { el, vm } = show({ shown: true }, (s) => html`${s.shown ? html`<canvas ref=${callback}></canvas>` : null}`);
+    const canvas = el.querySelector("canvas");
+    vm.shown = false;
+    await flush();
+    expect(seen).toEqual([canvas, null]);
+  });
+
+  it("never writes ref to the DOM", () => {
+    const ref = createRef();
+    const { el } = show({}, () => html`<div ref=${ref}></div>`);
+    expect(el.querySelector("div")!.hasAttribute("ref")).toBe(false);
+  });
+});
+
+describe("form state", () => {
+  it("compares .value with the live DOM, so typing is not overwritten", async () => {
+    const { el, vm } = show({ draft: "", other: 0 }, (s) => html`
+      <input .value=${s.draft} @input=${(e: Event) => (s.draft = (e.target as HTMLInputElement).value)}>
+      <span>${s.other}</span>
+    `);
+    const input = el.querySelector("input")!;
+    let writes = 0;
+    const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!;
+    Object.defineProperty(input, "value", {
+      get: () => descriptor.get!.call(input),
+      set: (v) => { writes++; descriptor.set!.call(input, v); },
+      configurable: true,
+    });
+    input.value = "abc";
+    writes = 0;
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    expect(vm.draft).toBe("abc");
+    vm.other = 1;
+    await flush();
+    expect(writes).toBe(0);
+    expect(input.value).toBe("abc");
+  });
+
+  it("writes .value when the live DOM differs from the rendered value", async () => {
+    const { el, vm } = show({ draft: "abc" }, (s) => html`<input .value=${s.draft}>`);
+    const input = el.querySelector("input")!;
+    expect(input.value).toBe("abc");
+    vm.draft = "";
+    await flush();
+    expect(input.value).toBe("");
+  });
+
+  it("compares .checked with the live DOM", async () => {
+    const { el, vm } = show({ done: false, n: 0 }, (s) => html`<input type="checkbox" .checked=${s.done}><b>${s.n}</b>`);
+    const box = el.querySelector("input")!;
+    box.checked = true; // the user clicked, the model did not change
+    vm.done = true;
+    await flush();
+    expect(box.checked).toBe(true);
+    vm.done = false;
+    await flush();
+    expect(box.checked).toBe(false);
+  });
+});
+
+describe("repeat", () => {
+  const item = (id: number, label = String(id)) => ({ id, label });
+
+  it("keeps each item's DOM by key when the list is reordered", async () => {
+    const { el, vm } = show({ items: [item(1), item(2), item(3)] }, (s) => html`
+      <ul>${repeat(s.items, (i) => i.id, (i) => html`<li>${i.label}</li>`)}</ul>
+    `);
+    const [a, b, c] = el.querySelectorAll("li");
+    vm.items.reverse();
+    await flush();
+    const after = [...el.querySelectorAll("li")];
+    expect(after.map((li) => li.textContent)).toEqual(["3", "2", "1"]);
+    expect(after).toEqual([c, b, a]);
+  });
+
+  it("adds new keys, removes missing ones and updates matched items in place", async () => {
+    const { el, vm } = show({ items: [item(1), item(2), item(3)] }, (s) => html`
+      <ul>${repeat(s.items, (i) => i.id, (i) => html`<li>${i.label}</li>`)}</ul>
+    `);
+    const [, second] = el.querySelectorAll("li");
+    vm.items.splice(0, 1);
+    vm.items.push(item(4));
+    vm.items[0].label = "two";
+    await flush();
+    const lis = [...el.querySelectorAll("li")];
+    expect(lis.map((li) => li.textContent)).toEqual(["two", "3", "4"]);
+    expect(lis[0]).toBe(second);
+  });
+
+  it("passes the index", () => {
+    const { el } = show({ items: ["a", "b"] }, (s) => html`${repeat(s.items, (i) => i, (i, n) => html`<p>${n}:${i}</p>`)}`);
+    expect([...el.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["0:a", "1:b"]);
+  });
+
+  it("renders an empty list, then a full one, then an empty one again", async () => {
+    const { el, vm } = show({ items: [] as number[] }, (s) => html`<ul>${repeat(s.items, (i) => i, (i) => html`<li>${i}</li>`)}</ul><p>end</p>`);
+    expect(el.querySelectorAll("li")).toHaveLength(0);
+    vm.items.push(1, 2, 3);
+    await flush();
+    expect(el.querySelectorAll("li")).toHaveLength(3);
+    vm.items = [];
+    await flush();
+    expect(el.querySelectorAll("li")).toHaveLength(0);
+    expect(text(el, "p")).toBe("end");
+  });
+
+  it("keeps an element's DOM when an item is moved to the middle", async () => {
+    const { el, vm } = show({ items: [1, 2, 3, 4, 5] }, (s) => html`${repeat(s.items, (i) => i, (i) => html`<p>${i}</p>`)}`);
+    const five = [...el.querySelectorAll("p")][4];
+    vm.items.splice(4, 1);
+    vm.items.splice(2, 0, 5);
+    await flush();
+    const ps = [...el.querySelectorAll("p")];
+    expect(ps.map((p) => p.textContent)).toEqual(["1", "2", "5", "3", "4"]);
+    expect(ps[2]).toBe(five);
+  });
+
+  it("reports duplicate keys", () => {
+    const errors = captureErrors(() => {
+      show({ items: [item(1), item(1)] }, (s) => html`${repeat(s.items, (i) => i.id, (i) => html`<p>${i.label}</p>`)}`);
+    });
+    expect(String(errors[0])).toMatch(/duplicate key/i);
+  });
+
+  it("matches plain arrays by position", async () => {
+    const { el, vm } = show({ items: ["a", "b"] }, (s) => html`${s.items.map((i) => html`<p>${i}</p>`)}`);
+    const [first] = el.querySelectorAll("p");
+    vm.items.reverse();
+    await flush();
+    const ps = [...el.querySelectorAll("p")];
+    expect(ps[0]).toBe(first);
+    expect(ps.map((p) => p.textContent)).toEqual(["b", "a"]);
+  });
+});
+
+describe("helpers", () => {
+  it("choose renders the case for the value, or the fallback", async () => {
+    const { el, vm } = show({ filter: "all" as string }, (s) => html`<p>${choose(s.filter, {
+      all: () => html`all todos`,
+      active: () => html`<b>active</b>`,
+    }, () => html`unknown`)}</p>`);
+    expect(text(el, "p")).toBe("all todos");
+    vm.filter = "active";
+    await flush();
+    expect(text(el, "p b")).toBe("active");
+    vm.filter = "weird";
+    await flush();
+    expect(text(el, "p")).toBe("unknown");
+  });
+
+  it("choose renders nothing for a missing case without a fallback", () => {
+    const { el } = show({}, () => html`<p>[${choose("x" as string, { y: () => html`y` })}]</p>`);
+    expect(text(el, "p")).toBe("[]");
+  });
+
+  it("classMap returns a string of the truthy keys", async () => {
+    expect(classMap({ done: true, overdue: false, selected: 1, gone: null })).toBe("done selected");
+    const { el, vm } = show({ done: false }, (s) => html`<li class=${classMap({ item: true, done: s.done })}></li>`);
+    vm.done = true;
+    await flush();
+    expect(el.querySelector("li")!.className).toBe("item done");
+  });
+
+  it("styleMap returns a style string and leaves out null and undefined", () => {
+    expect(styleMap({ width: "50%", background: null, opacity: 0.5, color: undefined, "--accent": "red" }))
+      .toBe("width:50%;opacity:0.5;--accent:red");
+    const { el } = show({}, () => html`<div style=${styleMap({ width: "10px" })}></div>`);
+    expect(el.querySelector("div")!.style.width).toBe("10px");
+  });
+
+  it("unsafeHTML inserts markup as it is", async () => {
+    const { el, vm } = show({ md: "<em>rendered</em> markdown" }, (s) => html`<div>${unsafeHTML(s.md)}</div>`);
+    expect(text(el, "div em")).toBe("rendered");
+    vm.md = "<strong>new</strong>";
+    await flush();
+    expect(el.querySelector("em")).toBeNull();
+    expect(text(el, "div strong")).toBe("new");
+  });
+
+  it("supports helpers that are plain functions returning templates", () => {
+    const icon = (name: string, label?: string) => html`<svg class="icon" role="img" aria-label=${label ?? ""}><use href=${`/icons.svg#${name}`}></use></svg>`;
+    const { el } = show({}, () => html`<button>${icon("trash", "Delete")}</button>`);
+    expect(el.querySelector("svg")!.getAttribute("aria-label")).toBe("Delete");
+    expect(el.querySelector("use")!.getAttribute("href")).toBe("/icons.svg#trash");
+  });
+
+  it("css returns a constructable stylesheet", () => {
+    const sheet = css`p { color: red; }`;
+    expect(sheet).toBeInstanceOf(CSSStyleSheet);
+  });
+});
+
+describe("re-rendering", () => {
+  it("batches several changes into a single render", async () => {
+    const { vm, stats } = show({ a: 1, b: 2 }, (s) => html`${s.a}${s.b}`);
+    expect(stats.renders).toBe(1);
+    vm.a = 10;
+    vm.b = 20;
+    vm.a = 11;
+    expect(stats.renders).toBe(1);
+    await flush();
+    expect(stats.renders).toBe(2);
+  });
+
+  it("re-renders only for what the last render read", async () => {
+    const { vm, stats } = show({ a: 1, unread: 0 }, (s) => html`${s.a}`);
+    vm.unread = 5;
+    await flush();
+    expect(stats.renders).toBe(1);
+  });
+
+  it("re-renders in the next microtask", async () => {
+    const { el, vm } = show({ a: "x" }, (s) => html`<p>${s.a}</p>`);
+    vm.a = "y";
+    expect(text(el, "p")).toBe("x");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(text(el, "p")).toBe("y");
+  });
+
+  it("renders mock methods with `this` bound to the observable mock", async () => {
+    const vm = {
+      count: 0,
+      bump() { this.count++; },
+      render(): Template { return html`<button @click=${() => this.bump()}>${this.count}</button>`; },
+    };
+    const el = render(TemplateHost, vm);
+    el.querySelector("button")!.click();
+    await flush();
+    expect(text(el, "button")).toBe("1");
+  });
+
+  it("stops re-rendering once the element is removed", async () => {
+    const spy = vi.fn();
+    const { el, vm } = show({ a: 1 }, (s) => { spy(); return html`${s.a}`; });
+    el.remove();
+    vm.a = 2;
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});

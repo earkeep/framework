@@ -1,0 +1,34 @@
+{
+  "name": "@earkeep/framework",
+  "version": "0.0.0",
+  "description": "A small TypeScript frontend framework built on MVVM, with compile-time dependency injection.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts",
+    "./di": "./src/di.ts",
+    "./gallery": "./src/gallery.ts",
+    "./testing": "./src/testing.ts",
+    "./internal": "./src/internal.ts",
+    "./vite": "./src/vite/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json",
+    "dev": "vite test/app"
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "vite": "^8.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@vitest/browser-playwright": "^5.1.2",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.65.1",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

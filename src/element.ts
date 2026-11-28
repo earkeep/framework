@@ -1,0 +1,258 @@
+import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
+import { render as renderTemplate, type Template } from "./template.ts";
+import { reportError, scheduleRender } from "./scheduler.ts";
+import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
+
+export type PropKind = "string" | "number" | "boolean" | "other";
+
+/** What the Vite plugin knows about a component, written by `__ekComponent`. */
+export interface ComponentMeta {
+  kind: "view" | "ui";
+  tag: string;
+  token?: string;
+  props: Record<string, PropKind>;
+}
+
+export const META = Symbol("earkeep.meta");
+const PROPS: unique symbol = Symbol.for("earkeep.props") as never;
+
+const attributeName = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+export function metaOf(ctor: unknown): ComponentMeta | undefined {
+  return (ctor as Record<symbol, ComponentMeta> | undefined)?.[META];
+}
+
+/** Called by generated code right after a component class. */
+export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {
+  Object.defineProperty(ctor, META, { value: meta, configurable: true });
+  if (!Object.hasOwn(ctor, "tag")) (ctor as { tag?: string }).tag = meta.tag;
+  meta.tag = (ctor as { tag?: string }).tag ?? meta.tag;
+  for (const key of Object.keys(meta.props)) {
+    if (Object.getOwnPropertyDescriptor(ctor.prototype, key)) continue;
+    Object.defineProperty(ctor.prototype, key, {
+      configurable: true,
+      enumerable: true,
+      get(this: BaseElement) {
+        return this[PROPS][key];
+      },
+      set(this: BaseElement, value: unknown) {
+        this[PROPS][key] = value;
+      },
+    });
+  }
+}
+
+const waiting = new WeakMap<BaseElement, Set<BaseElement>>();
+
+abstract class BaseElement extends HTMLElement {
+  /** Render into a shadow root instead of light DOM. Default: false. */
+  static shadow?: boolean | ShadowRootInit;
+  /** Stylesheets adopted by the shadow root. Only used when `shadow` is set. */
+  static styles?: CSSStyleSheet[];
+  /** Custom element name. Derived from the class name at build time; set it only to override. */
+  static tag?: string;
+
+  static get observedAttributes(): string[] {
+    const meta = metaOf(this);
+    if (!meta) return [];
+    return Object.entries(meta.props)
+      .filter(([, kind]) => kind !== "other")
+      .map(([key]) => attributeName(key));
+  }
+
+  [PROPS]: Record<string, unknown>;
+  #observer = createObserver(() => scheduleRender(this.#update));
+  #connected = false;
+  #teardown: Promise<void> | null = null;
+
+  constructor() {
+    super();
+    this[PROPS] = reactive({});
+    // Props set on the element before it was upgraded.
+    const meta = metaOf(this.constructor);
+    for (const key of Object.keys(meta?.props ?? {})) {
+      if (Object.hasOwn(this, key)) {
+        const value = (this as unknown as Record<string, unknown>)[key];
+        delete (this as unknown as Record<string, unknown>)[key];
+        this[PROPS][key] = value;
+      }
+    }
+  }
+
+  attributeChangedCallback(name: string, _old: string | null, value: string | null) {
+    const meta = metaOf(this.constructor);
+    if (!meta) return;
+    for (const [key, kind] of Object.entries(meta.props)) {
+      if (attributeName(key) !== name) continue;
+      this[PROPS][key] =
+        kind === "boolean" ? value !== null : value === null ? undefined : kind === "number" ? Number(value) : value;
+    }
+  }
+
+  connectedCallback() {
+    if (this.#connected) {
+      // Moved within the page: keep everything.
+      this.#teardown = null;
+      return;
+    }
+    const ancestor = this.pendingAncestor();
+    if (ancestor) {
+      // Some DOM implementations connect descendants before their ancestors. Wait for the
+      // nearest component above to render first: it may own the container or set our props.
+      let list = waiting.get(ancestor);
+      if (!list) waiting.set(ancestor, (list = new Set()));
+      list.add(this);
+      return;
+    }
+    this.#connected = true;
+    this.#teardown = null;
+    try {
+      untracked(() => this.setup());
+      this.#update();
+    } catch (error) {
+      reportError(error);
+    }
+    const waiters = waiting.get(this);
+    if (waiters) {
+      waiting.delete(this);
+      const ordered = [...waiters].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      for (const el of ordered) if (el.isConnected && !el.isSetUp) el.connectedCallback();
+    }
+  }
+
+  disconnectedCallback() {
+    const pending = (this.#teardown = Promise.resolve().then(() => {
+      if (this.#teardown !== pending || this.isConnected) return;
+      this.#teardown = null;
+      this.#connected = false;
+      stopObserver(this.#observer);
+      this.teardown();
+    }));
+  }
+
+  /** Whether this element has connected and rendered. */
+  get isSetUp() {
+    return this.#connected;
+  }
+
+  private pendingAncestor(): BaseElement | null {
+    for (let n: Node | null = this.parentNode; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
+      if (n instanceof BaseElement) return n.isConnected && !n.isSetUp ? n : null;
+    }
+    return null;
+  }
+
+  /** The root that rendered content goes into. */
+  protected get renderRoot(): Element | ShadowRoot {
+    const ctor = this.constructor as typeof BaseElement;
+    if (!ctor.shadow) return this;
+    if (!this.shadowRoot) {
+      const root = this.attachShadow(ctor.shadow === true ? { mode: "open" } : ctor.shadow);
+      if (ctor.styles?.length) root.adoptedStyleSheets = [...ctor.styles];
+    }
+    return this.shadowRoot ?? this;
+  }
+
+  protected abstract setup(): void;
+  protected abstract teardown(): void;
+  protected abstract renderTemplate(): Template;
+
+  #update = () => {
+    if (!this.#connected) return;
+    const result = runTracked(this.#observer, () => this.renderTemplate());
+    untracked(() => renderTemplate(result, this.renderRoot, { host: this }));
+  };
+}
+
+const connections = new WeakMap<object, number>();
+
+/** A component that renders a ViewModel and its props. */
+export abstract class ViewElement<VM extends object, P extends object = {}> extends BaseElement {
+  /** The container this element owns: a module of provider functions, `import * as container from "./TodoApp.container"`. */
+  static container?: ContainerModule;
+
+  /** Type-only: lets TypeScript infer VM and P from a view element class. */
+  declare readonly "~types"?: { vm: VM; props: P };
+
+  #vm: VM | null = null;
+  #release: (() => void) | undefined;
+  #container: ContainerImpl | null = null;
+
+  abstract render(vm: VM, props: P): Template;
+
+  protected setup() {
+    const ctor = this.constructor as typeof ViewElement;
+    const meta = metaOf(ctor);
+    if (!meta?.token) throw new Error(`<${this.localName}> was not processed by the Earkeep Vite plugin`);
+    if (ctor.container && !this.#container) {
+      this.#container = attachContainer(this, ctor.container, this[PROPS]);
+    }
+    void this.renderRoot;
+    const event = new InjectEvent<VM>(meta.token as Token<VM>, this);
+    this.dispatchEvent(event);
+    if (event.error) {
+      this.#container?.stop();
+      this.#container = null;
+      const message = event.error instanceof Error ? event.error.message : String(event.error);
+      throw new Error(`<${this.localName}> could not get ${meta.token}: ${message}`, { cause: event.error });
+    }
+    if (!event.handled) {
+      this.#container?.stop();
+      this.#container = null;
+      throw new Error(`<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?`);
+    }
+    this.#vm = event.instance!;
+    this.#release = event.release;
+    const count = connections.get(this.#vm) ?? 0;
+    connections.set(this.#vm, count + 1);
+    if (count === 0) (this.#vm as Partial<OnConnect>).connected?.();
+  }
+
+  protected teardown() {
+    const vm = this.#vm;
+    if (vm) {
+      const count = (connections.get(vm) ?? 1) - 1;
+      connections.set(vm, count);
+      if (count === 0) (vm as Partial<OnDisconnect>).disconnected?.();
+    }
+    this.#release?.();
+    this.#vm = null;
+    const container = this.#container;
+    this.#container = null;
+    if (container) container.stop().catch(reportError);
+  }
+
+  protected renderTemplate(): Template {
+    return this.render(this.#vm!, this[PROPS] as P);
+  }
+}
+
+/** A component that renders only its props, like a native control. */
+export abstract class UIElement<P extends object = {}> extends BaseElement {
+  /** Type-only: lets TypeScript infer P from a UI element class. */
+  declare readonly "~types"?: { props: P };
+
+  abstract render(props: P): Template;
+
+  protected setup() {
+    void this.renderRoot;
+  }
+
+  protected teardown() {}
+
+  protected renderTemplate(): Template {
+    return this.render(this[PROPS] as P);
+  }
+}
+
+export interface OnConnect {
+  connected(): void;
+}
+
+export interface OnDisconnect {
+  disconnected(): void;
+}
+
+export type ViewElementClass<VM extends object = object, P extends object = {}> = abstract new () => ViewElement<VM, P>;
+export type UIElementClass<P extends object = {}> = abstract new () => UIElement<P>;
+export type ComponentClass = ViewElementClass<any, any> | UIElementClass<any>;

@@ -1,0 +1,240 @@
+import ts from "typescript";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import type { Plugin, ResolvedConfig } from "vite";
+import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
+
+export interface EarkeepOptions {
+  /** Source files to scan, default "src/**\/*.ts". */
+  include?: string;
+  /** Stories glob, default "src/**\/*.stories.ts". */
+  stories?: string;
+  /** Prepended to every tag, default "x". */
+  tagPrefix?: string;
+  /** Render pages through Lightpanda in the dev server, default false. */
+  ssr?: boolean;
+  gallery?:
+    | false
+    | {
+        route?: string;
+        picks?: Record<string, string[]>;
+        annotations?: string;
+      };
+}
+
+const REGISTRY = "virtual:earkeep/registry";
+const STORIES = "virtual:earkeep/stories";
+const REGISTRY_URL = "/@earkeep/registry";
+const RESOLVED_REGISTRY = "\0earkeep:registry";
+const RESOLVED_STORIES = "\0earkeep:stories";
+const INTERNAL = "@earkeep/framework/internal";
+const FRAMEWORK_SRC = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+export default function earkeep(options: EarkeepOptions = {}): Plugin {
+  let config: ResolvedConfig;
+  let project: Project | null = null;
+  const get = () =>
+    (project ??= new Project(config.root, {
+      include: options.include ?? "src/**/*.ts",
+      stories: options.stories ?? "src/**/*.stories.ts",
+      tagPrefix: options.tagPrefix ?? "x",
+      mode: config.mode,
+    }));
+
+  return {
+    name: "earkeep",
+    enforce: "pre",
+
+    config() {
+      return {
+        test: { setupFiles: [fileURLToPath(new URL("../testing-setup.ts", import.meta.url))] },
+      } as Record<string, unknown>;
+    },
+
+    configResolved(resolved) {
+      config = resolved;
+    },
+
+    resolveId(id) {
+      if (id === REGISTRY || id === REGISTRY_URL) return RESOLVED_REGISTRY;
+      if (id === STORIES) return RESOLVED_STORIES;
+      return null;
+    },
+
+    load(id) {
+      if (id === RESOLVED_REGISTRY) {
+        const a = get().analysis();
+        if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
+        return registryModule(a);
+      }
+      if (id === RESOLVED_STORIES) return storiesModule(get().analysis());
+      return null;
+    },
+
+    transformIndexHtml: {
+      order: "pre",
+      handler() {
+        return [{ tag: "script", attrs: { type: "module", src: REGISTRY_URL }, injectTo: "head" }];
+      },
+    },
+
+    transform(code, id) {
+      const file = id.split("?")[0];
+      if (!file.endsWith(".ts") || file.endsWith(".d.ts") || file.includes("/node_modules/") || file.startsWith(FRAMEWORK_SRC)) return null;
+      const p = get();
+      const inSources = p.includes(file);
+      const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
+      if (!inSources && !usesValue) return null;
+      if (!inSources) p.addFile(file);
+      const result = transformSource(p, p.analysis(), file, code, inSources);
+      if (result.error) this.error(result.error);
+      return result.code === code ? null : { code: result.code, map: null };
+    },
+
+    watchChange(id, change) {
+      if (!project) return;
+      if (change.event === "update") project.changed(id);
+      else project.scan();
+    },
+
+    handleHotUpdate(ctx) {
+      if (!project) return;
+      project.changed(ctx.file);
+      const mod = ctx.server.moduleGraph.getModuleById(RESOLVED_REGISTRY);
+      if (mod) ctx.server.moduleGraph.invalidateModule(mod);
+      if (ctx.file.endsWith(".ts") && project.includes(ctx.file)) {
+        ctx.server.ws.send({ type: "full-reload" });
+        return [];
+      }
+      return undefined;
+    },
+  };
+}
+
+const deps = (list: DepSpec[]) => JSON.stringify(list.map((d) => (d.kind === "props" ? { kind: "props" } : d)));
+
+function registryModule(a: Analysis): string {
+  const lines = [`import { __ekRegistry } from ${JSON.stringify(INTERNAL)};`];
+  const names = new Map<ClassInfo, string>();
+  const importClass = (cls: ClassInfo) => {
+    let name = names.get(cls);
+    if (!name) {
+      name = `c${names.size}`;
+      names.set(cls, name);
+      lines.push(`import { ${cls.name} as ${name} } from ${JSON.stringify(cls.file)};`);
+    }
+    return name;
+  };
+  const components = a.components.filter((c) => c.cls.exported).map((c) => importClass(c.cls));
+  const recipes = [...a.recipes.values()].map((r) => `{ token: ${JSON.stringify(r.cls.token)}, ctor: ${importClass(r.cls)}, deps: ${deps(r.deps)} }`);
+  let root = "null";
+  if (a.root) {
+    if (a.root.containerFile) lines.push(`import * as root from ${JSON.stringify(a.root.containerFile)};`);
+    root = `{ tag: ${JSON.stringify(a.root.tag)}, module: ${a.root.containerFile ? "root" : "undefined"} }`;
+  }
+  lines.push(
+    `__ekRegistry({`,
+    `  components: [${components.join(", ")}],`,
+    `  recipes: [\n    ${recipes.join(",\n    ")}\n  ],`,
+    `  aliases: ${JSON.stringify(Object.fromEntries(a.aliases))},`,
+    `  root: ${root},`,
+    `});`,
+  );
+  return lines.join("\n");
+}
+
+function storiesModule(a: Analysis): string {
+  const lines = [`import { __ekStories } from ${JSON.stringify(INTERNAL)};`];
+  a.stories.forEach((s, i) => lines.push(`import * as s${i} from ${JSON.stringify(s.file)};`));
+  lines.push(`__ekStories([${a.stories.map((s, i) => `{ file: ${JSON.stringify(s.file)}, module: s${i}, order: ${JSON.stringify(s.order)} }`).join(", ")}]);`);
+  return lines.join("\n");
+}
+
+interface Edit {
+  pos: number;
+  text: string;
+}
+
+function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean): { code: string; error?: string } {
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const edits: Edit[] = [];
+  const helpers = new Set<string>();
+  const program = p.program();
+  const typed = program.getSourceFile(resolve(file));
+
+  if (inSources) {
+    const visit = (node: ts.Node) => {
+      if (ts.isClassDeclaration(node) && node.name) instrumentClass(node, a.byFileAndName.get(`${resolve(file)}#${node.name.text}`));
+      ts.forEachChild(node, visit);
+    };
+    const instrumentClass = (node: ts.ClassDeclaration, info: ClassInfo | undefined) => {
+      if (!info || info.extendsOther) return;
+      const name = node.name!.text;
+      const component = a.components.find((c) => c.cls === info);
+      const isComponent = !!component || isComponentChain(info);
+      const call = `__ekObserve(this, new.target, ${name});`;
+      helpers.add("__ekObserve");
+      const ctor = node.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body);
+      if (ctor) {
+        edits.push({ pos: ctor.body!.end - 1, text: `\n${call}\n` });
+      } else {
+        const derived = node.heritageClauses?.some((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
+        edits.push({
+          pos: node.members.pos,
+          text: derived ? `\nconstructor(...args: any[]) { super(...args); ${call} }\n` : `\nconstructor() { ${call} }\n`,
+        });
+      }
+      if (component) {
+        helpers.add("__ekComponent");
+        const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
+        edits.push({ pos: node.end, text: `\n__ekComponent(${name}, ${JSON.stringify(meta)});` });
+      } else if (!isComponent) {
+        helpers.add("__ekObservable");
+        edits.push({ pos: node.end, text: `\n__ekObservable(${name}, ${JSON.stringify(info.token)});` });
+      }
+    };
+    visit(source);
+
+    const container = a.containers.get(resolve(file));
+    if (container) {
+      const providers = container.providers.map((pr) => ({ name: pr.name, token: pr.token, deps: JSON.parse(deps(pr.deps)), layer: pr.layer || undefined }));
+      let layer = "undefined";
+      if (container.layerFile) {
+        edits.push({ pos: 0, text: `import * as __ekLayer from ${JSON.stringify(container.layerFile)};\n` });
+        layer = "__ekLayer";
+      }
+      edits.push({
+        pos: code.length,
+        text: `\nexport const __ekContainer = { file: ${JSON.stringify(p.fileKey(file))}, providers: ${JSON.stringify(providers)}, eager: ${JSON.stringify(container.eager)}, layer: ${layer} };\n`,
+      });
+    }
+  }
+
+  // value<T>(instance) → value<T>("token", instance)
+  let error: string | undefined;
+  if (typed) {
+    const valueCalls = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.typeArguments?.length && p.frameworkName(node.expression) === "value") {
+        const spec = p.typeSpec(node.typeArguments[0]);
+        if (spec.kind !== "token") {
+          error = `value<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
+        } else {
+          edits.push({ pos: node.arguments.pos, text: `${JSON.stringify(spec.token)}, ` });
+        }
+      }
+      ts.forEachChild(node, valueCalls);
+    };
+    if (typed.text === code) valueCalls(typed);
+  }
+
+  function isComponentChain(info: ClassInfo): boolean {
+    for (let c: ClassInfo | undefined = info; c; c = c.base) if (c.frameworkBase) return true;
+    return false;
+  }
+
+  if (helpers.size) edits.push({ pos: 0, text: `import { ${[...helpers].join(", ")} } from ${JSON.stringify(INTERNAL)};\n` });
+  edits.sort((x, y) => y.pos - x.pos);
+  let out = code;
+  for (const e of edits) out = out.slice(0, e.pos) + e.text + out.slice(e.pos);
+  return { code: out, error };
+}

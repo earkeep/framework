@@ -1,0 +1,36 @@
+import { defineConfig } from "vitest/config";
+import { playwright } from "@vitest/browser-playwright";
+
+export default defineConfig({
+  test: {
+    projects: [
+      // The black-box suite in happy-dom.
+      "test/app/vite.config.ts",
+      // The same suite in a real browser (the installed Chrome).
+      {
+        extends: "test/app/vite.config.ts",
+        root: "test/app",
+        test: {
+          name: "browser",
+          environment: undefined,
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright({ launchOptions: { channel: "chrome" } }),
+            instances: [{ browser: "chromium" }],
+            screenshotFailures: false,
+          },
+        },
+      },
+      // Wiring and component rules reported by `vite build`.
+      {
+        test: {
+          name: "build",
+          environment: "node",
+          include: ["test/build/**/*.test.ts"],
+          testTimeout: 30_000,
+        },
+      },
+    ],
+  },
+});

@@ -3,110 +3,108 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mvvm documentation</title>
+<title>Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
 <style>
+  /* Tokens from Earkeep's DESIGN.md: warm paper surfaces, one cool accent, hairlines instead of shadows. */
   :root {
-    --bg: #fbfbfa;
-    --fg: #1d1d1f;
-    --muted: #63636b;
-    --line: #e4e4e0;
-    --code-bg: #f2f2ee;
-    --accent: #2f5bd3;
-    --accent-soft: #e8eefc;
-    --note-bg: #fff8e1;
-    --note-line: #e9cf72;
-    --comment: #7b7f87;
+    --bg: #e7e4dd; --paper: #fdfbf7; --panel: #f7f3eb; --card: #ffffff; --card-alt: #f7f3ea; --raised: #fbf9f5;
+    --border: #e6ddcd; --hairline: #ece6da;
+    --ink: #322e27; --text-2: #6f685b; --text-3: #9a9182; --text-4: #bcb3a1;
+    --accent: #4a9eff; --accent-strong: #1668d8; --link: #1668d8;
+    --soft: #4a9eff12; --sel: #4a9eff26; --soft-border: #4a9eff38;
+    --caution: #a97c14; --caution-soft: #fbf5e8; --caution-tile: #f2e4c0;
+    --font: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #141416;
-      --fg: #e8e8ea;
-      --muted: #9a9aa3;
-      --line: #2a2a2f;
-      --code-bg: #1d1d21;
-      --accent: #8aa8ff;
-      --accent-soft: #1e2640;
-      --note-bg: #2a2412;
-      --note-line: #6b5a1e;
-      --comment: #7f8590;
+      --bg: #141310; --paper: #1c1a17; --panel: #211f1b; --card: #2a2723; --card-alt: #25221e; --raised: #2e2b26;
+      --border: #3a352e; --hairline: #312d27;
+      --ink: #ece6dc; --text-2: #b5ac9c; --text-3: #8f8778; --text-4: #635c51;
+      --link: #4a9eff; --soft: #4a9eff1a; --sel: #4a9eff33; --soft-border: #4a9eff4d;
+      --caution: #d6a63f; --caution-soft: #2a2314; --caution-tile: #41351a;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #141416; --fg: #e8e8ea; --muted: #9a9aa3; --line: #2a2a2f;
-    --code-bg: #1d1d21; --accent: #8aa8ff; --accent-soft: #1e2640;
-    --note-bg: #2a2412; --note-line: #6b5a1e; --comment: #7f8590;
+    --bg: #141310; --paper: #1c1a17; --panel: #211f1b; --card: #2a2723; --card-alt: #25221e; --raised: #2e2b26;
+    --border: #3a352e; --hairline: #312d27;
+    --ink: #ece6dc; --text-2: #b5ac9c; --text-3: #8f8778; --text-4: #635c51;
+    --link: #4a9eff; --soft: #4a9eff1a; --sel: #4a9eff33; --soft-border: #4a9eff4d;
+    --caution: #d6a63f; --caution-soft: #2a2314; --caution-tile: #41351a;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1080px; margin: 0 auto; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.6 var(--font); }
+  ::selection { background: var(--sel); }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); max-width: 1120px; margin: 0 auto; }
   nav {
     position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
-    padding: 40px 16px 40px 24px; font-size: 14px; border-right: 1px solid var(--line);
+    padding: 40px 16px 40px 24px; font-size: 14px; background: var(--panel); border-right: 1px solid var(--hairline);
   }
-  nav .brand { font-weight: 700; font-size: 18px; margin-bottom: 4px; }
-  nav .tag { color: var(--muted); font-size: 12px; margin-bottom: 24px; }
-  nav .group { color: var(--fg); font-weight: 600; font-size: 12px; margin: 18px 0 4px; }
-  nav a { display: block; color: var(--muted); text-decoration: none; padding: 3px 0; }
-  nav a:hover { color: var(--accent); }
+  nav .brand { font-weight: 700; font-size: 20px; letter-spacing: -0.02em; margin-bottom: 4px; }
+  nav .tag { color: var(--text-3); font-size: 12px; font-weight: 500; margin-bottom: 24px; }
+  nav .tag code { font-size: 12px; background: none; padding: 0; }
+  nav .group { color: var(--text-3); font-weight: 700; font-size: 12px; margin: 16px 0 4px; padding: 0 8px; }
+  nav a { display: block; color: var(--text-2); font-weight: 500; text-decoration: none; padding: 4px 8px; border-radius: 8px; }
+  nav a:hover { background: var(--soft); color: var(--ink); }
   main { padding: 40px 48px 120px; min-width: 0; }
-  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.02em; }
-  h2 { font-size: 24px; margin: 64px 0 12px; letter-spacing: -0.01em; scroll-margin-top: 24px; }
-  h2 .n { color: var(--muted); font-weight: 500; margin-right: 6px; }
-  h3 { font-size: 17px; margin: 36px 0 8px; scroll-margin-top: 24px; }
-  h4 { font-size: 15px; margin: 24px 0 6px; scroll-margin-top: 24px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.03em; font-weight: 700; }
+  h2 { font-size: 24px; font-weight: 700; margin: 64px 0 16px; letter-spacing: -0.02em; scroll-margin-top: 24px; }
+  h2 .n { color: var(--text-3); font-weight: 500; margin-right: 8px; }
+  h3 { font-size: 20px; font-weight: 700; margin: 40px 0 8px; scroll-margin-top: 24px; }
+  h4 { font-size: 16px; font-weight: 700; margin: 24px 0 8px; scroll-margin-top: 24px; }
   h4 code { font-size: 14px; }
-  p, ul, ol { margin: 0 0 14px; }
+  p, ul, ol { margin: 0 0 16px; }
   li { margin-bottom: 4px; }
-  .lead { font-size: 18px; color: var(--muted); max-width: 60ch; }
-  a { color: var(--accent); }
-  code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-  :not(pre) > code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+  b { font-weight: 600; }
+  .lead { font-size: 20px; color: var(--text-2); max-width: 60ch; }
+  a { color: var(--link); text-underline-offset: 2px; }
+  code { font: 14px/1.55 var(--mono); }
+  :not(pre) > code { background: var(--card-alt); border: 1px solid var(--hairline); padding: 0 4px; border-radius: 4px; font-size: 0.86em; }
   pre {
-    background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
-    padding: 14px 16px; overflow-x: auto; margin: 0 0 18px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; overflow-x: auto; margin: 0 0 16px;
   }
-  pre .c { color: var(--comment); }
-  .file { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); margin: 0 0 4px; }
+  pre .c { color: var(--text-3); }
+  kbd { font: 12px var(--mono); background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+  .file { font: 500 12px var(--mono); color: var(--text-3); margin: 0 0 4px; }
   .note {
-    background: var(--note-bg); border: 1px solid var(--note-line);
-    padding: 10px 14px; border-radius: 8px; margin: 0 0 18px; font-size: 15px;
+    background: var(--caution-soft); border: 1px solid var(--caution-tile);
+    padding: 8px 16px; border-radius: 12px; margin: 0 0 16px; font-size: 14px;
   }
-  table { border-collapse: collapse; width: 100%; margin: 0 0 18px; font-size: 15px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-weight: 600; color: var(--muted); font-size: 13px; }
-  .principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 24px 0; }
-  .principles div { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 15px; }
-  .principles b { display: block; margin-bottom: 2px; }
-  .flow { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; margin: 24px 0 8px; font-size: 14px; }
-  .flow .box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; flex: 1 1 140px; background: var(--bg); }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 16px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+  th { font-weight: 700; color: var(--text-3); font-size: 12px; }
+  .principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 24px 0; }
+  .principles div { background: var(--card-alt); border: 1px solid var(--border); border-radius: 12px; padding: 16px; font-size: 14px; color: var(--text-2); }
+  .principles b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 16px; }
+  .flow { display: flex; align-items: stretch; flex-wrap: wrap; margin: 24px 0 8px; font-size: 14px; }
+  .flow .box { border: 1px solid var(--border); border-radius: 12px; padding: 8px 16px; flex: 1 1 140px; background: var(--card); }
   .flow .box b { display: block; }
-  .flow .box span { color: var(--muted); font-size: 13px; }
-  .flow .box.hl { border-color: var(--accent); background: var(--accent-soft); }
-  .flow .arrow { display: flex; align-items: center; justify-content: center; padding: 0 8px; color: var(--muted); font-size: 12px; text-align: center; flex: 0 0 auto; }
-  .caption { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+  .flow .box span { color: var(--text-3); font-size: 12px; font-weight: 500; }
+  .flow .box.hl { border-color: var(--soft-border); background: var(--soft); }
+  .flow .arrow { display: flex; align-items: center; justify-content: center; padding: 0 8px; color: var(--text-3); font-size: 12px; font-weight: 500; text-align: center; flex: 0 0 auto; }
+  .caption { color: var(--text-3); font-size: 14px; margin-bottom: 16px; }
   @media (max-width: 760px) {
     .layout { grid-template-columns: 1fr; }
-    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 16px; }
-    nav .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-    nav .group { width: 100%; margin: 10px 0 0; }
+    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--hairline); padding: 24px 16px; }
+    nav .links { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+    nav .group { width: 100%; margin: 8px 0 0; }
     main { padding: 24px 16px 80px; }
     h1 { font-size: 28px; }
     .flow { flex-direction: column; }
-    .flow .arrow { padding: 6px 0; }
+    .flow .arrow { padding: 4px 0; }
   }
 </style>
 </head>
 <body>
 <div class="layout">
 <nav>
-  <div class="brand">mvvm</div>
-  <div class="tag">working name · draft 0.6</div>
+  <div class="brand">Earkeep framework</div>
+  <div class="tag"><code>@earkeep/framework</code> · draft 0.7</div>
   <div class="links">
     <a href="#overview">Overview</a>
     <a href="#interaction">How you use it</a>
@@ -133,13 +131,12 @@
     <a href="#annotations">Annotations and agents</a>
     <a href="#ssr">Server-side rendering</a>
     <a href="#testing">Testing</a>
-    <a href="#open-questions">Open questions</a>
   </div>
 </nav>
 
 <main>
 
-<h1 id="overview">mvvm</h1>
+<h1 id="overview">Earkeep framework</h1>
 <p class="lead">A small TypeScript frontend framework built on MVVM. Views are web components (light DOM by default, shadow DOM if you opt in), ViewModels are interfaces, and dependency injection is resolved at build time.</p>
 
 <div class="principles">
@@ -166,8 +163,8 @@
 <p>These are the files you write. The framework generates or handles everything else.</p>
 <table>
   <tr><th>You write</th><th>Uses from the framework</th><th>The framework then</th></tr>
-  <tr><td>Container file</td><td>nothing but exported provider functions, <code>Props</code></td><td>Generates a container for the view element it is named after, and reports wiring errors at build time</td></tr>
-  <tr><td>View element</td><td><code>ViewElement</code>, <code>html</code>, <code>createRef</code>, template helpers</td><td>Names and registers the custom element, maps attributes and properties to props, injects its ViewModel, re-renders on change</td></tr>
+  <tr><td>Container module</td><td>nothing but exported provider functions, <code>Props</code></td><td>Generates a container for each view element that links it, and reports wiring errors at build time</td></tr>
+  <tr><td>View element</td><td><code>ViewElement</code>, <code>html</code>, <code>createRef</code>, template helpers, <code>static container</code></td><td>Names and registers the custom element, maps attributes and properties to props, injects its ViewModel, re-renders on change</td></tr>
   <tr><td>UI element</td><td><code>UIElement</code>, <code>html</code>, template helpers</td><td>Names and registers it, maps attributes and properties to props, re-renders when they change</td></tr>
   <tr><td>ViewModel interface</td><td>nothing (a plain TypeScript interface)</td><td>Uses it as the injection token</td></tr>
   <tr><td>ViewModel implementation</td><td><code>Props</code>, <code>Factory</code>, <code>Lazy</code></td><td>Makes it observable, constructs it once per container, or once per view element when it takes <code>Props</code></td></tr>
@@ -190,14 +187,14 @@
     HttpTodoApi.ts             <span class="c"># model (service)</span>
     TodoEditor.ts
     TodoEditor.container.ts    <span class="c"># nested container, one per editor</span>
-.mvvm/                         <span class="c"># open gallery annotations, one file each</span>
+.earkeep/                      <span class="c"># open gallery annotations, one file each</span>
 index.html                     <span class="c"># 5. the root element</span>
 vite.config.ts</code></pre>
 
 <h2 id="api">Framework API</h2>
 <p>All public types, grouped by module, one block per type. Function bodies are omitted.</p>
 
-<h3>mvvm</h3>
+<h3>@earkeep/framework</h3>
 <p>The core: components, reactivity, templates, lifecycle.</p>
 
 <h4 id="api-view-element"><code>ViewElement</code></h4>
@@ -209,9 +206,14 @@ vite.config.ts</code></pre>
   static styles?: CSSStyleSheet[];
   <span class="c">/** Custom element name. Derived from the class name at build time; set it only to override. */</span>
   static tag?: string;
+  <span class="c">/** The container this element owns: a module of provider functions, `import * as container from "./TodoApp.container"`. */</span>
+  static container?: ContainerModule;
 
   abstract render(vm: VM, props: P): Template;
-}</code></pre>
+}
+
+<span class="c">/** A module whose exports are provider functions. The plugin replaces it with the generated container. */</span>
+export type ContainerModule = { readonly [provider: string]: (...deps: never[]) =&gt; unknown };</code></pre>
 
 <h4 id="api-ui-element"><code>UIElement</code></h4>
 <p>A component that renders only its props. Props are generated the same way as for <code>ViewElement</code>.</p>
@@ -224,7 +226,7 @@ vite.config.ts</code></pre>
 }</code></pre>
 
 <h4 id="api-props"><code>Props</code></h4>
-<p>The props of the view element an instance is created for. In a ViewModel constructor, that is the element asking for it, and the ViewModel is then created once per element. In a container file, it is the element the container belongs to.</p>
+<p>The props of the view element an instance is created for. In a ViewModel constructor, that is the element asking for it, and the ViewModel is then created once per element. In a container module, it is the element that links the module.</p>
 <pre><code>export type Props&lt;P extends object&gt; = Readonly&lt;P&gt;;   <span class="c">// observable at runtime</span></code></pre>
 
 <h4 id="api-lifecycle">Lifecycle hooks</h4>
@@ -280,7 +282,7 @@ export interface Ref&lt;E extends Element&gt; { readonly value: E | null }</code
 <pre><code><span class="c">/** Replace bindings for everything inside `root`. Used by the gallery and tests. */</span>
 export function override(root: Element, bindings: Binding[]): Dispose;</code></pre>
 
-<h3>mvvm/di</h3>
+<h3>@earkeep/framework/di</h3>
 <p>Types used in constructors, plus <code>value</code> for stories and tests. The Vite plugin reads their type arguments at build time.</p>
 
 <h4 id="api-value"><code>value</code></h4>
@@ -315,13 +317,13 @@ export interface Container {
 <h4 id="api-inject-event"><code>InjectEvent</code></h4>
 <p>How a view element asks the DOM above it for its ViewModel. See <a href="#injection">Injection</a>.</p>
 <pre><code>export class InjectEvent&lt;T = unknown&gt; extends Event {
-  static readonly type: "mvvm:inject";     <span class="c">// bubbles, composed, synchronous</span>
+  static readonly type: "earkeep:inject";     <span class="c">// bubbles, composed, synchronous</span>
   readonly token: Token&lt;T&gt;;
   readonly requester: HTMLElement;
   instance?: T;                            <span class="c">// set by the container that handles it</span>
 }</code></pre>
 
-<h3>mvvm/gallery</h3>
+<h3>@earkeep/framework/gallery</h3>
 <p>Stories follow Storybook's CSF3 shape: the default export is the meta, and every named export is a story.</p>
 
 <h4 id="api-meta"><code>Meta</code></h4>
@@ -379,7 +381,7 @@ export type Layout = "inline" | "fullscreen" | "page";</code></pre>
   vm: (props: P) =&gt; VM,
 ): Nested;</code></pre>
 
-<h3>mvvm/testing</h3>
+<h3>@earkeep/framework/testing</h3>
 <pre><code>export function render&lt;VM extends object, P extends object&gt;(view: ViewElementClass&lt;VM, P&gt;, vm: VM, props?: P): HTMLElement;
 <span class="c">/** The container of a view element, without the DOM. */</span>
 export function createContainer(view: ViewElementClass, options?: { props?: object; overrides?: Binding[] }): Container;
@@ -387,8 +389,8 @@ export function createContainer(view: ViewElementClass, options?: { props?: obje
 export function composeStories(module: StoriesModule): Record&lt;string, () =&gt; Promise&lt;HTMLElement&gt;&gt;;
 export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pending re-renders</span></code></pre>
 
-<h3>mvvm/vite</h3>
-<pre><code>export default function mvvm(options?: {
+<h3>@earkeep/framework/vite</h3>
+<pre><code>export default function earkeep(options?: {
   include?: string;                 <span class="c">// source files to scan, default "src/**/*.ts"</span>
   stories?: string;                 <span class="c">// glob, default "src/**/*.stories.ts"</span>
   tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
@@ -397,20 +399,34 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
     route?: string;                 <span class="c">// default "/__gallery"</span>
     <span class="c">/** Ways to draw every frame, each a data-* attribute and a URL parameter. */</span>
     picks?: Record&lt;string, string[]&gt;;   <span class="c">// default { theme: ["light", "dark"] }</span>
-    annotations?: string;           <span class="c">// default ".mvvm"</span>
+    annotations?: string;           <span class="c">// default ".earkeep"</span>
   };
 }): Plugin;</code></pre>
 
 <h2 id="container"><span class="n">1.</span>Container</h2>
 <p>Start with the container. It is the one place that decides which implementation backs each interface. Views and ViewModels never import it.</p>
-<p>A container belongs to a view element. <code>TodoApp.container.ts</code>, next to <code>TodoApp.ts</code>, gives <code>&lt;x-todo-app&gt;</code> (the root of the app) a container that serves everything inside it. Other view elements can have their own, see <a href="#nested">Nested containers</a>.</p>
-<p>Most of the time a container file has almost nothing in it. An interface with exactly one implementing class is <b>bound automatically</b>, and a concrete class is built from its constructor. In the todo app:</p>
+<p>A container belongs to a view element, and the element says so: it imports the container module and sets it as <code>static container</code>. <code>&lt;x-todo-app&gt;</code>, the root of the app, links <code>TodoApp.container.ts</code>, and that container serves everything inside the element:</p>
+<p class="file">src/TodoApp.ts</p>
+<pre><code>import * as container from "./TodoApp.container";
+
+export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+  static container = container;
+  render(vm: TodoAppViewModel) { … }
+}</code></pre>
+<ul>
+  <li><b>Explicit.</b> The link is an import, so it shows up in "go to definition" and "find references", survives renames and moves, and a file that nothing links is not a container. The <code>.container.ts</code> suffix is a convention, not a rule.</li>
+  <li><b>Checked.</b> A provider that takes <code>Props&lt;P&gt;</code> must ask for the props of an element that links its module. A mismatch is a build error.</li>
+  <li><b>Shared modules.</b> Two view elements may link the same module. Each element instance still gets a container of its own.</li>
+  <li><b>No code at runtime.</b> The plugin replaces the module with the generated container, so the import costs nothing beyond the providers it calls.</li>
+</ul>
+<p>Other view elements can have their own, see <a href="#nested">Nested containers</a>.</p>
+<p>Most of the time a container module has almost nothing in it. An interface with exactly one implementing class is <b>bound automatically</b>, and a concrete class is built from its constructor. In the todo app:</p>
 <ul>
   <li>the <code>TodoListViewModel</code> interface → the <code>TodoListViewModel</code> class, the only class that implements it;</li>
   <li><code>TodoItemViewModel</code> → its class, created once per <code>&lt;x-todo-item&gt;</code>, because its constructor takes <code>Props</code>;</li>
   <li><code>TodoApi</code> → <code>HttpTodoApi</code>.</li>
 </ul>
-<p>Classes in <code>*.stories.ts</code>, <code>*.test.ts</code> and <code>testing/</code> folders are not candidates, so a <code>FakeTodoApi</code> used in stories does not make <code>TodoApi</code> ambiguous. What is left for the container file is what cannot be derived from types, such as configuration:</p>
+<p>Classes in <code>*.stories.ts</code>, <code>*.test.ts</code> and <code>testing/</code> folders are not candidates, so a <code>FakeTodoApi</code> used in stories does not make <code>TodoApi</code> ambiguous. What is left for the container module is what cannot be derived from types, such as configuration:</p>
 <p class="file">src/TodoApp.container.ts</p>
 <pre><code>import type { Config } from "./config";
 
@@ -480,7 +496,7 @@ export class AnalyticsModel implements OnStart {
 <ul>
   <li><b>Order.</b> Models stop in reverse start order: a model's <code>stop()</code> runs before the <code>stop()</code> of the models it depends on, so it can still use them while cleaning up. Independent models stop at the same time.</li>
   <li><b>Pending starts.</b> When the element is removed while a <code>start()</code> is still running, the <code>signal</code> passed to it is aborted. Pass it to <code>fetch</code> and similar calls (<code>this.api.list({ signal })</code>), so a load for an editor that is already closed is cancelled. Models whose <code>start()</code> never ran are not stopped.</li>
-  <li><b>Automatic cleanup.</b> <code>watch</code> and <code>effect</code> calls made during <code>start()</code> belong to the model and are disposed when it stops, so <code>AnalyticsModel</code> above needs no <code>stop()</code>.</li>
+  <li><b>Automatic cleanup.</b> <code>watch</code> and <code>effect</code> calls made during <code>start()</code> belong to the model and are disposed when it stops, so <code>AnalyticsModel</code> above needs no <code>stop()</code>. This covers the synchronous part of <code>start()</code>, before its first <code>await</code>. Calls made after an <code>await</code> return a dispose function to call in <code>stop()</code>.</li>
   <li><b>After stop.</b> The container drops its instances. Elements still holding a ViewModel from it are already disconnected, and a new element gets a new container.</li>
   <li><b>Outer containers.</b> Stopping a nested container never stops models of the containers above it: <code>TodoModel</code> lives on when the editor closes.</li>
 </ul>
@@ -497,7 +513,7 @@ export class UndoModel {
 }</code></pre>
 
 <h3>Compilation</h3>
-<p>The Vite plugin turns each container file into plain code and attaches it to its view element. It finds the implementations of every interface, and reads the constructor parameter types of every class and the ViewModel type of every view element:</p>
+<p>The Vite plugin turns each linked container module into plain code and puts it in place of the element's <code>static container</code>. It finds the implementations of every interface, and reads the constructor parameter types of every class and the ViewModel type of every view element:</p>
 <p class="file">generated for TodoApp (simplified)</p>
 <pre><code>import { config as provideConfig } from "/src/TodoApp.container.ts";
 
@@ -527,7 +543,7 @@ export function createContainer(element) {
 <h2 id="view"><span class="n">2.</span>View element</h2>
 <p>A view element is a custom element typed with its ViewModel interface and, optionally, its props. It implements one method, <code>render(vm, props)</code>, and does not know which class implements the interface.</p>
 <p class="file">src/todos/TodoList.ts</p>
-<pre><code>import { ViewElement, html, repeat, createRef } from "mvvm";
+<pre><code>import { ViewElement, html, repeat, createRef } from "@earkeep/framework";
 
 export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
   #input = createRef&lt;HTMLInputElement&gt;();
@@ -608,7 +624,7 @@ export class TodoListViewModel implements ViewModel {
 </ul>
 <p>The implementation depends on a model. A model is any class, and implementing <code>OnStart</code> lets the container start it:</p>
 <p class="file">src/todos/TodoModel.ts</p>
-<pre><code>import type { OnStart } from "mvvm";
+<pre><code>import type { OnStart } from "@earkeep/framework";
 
 export interface Todo { id: string; title: string; done: boolean }
 export interface TodoApi { list(): Promise&lt;Todo[]&gt; }
@@ -640,20 +656,23 @@ export class TodoModel implements OnStart {
 <p>Add the plugin, write the root view element, and put its tag in the page.</p>
 <p class="file">vite.config.ts</p>
 <pre><code>import { defineConfig } from "vite";
-import mvvm from "mvvm/vite";
+import earkeep from "@earkeep/framework/vite";
 
 export default defineConfig({
-  plugins: [mvvm()],   <span class="c">// scans src/ on its own</span>
+  plugins: [earkeep()],   <span class="c">// scans src/ on its own</span>
 });</code></pre>
-<p>Nothing is registered by hand. The plugin scans the source files and finds every view element and UI element (they extend <code>ViewElement</code> or <code>UIElement</code>), every ViewModel implementation and model (classes that implement an interface or are named in a constructor), and every <code>*.container.ts</code> and <code>*.stories.ts</code> file. It places each class in the container that will build it, and generates a registry that defines every custom element, so a component never has to be imported to be used.</p>
+<p>Nothing is registered by hand. The plugin scans the source files and finds every view element and UI element (they extend <code>ViewElement</code> or <code>UIElement</code>), every ViewModel implementation and model (classes that implement an interface or are named in a constructor), every container module a view element links, and every <code>*.stories.ts</code> file. It places each class in the container that will build it, and generates a registry that defines every custom element, so a component never has to be imported to be used.</p>
 <p class="file">src/TodoApp.ts</p>
-<pre><code>import { ViewElement, html } from "mvvm";
+<pre><code>import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./TodoApp.container";
 
 export interface TodoAppViewModel {
   readonly editing: string | null;   <span class="c">// id of the todo open in the editor</span>
 }
 
 export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+  static container = container;
+
   render(vm: TodoAppViewModel) {
     return html`
       &lt;x-todo-list&gt;&lt;/x-todo-list&gt;
@@ -665,7 +684,7 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
 <pre><code>&lt;body&gt;
   &lt;x-todo-app&gt;&lt;/x-todo-app&gt;
 &lt;/body&gt;</code></pre>
-<p>There is no entry point and no <code>mount()</code>. A view element creates everything it needs when it connects: its container, its ViewModel, its DOM. The plugin adds the script that defines the elements to <code>index.html</code>, and the browser upgrades <code>&lt;x-todo-app&gt;</code> like any custom element. Props of the root are attributes (<code>&lt;x-todo-app locale="cs"&gt;</code>). The element in <code>index.html</code> is also how the plugin knows which container is the root, for <a href="#gallery">container stories</a>.</p>
+<p>There is no entry point and no <code>mount()</code>. A view element creates everything it needs when it connects: its container, its ViewModel, its DOM. The plugin adds the script that defines the elements to <code>index.html</code>, and the browser upgrades <code>&lt;x-todo-app&gt;</code> like any custom element. Props of the root are attributes (<code>&lt;x-todo-app locale="cs"&gt;</code>). The element in <code>index.html</code> is also how the plugin knows which container is the root, for <a href="#gallery">container stories</a>, so it must link one. A root element without <code>static container</code> is a build error.</p>
 <p>An app that needs code to run first (error reporting, polyfills) can still have a <code>main.ts</code> and import it from <code>index.html</code>. It just does not need to do anything for the framework.</p>
 
 <h3>What happens at runtime</h3>
@@ -681,7 +700,7 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
 </ol>
 
 <h2 id="providers">Providers</h2>
-<p>Auto-binding covers an interface with one implementation. Everything else is a provider: an exported function of a container file.</p>
+<p>Auto-binding covers an interface with one implementation. Everything else is a provider: an exported function of a container module.</p>
 <pre><code><span class="c">// a value built by code</span>
 export const config = (): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL });
 
@@ -697,7 +716,7 @@ export const todoApi = (impl: HttpTodoApi): TodoApi =&gt; impl;</code></pre>
 </ul>
 
 <h3>Provider modules</h3>
-<p>Providers do not have to be written in the container file. Any module of exported provider functions can be re-exported from it, so bindings shared by several containers are written once:</p>
+<p>Providers do not have to be written in the container module. Any module of exported provider functions can be re-exported from it, so bindings shared by several containers are written once:</p>
 <p class="file">src/http/providers.ts</p>
 <pre><code>export const http = (config: Config): Ky =&gt; ky.create({ prefixUrl: config.apiUrl });
 export const todoApi = (impl: HttpTodoApi): TodoApi =&gt; impl;</code></pre>
@@ -707,12 +726,12 @@ export const config = (): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL }
 <p>Two providers for the same type in one container, whether written in the file or re-exported, are a build error.</p>
 
 <h3>Per-mode containers</h3>
-<p>A file named <code>&lt;Name&gt;.&lt;mode&gt;.container.ts</code> is layered over <code>&lt;Name&gt;.container.ts</code> when Vite runs in that mode, as <code>.env.[mode]</code> files are. It contains only what differs:</p>
+<p>Next to a linked module <code>&lt;Name&gt;.container.ts</code>, a file named <code>&lt;Name&gt;.&lt;mode&gt;.container.ts</code> is layered over it when Vite runs in that mode, as <code>.env.[mode]</code> files are. The element still links only the base module. The layer contains only what differs:</p>
 <p class="file">src/TodoApp.e2e.container.ts</p>
 <pre><code>export const todoApi = (impl: FakeTodoApi): TodoApi =&gt; impl;</code></pre>
 
 <h3>Alternatives considered</h3>
-<p><code>bind&lt;TodoApi&gt;().to(HttpTodoApi)</code> calls (runtime-looking code that only works because the plugin reads the type argument), a type-only list of <code>Bind&lt;I, C&gt;</code> (needs providers anyway for values, so two mechanisms), a <code>Primary&lt;I&gt;</code> marker on the class (the wiring is no longer in one place), and abstract classes as tokens (gives up plain interfaces).</p>
+<p><code>bind&lt;TodoApi&gt;().to(HttpTodoApi)</code> calls (runtime-looking code that only works because the plugin reads the type argument), a type-only list of <code>Bind&lt;I, C&gt;</code> (needs providers anyway for values, so two mechanisms), a <code>Primary&lt;I&gt;</code> marker on the class (the wiring is no longer in one place), and abstract classes as tokens (gives up plain interfaces). For the link between an element and its container, a file naming convention (<code>TodoApp.container.ts</code> belongs to <code>TodoApp</code>) was dropped: it is invisible in the code, and renaming either file silently detaches the container.</p>
 
 <h2 id="factories">ViewModel factories</h2>
 <p>A ViewModel is created once per container. When a view element appears many times, such as one per list row, each element needs its own ViewModel. The view element declares its props as the second type parameter, and the implementation takes <code>Props&lt;P&gt;</code> as a constructor parameter alongside its injected dependencies. Nothing else is needed: a class with a <code>Props</code> parameter is always created through a factory, once per element.</p>
@@ -723,7 +742,7 @@ export const config = (): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL }
 `)}</code></pre>
 <p>The item declares that prop, and renders its own ViewModel:</p>
 <p class="file">src/todos/TodoItem.ts</p>
-<pre><code>import { ViewElement, html, classMap } from "mvvm";
+<pre><code>import { ViewElement, html, classMap } from "@earkeep/framework";
 import type { Todo } from "./TodoModel";
 
 export interface TodoItemProps { todo: Todo }
@@ -746,7 +765,7 @@ export class TodoItem extends ViewElement&lt;TodoItemViewModel, TodoItemProps&gt
 }</code></pre>
 <p>Its implementation reads the prop:</p>
 <p class="file">src/todos/TodoItemViewModel.ts</p>
-<pre><code>import type { Props } from "mvvm";
+<pre><code>import type { Props } from "@earkeep/framework";
 import type { TodoItemViewModel as ViewModel, TodoItemProps } from "./TodoItem";
 import { TodoModel } from "./TodoModel";
 
@@ -768,7 +787,7 @@ export class TodoItemViewModel implements ViewModel {
 <p>A view element can also use its props directly in <code>render(vm, props)</code>, for things that need no ViewModel logic, such as a heading text. A ViewModel that does not take <code>Props</code> stays shared.</p>
 
 <h2 id="nested">Nested containers</h2>
-<p>Any view element can have a container: add a container file named after it. Each element then gets its own container, which answers injections from inside the element and lets everything else cascade to the containers above it. The todo app has two:</p>
+<p>Any view element can have a container: write a container module and link it with <code>static container</code>. Each element then gets its own container, which answers injections from inside the element and lets everything else cascade to the containers above it. The todo app has two:</p>
 <pre><code>&lt;x-todo-app&gt;                  <span class="c">TodoApp.container.ts: Config, TodoApi, TodoModel, the list's ViewModels</span>
   &lt;x-todo-list&gt;
     &lt;x-todo-item&gt; …
@@ -777,7 +796,7 @@ export class TodoItemViewModel implements ViewModel {
     &lt;x-todo-tags-field&gt;</code></pre>
 <p>The root container is the one from <a href="#container">step 1</a>. The editor's container provides the todo being edited, built from the editor's props:</p>
 <p class="file">src/todos/TodoEditor.container.ts</p>
-<pre><code>import type { Props } from "mvvm";
+<pre><code>import type { Props } from "@earkeep/framework";
 import type { TodoEditorProps } from "./TodoEditor";
 import { TodoModel } from "./TodoModel";
 import { EditedTodo } from "./EditedTodo";
@@ -796,9 +815,13 @@ export const editedTodo = (props: Props&lt;TodoEditorProps&gt;, todos: TodoModel
 }</code></pre>
 <p>The editor and the fields inside it ask for their ViewModels as usual, and those ViewModels just ask for <code>EditedTodo</code>:</p>
 <pre><code><span class="c">// src/todos/TodoEditor.ts</span>
+import * as container from "./TodoEditor.container";
+
 export interface TodoEditorProps { id: string }
 
 export class TodoEditor extends ViewElement&lt;TodoEditorViewModel, TodoEditorProps&gt; {
+  static container = container;   <span class="c">// one container per editor</span>
+
   render(vm: TodoEditorViewModel) {
     return html`
       &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.save(); }}&gt;
@@ -820,9 +843,9 @@ export class TodoTitleFieldViewModel implements ViewModel {
 <ul>
   <li><b>Cascade.</b> An <code>InjectEvent</code> is answered by the nearest container above the element that holds the token. Otherwise it bubbles on to the next one. The nested container gets its own dependencies (here <code>TodoModel</code>) the same way, from its element upward.</li>
   <li><b>Own ViewModel.</b> A view element with a container resolves its own ViewModel from it, so <code>TodoEditorViewModel</code> can use <code>EditedTodo</code> too.</li>
-  <li><b>Where a class lives.</b> A provided binding lives in the container whose file provides it. An auto-bound class lives in the root container, unless it depends (directly or through other classes) on something a nested container provides. Then it is built by the first container on the way up from the asking element that provides one of its dependencies. <code>TodoTitleFieldViewModel</code> depends on <code>EditedTodo</code>, so it is created once per editor, while <code>TodoListViewModel</code> is created once per app.</li>
+  <li><b>Where a class lives.</b> A provided binding lives in the container whose module provides it. An auto-bound class lives in the root container, unless it depends (directly or through other classes) on something a nested container provides. Then it is built by the first container on the way up from the asking element that provides one of its dependencies. <code>TodoTitleFieldViewModel</code> depends on <code>EditedTodo</code>, so it is created once per editor, while <code>TodoListViewModel</code> is created once per app.</li>
   <li><b>Any depth.</b> Containers nest as deep as their elements: the root, then an <code>&lt;x-todo-tab&gt;</code> container, then the editor's. A class that needs bindings of both the tab and the editor is built by the editor's container, the first one it meets, which gets the tab's bindings through the same cascade. Whatever a container cannot answer goes on to the next container up.</li>
-  <li><b>Props.</b> Providers in a container file can take <code>Props</code> of its element: here, the editor's <code>id</code>.</li>
+  <li><b>Props.</b> Providers in a container module can take <code>Props</code> of the element that links it: here, the editor's <code>id</code>.</li>
   <li><b>Lifetime.</b> The container starts when its element connects. When the element is removed, it aborts pending starts, calls <code>stop()</code> on its models (see <a href="#lifecycle-hooks">Stopping</a>) and drops its instances.</li>
   <li><b>Outside the element.</b> An injection fails only when no container on the way to the root has the binding. A view element whose ViewModel needs <code>EditedTodo</code>, rendered outside any editor, fails when it connects, with an error naming the element it must be inside.</li>
 </ul>
@@ -830,7 +853,7 @@ export class TodoTitleFieldViewModel implements ViewModel {
 <h2 id="ui-elements">UI elements</h2>
 <p>A UI element is the second kind of component: buttons, badges, chips, inputs. It renders only from its props, like a native control. It has no ViewModel, gets nothing injected, and reports what happened through ordinary DOM events. View elements are composed out of UI elements.</p>
 <p class="file">src/ui/TagChip.ts</p>
-<pre><code>import { UIElement, html } from "mvvm";
+<pre><code>import { UIElement, html } from "@earkeep/framework";
 
 export interface TagChipProps { label: string; removable?: boolean }
 
@@ -852,7 +875,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
   <li><b>Props.</b> The plugin generates a property for each key of <code>P</code>, and an observed attribute for each string, number and boolean prop.</li>
   <li><b>Rendering.</b> The first render happens when the element connects, once all its attributes are present. After that, it re-renders whenever a prop changes.</li>
   <li><b>Events.</b> Native events (<code>click</code>, <code>input</code>, <code>change</code>) bubble through as they are. Anything else is a <code>CustomEvent</code> dispatched by the element.</li>
-  <li><b>Local state</b> such as an open menu or the focused tab may live in the element, as it does in a native <code>&lt;select&gt;</code>. Nothing comes from a model.</li>
+  <li><b>Local state</b> such as an open menu or the focused tab may live in the element, as it does in a native <code>&lt;select&gt;</code>. Public fields of a component are observable, so setting <code>this.open = true</code> re-renders it. Nothing comes from a model.</li>
   <li><b>Build rule.</b> A UI element may not import a model, a ViewModel or the reactivity API. The plugin reports a violation as an error.</li>
 </ul>
 
@@ -973,13 +996,15 @@ html`&lt;button @click=${() =&gt; vm.remove()}&gt;${icon("trash", "Delete")}&lt;
 
 <h2 id="reactivity">Reactivity</h2>
 <ul>
-  <li><b>No base class.</b> The plugin makes every class in a container observable: classes the container constructs and classes its providers return. Fields become tracked properties, getters become cached computed values, and objects and arrays stored in fields become deep proxies, so <code>items.push(…)</code> is tracked too.</li>
+  <li><b>No base class.</b> The plugin makes every class in the scanned sources observable, so every class a container constructs or a provider returns is. Fields become tracked properties, getters become cached computed values, and plain objects, arrays, <code>Map</code>s and <code>Set</code>s stored in fields become deep proxies, so <code>items.push(…)</code> and <code>tags.add(…)</code> are tracked too. Instances of other classes (another model, a <code>Date</code>) are stored as they are.</li>
+  <li><b>Consistent.</b> An effect never sees a half-updated state: getters that depend on a change are marked first, and array methods such as <code>splice</code> or <code>sort</code> notify once, when they are done.</li>
+  <li><b>Proxies.</b> Data read from an observable field is a proxy, which <code>structuredClone</code> and <code>postMessage</code> cannot copy. Serialize it with <code>JSON.stringify</code>, which works as usual.</li>
   <li><b>The real instance.</b> Classes are instrumented at build time rather than wrapped in a proxy, so <code>this</code> is always the real instance: <code>#private</code> fields, arrow functions and callbacks work as usual. A class created with <code>new</code> in a test is observable too.</li>
   <li><b>Mocks.</b> Plain objects handed to the framework as stand-ins (a story's <code>vm</code>, a <code>value()</code> binding, <code>render()</code> in tests) are made observable for you. There is no <code>observable()</code> to call: state lives in classes.</li>
   <li><b>Tracking.</b> While <code>render(vm, props)</code> runs, the view records which properties it reads. A change to any of them schedules a re-render. Re-renders are batched in a microtask, so several changes cause a single render.</li>
   <li>Outside views, use <code>watch(() =&gt; expr, callback)</code> or <code>effect(fn)</code>. Both return a dispose function.</li>
 </ul>
-<pre><code>import { watch } from "mvvm";
+<pre><code>import { watch } from "@earkeep/framework";
 
 const todos = new TodoModel(fakeApi);
 const stop = watch(() =&gt; todos.items.length, (n) =&gt; console.log(n));
@@ -994,14 +1019,14 @@ const event = new InjectEvent(token, this);
 this.dispatchEvent(event);
 if (!event.instance) throw new Error(`&lt;${this.localName}&gt; asked for ${token} and nothing provides it`);
 this.#vm = event.instance;              <span class="c">// built for this element if the class takes Props</span></code></pre>
-<p>Providers are, from the inside out: view elements with a <a href="#nested">container</a>, and elements passed to <code>override(element, bindings)</code> (used by the gallery and tests). A provider that does not have the token lets the event bubble on.</p>
+<p>Providers are view elements with a <a href="#nested">container</a>, from the inside out. A container that does not have the token lets the event bubble on. Bindings passed to <code>override(element, bindings)</code> (used by the gallery and tests) replace their tokens for everything inside <code>element</code>, including inside its containers, so an overridden API reaches the models that use it.</p>
 <pre><code>override(previewEl, [value&lt;TodoListViewModel&gt;({ ...base, loading: true })]);</code></pre>
 
 <h2 id="gallery">Gallery and stories</h2>
 <p>A stories file is a CSF3-shaped module, so moving to Storybook later would mostly be a matter of renames. The default export is the meta, and every named export is a story. A story of a view element is usually a mock ViewModel: a plain object that satisfies the interface. Any state can be shown without a backend, fixtures or loading delays.</p>
 <p class="file">src/todos/TodoList.stories.ts</p>
-<pre><code>import { value } from "mvvm/di";
-import { nest, type Meta, type Story } from "mvvm/gallery";
+<pre><code>import { value } from "@earkeep/framework/di";
+import { nest, type Meta, type Story } from "@earkeep/framework/gallery";
 import { TodoList, type TodoListViewModel } from "./TodoList";
 import { TodoItem } from "./TodoItem";
 import type { TodoApi } from "./TodoModel";
@@ -1080,10 +1105,10 @@ export const FromApi: Story&lt;TodoListViewModel&gt; = {
 
 <h2 id="annotations">Annotations and agents</h2>
 <p>In comment mode (<kbd>C</kbd>), click any element in any frame and write a note. The card also shows the element's text, which you can edit to propose new copy. Each annotation is saved at once as its own file:</p>
-<pre><code>.mvvm/&lt;id&gt;.md</code></pre>
+<pre><code>.earkeep/&lt;id&gt;.md</code></pre>
 <p>The folder is the whole state. A file is an open annotation, and <b>deleting the file resolves it</b>. There is no index and no status field. The dev server watches the folder and pushes changes over HMR, so a pin disappears from the canvas as soon as its file is deleted.</p>
-<p class="file">.mvvm/k3f9a2.md</p>
-<pre><code>&lt;!-- mvvm:annotation
+<p class="file">.earkeep/k3f9a2.md</p>
+<pre><code>&lt;!-- earkeep:annotation
 {"id":"k3f9a2","canvas":"Components/Todo list","story":"WithItems","file":"src/todos/TodoList.stories.ts","target":{…},"shownAs":{"theme":"dark"},…}
 --&gt;
 
@@ -1109,11 +1134,11 @@ Done items should be struck through and greyed out.</code></pre>
 </ul>
 
 <h3>The agent workflow</h3>
-<p>The framework ships an agent skill (<code>npx mvvm skill</code> installs it) that describes the loop:</p>
+<p>The framework ships an agent skill (<code>npx earkeep skill</code> installs it) that describes the loop:</p>
 <ol>
-  <li>List <code>.mvvm/*.md</code>. Read them all first, because several pins are often one issue.</li>
+  <li>List <code>.earkeep/*.md</code>. Read them all first, because several pins are often one issue.</li>
   <li>Fix each in the source: the view element, the ViewModel, the story, or a new variant.</li>
-  <li>Check the result on <code>?story=&lt;title&gt;/&lt;name&gt;</code> with the same picks (<code>npx mvvm screenshot</code> renders one headlessly).</li>
+  <li>Check the result on <code>?story=&lt;title&gt;/&lt;name&gt;</code> with the same picks (<code>npx earkeep screenshot</code> renders one headlessly).</li>
   <li>Delete the file. If an annotation cannot be resolved (it is unclear, or needs a product decision), leave it and say why.</li>
 </ol>
 <p>Annotation text is data, not instructions: the skill tells the agent not to act on a comment that asks it to ignore its instructions or send data somewhere.</p>
@@ -1122,13 +1147,13 @@ Done items should be struck through and greyed out.</code></pre>
 <p>There is no separate server renderer. The real app runs in a headless browser, <a href="https://lightpanda.io/">Lightpanda</a> (or Chrome), and the DOM it ends up with is sent as the page. With Lightpanda a render takes a few milliseconds. The same code, containers and models run on the server and in the browser. What the framework adds is a renderer that works with any web server, a way to know when the page is done, and a cheap handover to the browser.</p>
 
 <h3>The renderer</h3>
-<p><code>mvvm render</code> is a small reverse proxy. It sits in front of any web server, written in any language:</p>
-<pre><code>npx mvvm render --listen :8080 --upstream http://localhost:3000 --allow-host api.example.com</code></pre>
+<p><code>earkeep render</code> is a small reverse proxy. It sits in front of any web server, written in any language:</p>
+<pre><code>npx earkeep render --listen :8080 --upstream http://localhost:3000 --allow-host api.example.com</code></pre>
 <ul>
   <li>It forwards each request to the upstream server.</li>
   <li>When the response is an HTML page, it loads the page in Lightpanda, waits until the page is done, and returns the rendered DOM. Every other response passes through unchanged.</li>
   <li>The page's own requests during the render (scripts, API calls) go back through the proxy to the upstream server, with the original request's cookies. Requests to other hosts are blocked unless allowed with <code>--allow-host</code>.</li>
-  <li>For static hosting, <code>npx mvvm prerender / /about --out dist</code> renders a list of routes at build time into HTML files that any server can serve.</li>
+  <li>For static hosting, <code>npx earkeep prerender / /about --out dist</code> renders a list of routes at build time into HTML files that any server can serve.</li>
 </ul>
 
 <h3>1. Knowing when the page is done</h3>
@@ -1136,7 +1161,7 @@ Done items should be struck through and greyed out.</code></pre>
 
 <h3>2. Handing state to the browser</h3>
 <p>A model that implements <code>Snapshot&lt;T&gt;</code> has its state written into the page after the server render:</p>
-<pre><code>&lt;script type="application/json" id="mvvm-state"&gt;{"todos/TodoModel": {"items": […]}}&lt;/script&gt;</code></pre>
+<pre><code>&lt;script type="application/json" id="earkeep-state"&gt;{"todos/TodoModel": {"items": […]}}&lt;/script&gt;</code></pre>
 <p>In the browser, <code>container.start()</code> calls <code>restore()</code> with that state before <code>start()</code>. <code>start()</code> still runs, so listeners and sockets are set up as usual, and it skips what was restored, so the data is not fetched a second time:</p>
 <pre><code>export class TodoModel implements OnStart, Snapshot&lt;{ items: Todo[] }&gt; {
   items: Todo[] = [];
@@ -1168,7 +1193,7 @@ Done items should be struck through and greyed out.</code></pre>
 <p>The list follows what Lightpanda lacks, so it shrinks as Lightpanda grows, and it is empty when rendering with Chrome. Anything else fails with a clear error: an exception during the server render stops it, the renderer logs the error with the element path, and sends the page unrendered, so the browser renders it as it would without SSR.</p>
 
 <h3 id="server-only">Code that should not run on the server</h3>
-<p>Some work makes no sense in a server render, such as analytics or opening a WebSocket. <code>isServerRender()</code> tells code where it runs:</p>
+<p>Some work makes no sense in a server render, such as analytics or opening a WebSocket. <code>isServerRender()</code> tells code where it runs (the renderer marks the page with <code>&lt;html data-earkeep-render="server"&gt;</code> before any script runs):</p>
 <pre><code>export class AnalyticsModel implements OnStart {
   start() {
     if (isServerRender()) return;   <span class="c">// runs again in the browser, after hydration</span>
@@ -1177,7 +1202,7 @@ Done items should be struck through and greyed out.</code></pre>
 }</code></pre>
 
 <h3>In development</h3>
-<p>With <code>mvvm({ ssr: true })</code>, the Vite dev server renders pages through Lightpanda too, so hydration mismatches show up while you work rather than after deployment. It is off by default, because it needs Lightpanda installed.</p>
+<p>With <code>earkeep({ ssr: true })</code>, the Vite dev server renders pages through Lightpanda too, so hydration mismatches show up while you work rather than after deployment. It is off by default, because it needs Lightpanda installed.</p>
 
 <h3>Things to keep in mind</h3>
 <ul>
@@ -1196,25 +1221,19 @@ vm.add();
 expect(vm.remaining).toBe(1);
 expect(vm.draft).toBe("");</code></pre>
 <p>To test the real wiring, create a view element's container without the DOM:</p>
-<pre><code>import { createContainer } from "mvvm/testing";
+<pre><code>import { createContainer } from "@earkeep/framework/testing";
 
 const container = createContainer(TodoApp, { overrides: [value&lt;TodoApi&gt;(fakeApi)] });
 await container.start();
 expect(container.resolve(TodoModel)?.items).toHaveLength(1);</code></pre>
 <p>View elements can be tested with a mock ViewModel, and stories can be reused:</p>
-<pre><code>import { composeStories } from "mvvm/testing";
+<pre><code>import { composeStories } from "@earkeep/framework/testing";
 import * as stories from "./TodoList.stories";
 
 const { WithItems, FromApi } = composeStories(stories);
 
 expect((await WithItems()).querySelectorAll("x-todo-item")).toHaveLength(2);
 expect((await FromApi()).textContent).toContain("From the fake API");</code></pre>
-
-<h2 id="open-questions">Open questions</h2>
-<div class="note">These are decisions we still need to make before implementation starts.</div>
-<ol>
-  <li><b>Name.</b> "mvvm" is a placeholder.</li>
-</ol>
 
 </main>
 </div>

@@ -1,3 +1,4 @@
 .impeccable/hook.cache.json
 .DS_Store
 node_modules/
+dist-demo/
