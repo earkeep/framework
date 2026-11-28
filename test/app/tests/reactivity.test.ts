@@ -253,6 +253,22 @@ describe("arrays", () => {
     expect(values).toEqual(["a,b", "b", "B"]);
   });
 
+  it("notifies once for a mutation that moves many items, and returns observable items", () => {
+    ["a", "b", "c", "d"].forEach((t) => board.add(t));
+    const { values } = record(() => board.titles);
+    board.cards.splice(0, 1);
+    board.cards.push(...["e", "f", "g"].map((title, i) => ({ id: 50 + i, title, done: false, labels: [] })));
+    expect(values).toEqual(["a,b,c,d", "b,c,d", "b,c,d,e,f,g"]);
+    const [removed] = board.cards.splice(0, 1);
+    const popped = board.cards.pop()!;
+    const seen: string[] = [];
+    effect(() => void seen.push(`${removed.title}/${popped.title}`));
+    removed.title = "B";
+    popped.title = "G";
+    expect(seen).toEqual(["b/g", "B/g", "B/G"]);
+    expect(board.cards.reverse()).toBe(board.cards);
+  });
+
   it("tracks pop, shift, unshift and splice", () => {
     ["a", "b", "c", "d"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);

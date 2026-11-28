@@ -296,20 +296,25 @@ class AttrPart implements Observer {
 
   /** Set from values[offset], or values[offset..offset+count) for an interpolated attribute. */
   set(values: readonly unknown[], offset: number) {
-    const value = values[offset];
+    if (this.count === 1 || this.kind !== "attr") return this.setOne(values[offset]);
+    let next = this.statics[0];
+    for (let i = 0; i < this.count; i++) next += String(values[offset + i] ?? "") + this.statics[i + 1];
+    this.setAttr(next);
+  }
+
+  private setAttr(next: string | null) {
+    if (next === this.last) return;
+    this.last = next;
+    if (next === null) this.el.removeAttribute(this.key);
+    else this.el.setAttribute(this.key, next);
+  }
+
+  setOne(value: unknown) {
     switch (this.kind) {
       case "attr": {
-        let next: string | null;
-        if (this.count === 1 && this.statics[0] === "" && this.statics[1] === "") {
-          next = value === null || value === undefined ? null : String(value);
-        } else {
-          next = this.statics[0];
-          for (let i = 0; i < this.count; i++) next += String(values[offset + i] ?? "") + this.statics[i + 1];
-        }
-        if (next === this.last) return;
-        this.last = next;
-        if (next === null) this.el.removeAttribute(this.key);
-        else this.el.setAttribute(this.key, next);
+        const [before, after] = this.statics;
+        if (before === "" && after === "") this.setAttr(value === null || value === undefined ? null : String(value));
+        else this.setAttr(before + String(value ?? "") + after);
         return;
       }
       case "prop": {
@@ -376,13 +381,22 @@ class AttrPart implements Observer {
 
   private refresh() {
     this.dirty = false;
-    const resolved = runTracked(this, resolveAttr, this);
     const previous = pauseTracking();
     try {
-      this.set(resolved, 0);
+      if (this.count === 1) {
+        // One value: no array to build.
+        this.setOne(runTracked(this, resolveOne, this));
+      } else {
+        this.set(runTracked(this, resolveAttr, this), 0);
+      }
     } finally {
       resumeTracking(previous);
     }
+  }
+
+  resolveOne(): unknown {
+    const v = this.src![this.srcOffset];
+    return this.srcLazy![this.srcOffset] ? (v as () => unknown)() : v;
   }
 
   resolve(): unknown[] {
@@ -405,6 +419,10 @@ class AttrPart implements Observer {
 
 function resolveAttr(part: AttrPart): unknown[] {
   return part.resolve();
+}
+
+function resolveOne(part: AttrPart): unknown {
+  return part.resolveOne();
 }
 
 function setRef(ref: unknown, el: Element | null) {

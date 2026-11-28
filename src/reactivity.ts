@@ -17,6 +17,8 @@ export interface Observer {
 type Dep = Set<Observer>;
 
 let active: Observer | null = null;
+/** Dependencies the active observer read for the first time in its current run. */
+let reads = 0;
 let batchDepth = 0;
 const pending = new Set<Observer>();
 const targets = new WeakMap<object, Map<PropertyKey, Dep>>();
@@ -50,6 +52,7 @@ export function trackDep(dep: Dep) {
   if (seen === observer.epoch) return;
   if (seen === undefined) dep.add(observer);
   deps.set(dep, observer.epoch);
+  reads++;
 }
 
 export function trigger(target: object, key: PropertyKey) {
@@ -132,12 +135,17 @@ function cleanup(observer: Observer) {
 export function runTracked<T, A = undefined>(observer: Observer, fn: (arg: A) => T, arg?: A): T {
   const epoch = ++observer.epoch;
   const previous = active;
+  const previousReads = reads;
   active = observer;
+  reads = 0;
   try {
     return fn(arg as A);
   } finally {
     active = previous;
-    if (observer.deps) for (const [dep, seen] of observer.deps) {
+    const fresh = reads;
+    reads = previousReads;
+    // Every dependency read again: nothing to drop.
+    if (observer.deps && fresh !== observer.deps.size) for (const [dep, seen] of observer.deps) {
       if (seen !== epoch) {
         dep.delete(observer);
         observer.deps.delete(dep);
@@ -285,7 +293,7 @@ export function itemsOf<T>(items: Iterable<T>): T[] {
 
 /** The observable version of a value: a deep proxy for plain data, the value itself otherwise. */
 export function wrap<T>(value: T): T {
-  if (!value || typeof value !== "object" || isProxy(value) || !isPlainData(value)) return value;
+  if (!value || typeof value !== "object" || observed.has(value) || isProxy(value) || !isPlainData(value)) return value;
   return reactive(value as object) as T;
 }
 
@@ -301,9 +309,22 @@ export function reactive<T extends object>(target: T): T {
 }
 
 const arrayMethods: Record<PropertyKey, (this: unknown[], ...args: unknown[]) => unknown> = {};
+// Mutators run on the raw array and notify once, instead of once per element they move.
 for (const method of ["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"] as const) {
   arrayMethods[method] = function (this: unknown[], ...args: unknown[]) {
-    return batch(() => untracked(() => (Array.prototype[method] as (...a: unknown[]) => unknown).apply(this, args)));
+    const raw = toRaw(this);
+    const length = raw.length;
+    const values = method === "sort" || method === "copyWithin" ? args : args.map(toRaw);
+    const result = (Array.prototype[method] as (...a: unknown[]) => unknown).apply(raw, values);
+    batch(() => {
+      const deps = targets.get(raw);
+      if (deps) {
+        for (const [key, dep] of deps) if (key === ITERATE || (key === "length" && raw.length !== length) || (typeof key === "string" && isIndex(key))) triggerDep(dep);
+      }
+    });
+    if (result === raw) return this;
+    if (method === "splice") return (result as unknown[]).map((v) => wrap(v));
+    return result !== null && typeof result === "object" ? wrap(result) : result;
   };
 }
 for (const method of ["includes", "indexOf", "lastIndexOf"] as const) {

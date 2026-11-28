@@ -922,7 +922,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 <p>Templates use lit-html's syntax, with our own renderer underneath. Owning the renderer lets us:</p>
 <ul>
   <li><b>precompile</b> templates in the Vite plugin, so the browser only clones prepared markup. A binding the renderer cannot handle, such as one in element position (<code>&lt;p ${x}&gt;</code>) or inside <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, <code>&lt;textarea&gt;</code> or <code>&lt;title&gt;</code>, is a build error with its file and line;</li>
-  <li><b>build dependency tracking in</b>, so a re-render is scheduled only by the properties the last render read;</li>
+  <li><b>update only what changed</b>: the compiler passes each expression that may read state as a function, and each dynamic part of the template evaluates its own and tracks what it read. A change updates the parts that read it, without calling <code>render()</code> again (see <a href="#reactivity">Reactivity</a>);</li>
   <li><b>compare form state against the live DOM</b>: <code>.value</code> and <code>.checked</code> are checked against what the element holds now, not what was rendered last, so typing never makes the caret jump (no <code>live()</code> helper needed);</li>
   <li><b>hydrate</b> server-rendered markup by adopting the existing DOM (see <a href="#ssr">Server-side rendering</a>).</li>
 </ul>
@@ -935,6 +935,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
   <tr><td><code>@event=${fn}</code></td><td>Adds an event listener</td></tr>
   <tr><td><code>ref=${r}</code></td><td>Gives code access to the element (see <a href="#refs">Refs</a>). <code>ref</code> is reserved and never written to the DOM.</td></tr>
 </table>
+<p>Indentation that cannot show is left out of the DOM: whitespace-only text with a line break at the start and end of a template, and between the rows and cells of a table or the options of a <code>&lt;select&gt;</code>. Whitespace elsewhere is kept, since between inline elements it renders as a space.</p>
 
 <h3 id="refs">Refs</h3>
 <p>A ref gives the view access to an element it rendered, for what markup cannot do: focus, measuring, or handing the element to a third-party widget. The ViewModel never sees it.</p>
@@ -972,10 +973,10 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 <p>Renders a list where each item keeps its DOM by key. Use it for every list whose items can be added, removed or reordered.</p>
 <pre><code>${repeat(vm.items, (t) =&gt; t.id, (t, i) =&gt; html`&lt;li&gt;${i + 1}. &lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;&lt;/li&gt;`)}</code></pre>
 <ul>
-  <li><b>Identity.</b> On the next render, items are matched by <code>key</code>, not by position. A matched item's DOM is moved, not recreated, so it keeps focus, text selection, scroll position, running transitions and, for view elements, its per-element ViewModel.</li>
-  <li><b>Updates.</b> A matched item's template is updated in place with the new values. New keys are rendered, missing keys are removed (and their elements disconnect).</li>
-  <li><b>Keys</b> must be unique within the list. A duplicate key is an error in development builds.</li>
-  <li><b>Plain arrays</b> (<code>${items.map((t) =&gt; html`…`)}</code>) also work. They are matched by position, which is cheaper and fine for lists that are only ever replaced as a whole.</li>
+  <li><b>Identity.</b> On the next render, items are matched by <code>key</code>, not by position. A matched item's DOM is moved, not recreated, so it keeps focus, text selection, scroll position, running transitions and, for view elements, its per-element ViewModel. Only the items out of order move: swapping two items moves those two.</li>
+  <li><b>Updates.</b> Each item renders in its own reactive scope. A change to what an item read (its label, <code>vm.selected</code>) updates that item only. When the list itself changes, items that stayed are kept as they are; new keys are rendered and missing keys are removed (and their elements disconnect). Items render again when the template around the list renders again, and when an item rendered with its index (<code>(t, i) =&gt;</code>) moves to another index.</li>
+  <li><b>Keys</b> must be unique within the list, and stable: they are read without tracking, so changing an item's key in place does not reorder the list. A duplicate key is an error in development builds.</li>
+  <li><b>Plain arrays</b> (<code>${items.map((t) =&gt; html`…`)}</code>) also work. They are matched by position and render every item when the list changes, which is fine for short lists that are only ever replaced as a whole.</li>
 </ul>
 
 <h3>Conditions</h3>
@@ -1019,7 +1020,8 @@ html`&lt;button @click=${() =&gt; vm.remove()}&gt;${icon("trash", "Delete")}&lt;
   <li><b>Proxies.</b> Data read from an observable field is a proxy, which <code>structuredClone</code> and <code>postMessage</code> cannot copy. Serialize it with <code>JSON.stringify</code>, which works as usual.</li>
   <li><b>The real instance.</b> Classes are instrumented at build time rather than wrapped in a proxy, so <code>this</code> is always the real instance: <code>#private</code> fields, arrow functions and callbacks work as usual. A class created with <code>new</code> in a test is observable too.</li>
   <li><b>Mocks.</b> Plain objects handed to the framework as stand-ins (a story's <code>vm</code>, a <code>value()</code> binding, <code>render()</code> in tests) are made observable for you. There is no <code>observable()</code> to call: state lives in classes.</li>
-  <li><b>Tracking.</b> While <code>render(vm, props)</code> runs, the view records which properties it reads. A change to any of them schedules a re-render. Re-renders are batched in a microtask, so several changes cause a single render.</li>
+  <li><b>Tracking.</b> Each dynamic part of a compiled template (a <code>${…}</code> in text or an attribute) records the properties its expression reads, and a change to any of them updates that part only. What <code>render(vm, props)</code> reads outside those expressions, such as a value it computes into a local variable or an early <code>return</code> on <code>vm.loading</code>, re-runs <code>render()</code> when it changes. Updates are batched in a microtask, so several changes cause a single update. Templates the plugin does not compile (outside the scanned sources) re-render as a whole.</li>
+  <li><b>Readonly fields.</b> A <code>readonly</code> field that holds a primitive, such as an <code>id</code>, can never change, so it is a plain property with no tracking cost.</li>
   <li>Outside views, use <code>watch(() =&gt; expr, callback)</code> or <code>effect(fn)</code>. Both return a dispose function.</li>
 </ul>
 <pre><code>import { watch } from "@earkeep/framework";
