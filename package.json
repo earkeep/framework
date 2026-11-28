@@ -11,7 +11,8 @@
     "./testing": "./src/testing.ts",
     "./internal": "./src/internal.ts",
     "./vite": "./src/vite/index.ts",
-    "./server": "./src/server/renderer.ts"
+    "./server": "./src/server/renderer.ts",
+    "./gallery-ui": "./src/gallery-ui.ts"
   },
   "scripts": {
     "test": "vitest run",

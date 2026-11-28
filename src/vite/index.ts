@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError } from "../scan.ts";
+import { readFileSync, existsSync } from "node:fs";
+import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
 
 export interface EarkeepOptions {
@@ -30,6 +32,9 @@ const STORIES = "virtual:earkeep/stories";
 const REGISTRY_URL = "/@earkeep/registry";
 const RESOLVED_REGISTRY = "\0earkeep:registry";
 const RESOLVED_STORIES = "\0earkeep:stories";
+const GALLERY = "virtual:earkeep/gallery";
+const RESOLVED_GALLERY = "\0earkeep:gallery";
+const ANNOTATIONS_API = "/__earkeep/annotations";
 const INTERNAL = "@earkeep/framework/internal";
 const FRAMEWORK_SRC = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -39,6 +44,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   /** For deciding between a hot update and a full reload. */
   const shapes = new Map<string, string>();
   let signature: string | null = null;
+  const gallery = options.gallery === false ? null : {
+    route: options.gallery?.route ?? "/__gallery",
+    picks: options.gallery?.picks ?? { theme: ["light", "dark"] },
+    annotations: options.gallery?.annotations ?? ".earkeep",
+  };
+  let store: AnnotationStore | null = null;
   const get = () =>
     (project ??= new Project(config.root, {
       include: options.include ?? "src/**/*.ts",
@@ -62,6 +73,55 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     },
 
     configureServer(server) {
+      // A source file added or removed: the registry, stories and containers are generated again.
+      const sourcesChanged = (file: string) => {
+        if (!project || !file.endsWith(".ts") || file.endsWith(".d.ts")) return;
+        const was = project.includes(file);
+        project.scan();
+        if (!was && !project.includes(file)) return;
+        const graph = server.moduleGraph;
+        for (const id of [RESOLVED_REGISTRY, RESOLVED_STORIES]) {
+          const mod = graph.getModuleById(id);
+          if (mod) graph.invalidateModule(mod);
+        }
+        server.ws.send({ type: "full-reload" });
+      };
+      server.watcher.on("add", sourcesChanged);
+      server.watcher.on("unlink", sourcesChanged);
+      if (gallery) {
+        store = new AnnotationStore(config.root, gallery.annotations);
+        server.watcher.add(store.dir);
+        const notify = (file: string) => {
+          if (store?.contains(resolve(file))) server.ws.send({ type: "custom", event: "earkeep:annotations" });
+        };
+        server.watcher.on("add", notify);
+        server.watcher.on("unlink", notify);
+        server.watcher.on("change", notify);
+        server.middlewares.use(async (req, res, next) => {
+          const url = new URL(req.url ?? "/", "http://localhost");
+          try {
+            if (url.pathname === gallery.route || url.pathname === `${gallery.route}/`) {
+              const html = await server.transformIndexHtml(req.url ?? gallery.route, galleryPage(config.root));
+              res.setHeader("content-type", "text/html; charset=utf-8");
+              res.end(html);
+              return;
+            }
+            if (url.pathname === ANNOTATIONS_API && req.method === "GET") return json(res, 200, store!.list());
+            if (url.pathname === ANNOTATIONS_API && req.method === "POST") {
+              const input = JSON.parse(await body(req)) as AnnotationInput;
+              if (typeof input?.canvas !== "string" || typeof input.story !== "string") return json(res, 400, { error: "canvas and story are required" });
+              return json(res, 201, store!.add(input));
+            }
+            if (url.pathname.startsWith(`${ANNOTATIONS_API}/`) && req.method === "DELETE") {
+              const removed = store!.remove(decodeURIComponent(url.pathname.slice(ANNOTATIONS_API.length + 1)));
+              return json(res, removed ? 200 : 404, { removed });
+            }
+          } catch (e) {
+            return json(res, 500, { error: (e as Error).message });
+          }
+          next();
+        });
+      }
       if (!options.ssr) return;
       const ssr = options.ssr === true ? {} : options.ssr;
       let renderer: Promise<import("../server/renderer.ts").Renderer> | null = null;
@@ -91,6 +151,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     resolveId(id) {
       if (id === REGISTRY || id === REGISTRY_URL) return RESOLVED_REGISTRY;
       if (id === STORIES) return RESOLVED_STORIES;
+      if (id === GALLERY) return RESOLVED_GALLERY;
       return null;
     },
 
@@ -101,7 +162,15 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
         return registryModule(a);
       }
-      if (id === RESOLVED_STORIES) return storiesModule(get().analysis());
+      if (id === RESOLVED_STORIES) return storiesModule(get().analysis(), config.command === "serve");
+      if (id === RESOLVED_GALLERY && gallery) {
+        return [
+          `import "${REGISTRY}";`,
+          `import "${STORIES}";`,
+          `import { startGallery } from "@earkeep/framework/gallery-ui";`,
+          `startGallery(${JSON.stringify({ route: gallery.route, picks: gallery.picks, annotations: true })});`,
+        ].join("\n");
+      }
       return null;
     },
 
@@ -207,17 +276,61 @@ function wiringSignature(a: Analysis): string {
   });
 }
 
-function storiesModule(a: Analysis): string {
+function storiesModule(a: Analysis, hot: boolean): string {
   const lines = [`import { __ekStories } from ${JSON.stringify(INTERNAL)};`];
   a.stories.forEach((s, i) => lines.push(`import * as s${i} from ${JSON.stringify(s.file)};`));
   lines.push(`__ekStories([${a.stories.map((s, i) => `{ file: ${JSON.stringify(s.file)}, module: s${i}, order: ${JSON.stringify(s.order)} }`).join(", ")}]);`);
+  // The gallery mounts the canvas again when a stories file changes.
+  if (hot) lines.push(`if (import.meta.hot) import.meta.hot.accept();`);
   return lines.join("\n");
 }
 
-/** A module can replace itself in place when everything it exports at runtime is an instrumented class. */
+/** The gallery page: the app's stylesheets from index.html, then the gallery. */
+function galleryPage(root: string): string {
+  const index = resolve(root, "index.html");
+  const source = existsSync(index) ? readFileSync(index, "utf8") : "";
+  const head = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(source)?.[1] ?? "";
+  const styles = [...head.matchAll(/<link\b[^>]*rel=["']?stylesheet["']?[^>]*>|<style\b[\s\S]*?<\/style>|<link\b[^>]*rel=["']?icon["']?[^>]*>/gi)].map((m) => m[0]);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery</title>
+<script>window.__earkeepGallery = true;</script>
+${styles.join("\n")}
+<style>html, body { margin: 0; }</style>
+</head>
+<body>
+<script type="module">import "${GALLERY}";</script>
+</body>
+</html>`;
+}
+
+function json(res: import("node:http").ServerResponse, status: number, data: unknown) {
+  res.statusCode = status;
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify(data));
+}
+
+function body(req: import("node:http").IncomingMessage): Promise<string> {
+  return new Promise((resolveBody, reject) => {
+    let data = "";
+    req.on("data", (chunk) => (data += chunk));
+    req.on("end", () => resolveBody(data));
+    req.on("error", reject);
+  });
+}
+
+function hasPrivateNames(node: ts.ClassLikeDeclaration): boolean {
+  return node.members.some((m) => m.name !== undefined && ts.isPrivateIdentifier(m.name));
+}
+
+/** A module can replace itself in place when everything it exports at runtime is an instrumented class without #private names. */
 function hotSwappable(source: ts.SourceFile, instrumented: Set<string>): boolean {
   let exportsSomething = false;
   for (const st of source.statements) {
+    if (ts.isClassDeclaration(st) && hasPrivateNames(st)) return false;
     if (ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st)) continue;
     if (ts.isExportDeclaration(st)) {
       if (st.isTypeOnly || (st.exportClause && ts.isNamedExports(st.exportClause) && st.exportClause.elements.every((e) => e.isTypeOnly))) continue;
@@ -240,7 +353,10 @@ export function classShapes(file: string, code: string): string {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, false);
   const shapes: string[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
+    if ((ts.isClassDeclaration(node) || ts.isClassExpression(node)) && hasPrivateNames(node)) {
+      // Methods that use #private names only work on instances of the class that declared them.
+      shapes.push(`private ${node.getText(source)}`);
+    } else if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
       shapes.push(`class ${node.name?.text ?? ""} ${node.heritageClauses?.map((h) => h.getText(source)).join(" ") ?? ""}`);
       for (const m of node.members) {
         if (ts.isConstructorDeclaration(m)) shapes.push(m.getText(source));

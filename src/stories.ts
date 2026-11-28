@@ -1,0 +1,101 @@
+/** Mounting stories: shared by composeStories and the gallery. */
+import { observeMock, reactive } from "./reactivity.ts";
+import { flushRenders } from "./scheduler.ts";
+import { metaOf, type ComponentClass } from "./element.ts";
+import { attachContainer, factoryBinding, override, InjectEvent, type Binding, type ContainerImpl } from "./container.ts";
+import { registry, type StoriesEntry } from "./internal.ts";
+import type { Meta, Nested, StoriesModule, Story, UIStory } from "./gallery.ts";
+
+export type AnyStory = Story<object> & UIStory<object>;
+
+export interface MountedStory {
+  /** The story's component element. */
+  element: HTMLElement;
+  /** The element the story is mounted in, which holds its bindings. */
+  host: HTMLElement;
+  /** Remove the story and stop its containers. */
+  dispose(): void;
+}
+
+function tagOf(view: ComponentClass): string {
+  const meta = metaOf(view);
+  if (!meta) throw new Error(`${(view as { name: string }).name} was not processed by the Earkeep Vite plugin`);
+  return meta.tag;
+}
+
+async function settle(container?: ContainerImpl) {
+  for (let i = 0; i < 3; i++) {
+    await container?.whenStarted().catch(() => {});
+    await new Promise((r) => setTimeout(r, 0));
+    await Promise.resolve();
+    await flushRenders();
+  }
+}
+
+async function fallbacks(): Promise<Map<string, unknown>> {
+  if (!registry.stories) await import("virtual:earkeep/stories");
+  const map = new Map<string, unknown>();
+  for (const entry of registry.stories ?? []) {
+    const mod = entry.module as StoriesModule;
+    const token = metaOf(mod.default?.component)?.token;
+    if (!token || map.has(token)) continue;
+    const first = storyNames(entry).map((n) => mod[n] as Story<object> | undefined).find((s) => s?.vm);
+    if (first) map.set(token, first.vm);
+  }
+  return map;
+}
+
+/** Story names of a stories module, in the order the canvas shows them when there are no rows. */
+export function storyNames(entry: StoriesEntry): string[] {
+  const mod = entry.module as StoriesModule;
+  const all = entry.order.filter((n) => n !== "default" && mod[n] && typeof mod[n] === "object");
+  const order = (mod.default as Meta<ComponentClass> | undefined)?.order;
+  if (!order) return all;
+  return [...order.filter((n) => all.includes(n)), ...all.filter((n) => !order.includes(n))];
+}
+
+export async function mountStory(component: ComponentClass, story: AnyStory, parent: Element = document.body): Promise<MountedStory> {
+  const view = story.component ?? component;
+  const meta = metaOf(view);
+  const host = document.createElement("div");
+  host.className = "earkeep-story";
+  parent.append(host);
+  const el = document.createElement(tagOf(view));
+  Object.assign(el, story.props ?? {});
+  let container: ContainerImpl | undefined;
+
+  if (meta?.kind === "view") {
+    const defaults = await fallbacks();
+    if (story.container) {
+      container = attachContainer(host, registry.root?.module, reactive({}), story.container);
+      await container.start();
+    } else {
+      const bindings: Binding[] = (story.nested ?? []).map((n: Nested) =>
+        factoryBinding(metaOf(n.view)!.token!, (props) => observeMock(n.vm(props))),
+      );
+      const vm = typeof story.vm === "function" ? (story.vm as () => object)() : story.vm;
+      if (vm) bindings.unshift({ token: meta.token!, value: observeMock(vm), __binding: true });
+      override(host, bindings);
+    }
+    // Child view elements without a ViewModel fall back to the first story of their own stories module.
+    host.addEventListener(InjectEvent.type, (e) => {
+      const event = e as InjectEvent;
+      if (event.handled || event.error || !defaults.has(event.token)) return;
+      event.instance = observeMock(defaults.get(event.token));
+      event.handled = true;
+      event.stopPropagation();
+    });
+  }
+  host.append(el);
+  const cleanup = story.play?.(el);
+  await settle(container);
+  return {
+    element: el,
+    host,
+    dispose() {
+      if (typeof cleanup === "function") cleanup();
+      host.remove();
+      container?.stop().catch(() => {});
+    },
+  };
+}

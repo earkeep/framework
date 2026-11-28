@@ -119,8 +119,18 @@ export const vm = (impl: Impl): CounterAppViewModel => impl;`);
     expect(await text()).toBe("Clicks: 100");
   });
 
-  it("a wiring error shows in the error overlay, and fixing it recovers", async () => {
+  it("a class with #private members reloads the page, since methods using them cannot move to the live class", async () => {
     await connected(3);
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("increment() {", "#step = 1;\n  increment() {").replace("this.count += 10", "this.count += this.#step"));
+    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
+    await page.waitForSelector("p.label");
+    await page.click("button");
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 101");
+  });
+
+  it("a wiring error shows in the error overlay, and fixing it recovers", async () => {
+    await connected(4);
     editFile(root, "src/CounterApp.container.ts", () => `export const unused = (): number => 1;`);
     await page.waitForSelector("vite-error-overlay");
     expect(await page.locator("vite-error-overlay").evaluate((el) => el.shadowRoot!.textContent)).toContain("must return a named interface or class");

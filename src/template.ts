@@ -26,7 +26,11 @@ export function html(strings: TemplateStringsArray, ...values: unknown[]): Templ
 }
 
 export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSStyleSheet {
-  const text = strings.reduce((out, s, i) => out + s + (i < values.length ? String(values[i]) : ""), "");
+  let text = strings.reduce((out, s, i) => out + s + (i < values.length ? String(values[i]) : ""), "");
+  // In the gallery, viewport units refer to the story's frame.
+  if ((globalThis as { __earkeepGallery?: boolean }).__earkeepGallery) {
+    text = text.replace(/(\d*\.?\d+)[dsl]?v(h|w|min|max|i|b)\b/g, (_, n: string, unit: string) => `${n}cq${unit}`);
+  }
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(text);
   return sheet;

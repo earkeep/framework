@@ -90,6 +90,16 @@ export function __ekRegistry(input: {
   }
 }
 
+const storiesListeners = new Set<() => void>();
+
+/** Called when the stories change (a hot update of a stories file). */
+export function onStoriesChange(listener: () => void): () => void {
+  storiesListeners.add(listener);
+  return () => storiesListeners.delete(listener);
+}
+
 export function __ekStories(entries: StoriesEntry[]) {
+  const changed = registry.stories !== null;
   registry.stories = entries;
+  if (changed) for (const listener of storiesListeners) listener();
 }
