@@ -5,6 +5,14 @@ export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.t
 import { registerRecipes, TOKEN, type ContainerModule, type Recipe } from "./container.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
+/** Names of readonly fields, the class's and its bases'. */
+const READONLY = Symbol("earkeep.readonly");
+
+function setReadonly(ctor: object, names: readonly string[] | undefined) {
+  const inherited = (Object.getPrototypeOf(ctor) as Record<symbol, Set<string> | undefined>)?.[READONLY];
+  if (!names?.length && !inherited) return;
+  Object.defineProperty(ctor, READONLY, { value: new Set([...(inherited ?? []), ...(names ?? [])]), configurable: true });
+}
 
 type AnyClass = abstract new (...args: never[]) => object;
 
@@ -43,8 +51,9 @@ function hotSwap<C extends AnyClass>(key: string, ctor: C): C {
 }
 
 /** After a class: getters become cached computed values; instances become observable. Returns the class to use. */
-export function __ekObservable<C extends AnyClass>(ctor: C, token?: string): C {
+export function __ekObservable<C extends AnyClass>(ctor: C, token?: string, readonly?: string[]): C {
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
+  setReadonly(ctor, readonly);
   if (token) Object.defineProperty(ctor, TOKEN, { value: token });
   computeGetters(ctor.prototype);
   return token ? hotSwap(`class:${token}`, ctor) : ctor;
@@ -52,12 +61,15 @@ export function __ekObservable<C extends AnyClass>(ctor: C, token?: string): C {
 
 /** At the end of every instrumented constructor. The most derived instrumented class does the work. */
 export function __ekObserve(instance: object, newTarget: unknown, ctor: unknown) {
-  if (newTarget === ctor || !Object.hasOwn(newTarget as object, INSTRUMENTED)) observeInstance(instance);
+  if (newTarget === ctor || !Object.hasOwn(newTarget as object, INSTRUMENTED)) {
+    observeInstance(instance, (newTarget as Record<symbol, Set<string> | undefined>)[READONLY]);
+  }
 }
 
 /** After a component class. Returns the class to use. */
-export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta): C {
+export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, readonly?: string[]): C {
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
+  setReadonly(ctor, readonly);
   defineComponent(ctor as never, meta);
   return hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor);
 }

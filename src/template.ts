@@ -8,7 +8,7 @@ export interface Template {
 }
 
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
-import { itemsOf, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
+import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { scheduleRender } from "./scheduler.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
@@ -110,7 +110,8 @@ export function createRef<E extends Element = Element>(): Ref<E> {
 // Preparing templates.
 
 type PartSpec =
-  | { type: "child"; index: number }
+  /** `sole`: the part is the whole content of the element at `index`, with no markers. */
+  | { type: "child"; index: number; sole?: boolean }
   | { type: "attr"; index: number; name: string; statics: string[] };
 
 interface Prepared {
@@ -169,6 +170,21 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
   const template = document.createElement("template");
   template.innerHTML = out;
   condenseWhitespace(template.content);
+  // A part that is all an element holds (`<td>${x}</td>`) needs no markers: the element bounds it.
+  const sole = new Set<Element>();
+  const markers: Comment[] = [];
+  walk(template.content, (node) => {
+    if (node.nodeType === 8 && (node as Comment).data === START) markers.push(node as Comment);
+  });
+  for (const start of markers) {
+    const parent = start.parentNode;
+    const end = start.nextSibling;
+    if (parent && parent.nodeType === 1 && parent.childNodes.length === 2 && end?.nodeType === 8 && (end as Comment).data === END) {
+      start.remove();
+      end.remove();
+      sole.add(parent as Element);
+    }
+  }
   const specs: PartSpec[] = [];
   let nameIndex = 0;
   walk(template.content, (node, index) => {
@@ -179,6 +195,8 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
         el.removeAttribute(attr.name);
         specs.push({ type: "attr", index, name: names[nameIndex++], statics: attr.value.split(MARKER) });
       }
+      // Its content comes after its attributes, in value order too.
+      if (sole.has(el)) specs.push({ type: "child", index, sole: true });
     } else if ((node as Comment).data === START) {
       specs.push({ type: "child", index });
     }
@@ -197,7 +215,9 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
   const nodes: Node[] = [];
   walk(clone, (n) => nodes.push(n));
   for (const spec of specs) {
-    if (spec.type === "child") nodes[spec.index].parentNode!.insertBefore(document.createTextNode(""), nodes[spec.index].nextSibling);
+    if (spec.type !== "child") continue;
+    if (spec.sole) nodes[spec.index].appendChild(document.createTextNode(""));
+    else nodes[spec.index].parentNode!.insertBefore(document.createTextNode(""), nodes[spec.index].nextSibling);
   }
   // A template with one root element is cloned as that element; paths then start below it.
   const single = clone.childNodes.length === 1 && clone.firstChild!.nodeType === 1 ? (clone.firstChild as Element) : null;
@@ -357,7 +377,12 @@ class AttrPart implements Observer {
   private refresh() {
     this.dirty = false;
     const resolved = runTracked(this, resolveAttr, this);
-    untracked(() => this.set(resolved, 0));
+    const previous = pauseTracking();
+    try {
+      this.set(resolved, 0);
+    } finally {
+      resumeTracking(previous);
+    }
   }
 
   resolve(): unknown[] {
@@ -373,10 +398,8 @@ class AttrPart implements Observer {
   dispose() {
     this.unbind();
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
-    if (this.listener) {
-      this.el.removeEventListener(this.key, this.listener);
-      this.listener = null;
-    }
+    // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
+    this.handler = null;
   }
 }
 
@@ -417,9 +440,15 @@ class TemplateInstance {
       previous = path;
       const spec = specs[i];
       if (spec.type === "child") {
-        const text = node.nextSibling as Text;
-        const part = new ChildPart(node as Comment, text.nextSibling as Comment, this.options);
-        part.content = { kind: "text", node: text };
+        let part: ChildPart;
+        if (spec.sole) {
+          part = new ChildPart(null, null, this.options, node);
+          part.content = { kind: "text", node: node.firstChild as Text };
+        } else {
+          const text = node.nextSibling as Text;
+          part = new ChildPart(node as Comment, text.nextSibling as Comment, this.options);
+          part.content = { kind: "text", node: text };
+        }
         this.parts.push(part);
       }
       else this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options));
@@ -434,8 +463,9 @@ class TemplateInstance {
     for (const spec of this.prepared.specs) {
       const node = list[spec.index];
       if (spec.type === "child") {
+        if (spec.sole) this.parts.push(new ChildPart(null, null, this.options, node));
         // The walker visits a part's end marker right after its start marker.
-        this.parts.push(new ChildPart(node as Comment, list[spec.index + 1] as Comment, this.options));
+        else this.parts.push(new ChildPart(node as Comment, list[spec.index + 1] as Comment, this.options));
       } else {
         this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options));
       }
@@ -509,7 +539,12 @@ class ChildPart implements Part {
   private refresh(own: boolean) {
     this.dirty = false;
     const value = runTracked(this, this.source!, this);
-    untracked(() => this.set(value, own));
+    const previous = pauseTracking();
+    try {
+      this.set(value, own);
+    } finally {
+      resumeTracking(previous);
+    }
   }
 
   bindThunk(thunk: () => unknown) {
@@ -525,11 +560,21 @@ class ChildPart implements Part {
     stopObserver(this);
   }
 
+  /** Without markers (start and end null), the part is all the content of `host`. */
+  readonly host: Node | null;
+
   constructor(
-    readonly start: Comment,
-    readonly end: Comment,
+    readonly start: Comment | null,
+    readonly end: Comment | null,
     private options: RenderOptions,
-  ) {}
+    host: Node | null = null,
+  ) {
+    this.host = host;
+  }
+
+  private get parent(): Node {
+    return this.host ?? this.start!.parentNode!;
+  }
 
   /** `own`: the value comes from this part's thunk re-running on its own, not from its template re-rendering. */
   set(value: unknown, own = false) {
@@ -539,7 +584,7 @@ class ChildPart implements Part {
         if (this.hydrate(value)) return;
       } catch (e) {
         if (!(e instanceof Mismatch)) throw e;
-        warnMismatch(this.start, e.message);
+        warnMismatch(this.start ?? this.host!, e.message);
       }
       this.clear();
     }
@@ -621,14 +666,15 @@ class ChildPart implements Part {
   }
 
   private insert(node: Node) {
-    this.end.parentNode!.insertBefore(node, this.end);
+    this.parent.insertBefore(node, this.end);
   }
 
-  private newChild(before: Node): ChildPart {
+  private newChild(): ChildPart {
     const start = document.createComment(START);
     const end = document.createComment(END);
-    before.parentNode!.insertBefore(start, before);
-    before.parentNode!.insertBefore(end, before);
+    const parent = this.parent;
+    parent.insertBefore(start, this.end);
+    parent.insertBefore(end, this.end);
     return new ChildPart(start, end, this.options);
   }
 
@@ -639,7 +685,7 @@ class ChildPart implements Part {
     }
     const parts = this.content.parts;
     items.forEach((item, i) => {
-      if (!parts[i]) parts[i] = this.newChild(this.end);
+      if (!parts[i]) parts[i] = this.newChild();
       parts[i].set(item);
     });
     while (parts.length > items.length) parts.pop()!.remove();
@@ -742,8 +788,8 @@ class ChildPart implements Part {
   }
 
   /** Create parts for items[from..to] before ref, in one insertion. */
-  private createParts(parts: ChildPart[], result: RepeatResult, from: number, to: number, ref: Node) {
-    const parent = ref.parentNode!;
+  private createParts(parts: ChildPart[], result: RepeatResult, from: number, to: number, ref: Node | null) {
+    const parent = this.parent;
     const fragment = document.createDocumentFragment();
     for (let i = from; i <= to; i++) {
       const start = document.createComment(START);
@@ -759,20 +805,11 @@ class ChildPart implements Part {
   /** Remove every item; when they fill the parent, empty it in one go. */
   private clearKeyed(parts: ChildPart[]) {
     for (const part of parts) part.dispose();
-    const parent = this.start.parentNode!;
-    if (this.start === parent.firstChild && this.end === parent.lastChild) {
-      parent.textContent = "";
-      parent.append(this.start, this.end);
-    } else {
-      const range = document.createRange();
-      range.setStartAfter(this.start);
-      range.setEndBefore(this.end);
-      range.deleteContents();
-    }
+    this.removeContent();
   }
 
-  private moveBefore(ref: Node) {
-    const parent = ref.parentNode!;
+  private moveBefore(ref: Node | null) {
+    const parent = this.start!.parentNode!;
     const nodes: Node[] = [];
     for (let n: Node | null = this.start; n; n = n.nextSibling) {
       nodes.push(n);
@@ -783,13 +820,31 @@ class ChildPart implements Part {
 
   clear() {
     this.disposeContent();
-    let n = this.start.nextSibling;
-    while (n && n !== this.end) {
-      const next = n.nextSibling;
-      n.parentNode!.removeChild(n);
-      n = next;
-    }
+    this.removeContent();
     this.content = { kind: "empty" };
+  }
+
+  /** Remove the nodes of the content; when they fill the parent, empty it in one go. */
+  private removeContent() {
+    if (this.host) {
+      this.host.textContent = "";
+      return;
+    }
+    const start = this.start!;
+    const end = this.end!;
+    if (start.nextSibling === end) return;
+    const parent = start.parentNode!;
+    if (start === parent.firstChild && end === parent.lastChild) {
+      parent.textContent = "";
+      parent.append(start, end);
+    } else if (start.nextSibling!.nextSibling === end) {
+      parent.removeChild(start.nextSibling!);
+    } else {
+      const range = document.createRange();
+      range.setStartAfter(start);
+      range.setEndBefore(end);
+      range.deleteContents();
+    }
   }
 
   private disposeContent() {
@@ -802,8 +857,8 @@ class ChildPart implements Part {
   remove() {
     this.stopItem();
     this.clear();
-    this.start.remove();
-    this.end.remove();
+    this.start?.remove();
+    this.end?.remove();
   }
 
   dispose() {
@@ -814,7 +869,7 @@ class ChildPart implements Part {
   // Hydration: adopt the nodes between the markers. Returns false if there is nothing to adopt.
 
   private hydrate(value: unknown): boolean {
-    const nodes = between(this.start, this.end);
+    const nodes = this.host ? [...this.host.childNodes] : between(this.start!, this.end!);
     if (value === null || value === undefined || value === false) {
       if (nodes.length) throw new Mismatch(`expected nothing, found ${describe(nodes[0])}`);
       return true;
@@ -822,8 +877,8 @@ class ChildPart implements Part {
     if (value instanceof TemplateResult) {
       const p = prepare(value.strings);
       const instance = new TemplateInstance(p, this.options);
-      const live = adopt(p.template.content, nodes, this.end);
-      instance.bind(this.start.parentNode!, live);
+      const live = adopt(p.template.content, nodes);
+      instance.bind(this.parent, live);
       for (const part of instance.parts) if (part instanceof ChildPart) part.hydrating = true;
       instance.update(value.values, lazyOf(value));
       this.content = { kind: "template", instance };
@@ -891,28 +946,28 @@ function describe(node: Node): string {
   return `comment "${(node as Comment).data}"`;
 }
 
-const PRESERVE = new Set(["pre", "textarea", "script", "style"]);
+/** Elements whose whitespace-only text never renders. */
+const NO_TEXT = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "datalist", "head", "html"]);
 
 /**
- * Drop whitespace-only text that contains a line break: the indentation between tags in a template.
- * Whitespace within a line stays, so inline content keeps its spaces. Like Vue's and Svelte's compilers.
+ * Drop the indentation of a template that cannot render: whitespace-only text with a line break at the
+ * start and end of the template, and between the children of table rows, tables and selects. Elsewhere
+ * whitespace stays, since between inline elements it renders as a space.
  */
 function condenseWhitespace(root: Node) {
-  for (let n = root.firstChild; n; ) {
-    const next = n.nextSibling;
-    if (n.nodeType === 3) {
-      const data = (n as Text).data;
-      if (data.includes("\n") && !data.trim()) {
-        // Between elements (or at the edge) it goes; next to text or a dynamic part it becomes one space.
-        const prev = n.previousSibling;
-        if ((!prev || prev.nodeType === 1) && (!next || next.nodeType === 1)) n.parentNode!.removeChild(n);
-        else (n as Text).data = " ";
-      }
-    } else if (n.nodeType === 1 && !PRESERVE.has((n as Element).localName)) {
-      condenseWhitespace(n.nodeName === "TEMPLATE" ? (n as HTMLTemplateElement).content : n);
+  const indentation = (n: Node | null) => n?.nodeType === 3 && (n as Text).data.includes("\n") && !(n as Text).data.trim();
+  if (indentation(root.firstChild)) root.removeChild(root.firstChild!);
+  if (indentation(root.lastChild)) root.removeChild(root.lastChild!);
+  const visit = (parent: Node) => {
+    const drop = parent.nodeType === 1 && NO_TEXT.has((parent as Element).localName);
+    for (let n = parent.firstChild; n; ) {
+      const next = n.nextSibling;
+      if (drop && indentation(n)) parent.removeChild(n);
+      else if (n.nodeType === 1) visit(n.nodeName === "TEMPLATE" ? (n as HTMLTemplateElement).content : n);
+      n = next;
     }
-    n = next;
-  }
+  };
+  visit(root);
 }
 
 function anyLazy(lazy: readonly number[], offset: number, count: number): boolean {
@@ -980,7 +1035,7 @@ function childGroups(nodes: Node[]): [Comment, Comment][] {
  * Match the template's nodes against live nodes, in the order the template's walker visits them.
  * Child parts in the live DOM contain rendered content, which is skipped over.
  */
-function adopt(template: DocumentFragment, live: Node[], end: Node): Node[] {
+function adopt(template: DocumentFragment, live: Node[]): Node[] {
   const out: Node[] = [];
   const matchChildren = (tplNodes: Node[], liveNodes: Node[]) => {
     let li = 0;
@@ -1032,7 +1087,7 @@ function adopt(template: DocumentFragment, live: Node[], end: Node): Node[] {
     if (li < liveNodes.length) throw new Mismatch(`unexpected ${describe(liveNodes[li])}`);
   };
   matchChildren([...template.childNodes], live);
-  void end;
+
   return out;
 }
 

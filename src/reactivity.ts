@@ -101,6 +101,17 @@ function endBatch() {
   }
 }
 
+/** Stop tracking until resumeTracking(); cheaper than untracked() on hot paths. */
+export function pauseTracking(): Observer | null {
+  const previous = active;
+  active = null;
+  return previous;
+}
+
+export function resumeTracking(previous: Observer | null) {
+  active = previous;
+}
+
 export function untracked<T>(fn: () => T): T {
   const previous = active;
   active = null;
@@ -480,12 +491,14 @@ const collectionHandler: ProxyHandler<Collection> = {
 const observed = new WeakSet<object>();
 
 /** Turn the own data properties of `instance` into tracked accessors. Idempotent. */
-export function observeInstance<T extends object>(instance: T): T {
+export function observeInstance<T extends object>(instance: T, readonly?: ReadonlySet<string>): T {
   if (observed.has(instance) || isProxy(instance)) return instance;
   observed.add(instance);
   for (const key of Object.keys(instance)) {
     const desc = Object.getOwnPropertyDescriptor(instance, key);
     if (!desc || !("value" in desc) || !desc.configurable) continue;
+    // A readonly field holding a primitive never changes: nothing to observe.
+    if (readonly?.has(key) && (desc.value === null || typeof desc.value !== "object")) continue;
     let value = toRaw(desc.value);
     // The field's observers live here, created on the first tracked read.
     let dep: Dep | undefined;

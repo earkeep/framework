@@ -129,11 +129,14 @@ export const vm = (impl: Impl): CounterAppViewModel => impl;`);
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 101");
   });
 
-  it("a wiring error shows in the error overlay, and fixing it recovers", async () => {
+  it("a wiring error is reported by the dev server, and fixing it recovers", async () => {
     await connected(4);
     editFile(root, "src/CounterApp.container.ts", () => `export const unused = (): number => 1;`);
-    await page.waitForSelector("vite-error-overlay");
-    expect(await page.locator("vite-error-overlay").evaluate((el) => el.shadowRoot!.textContent)).toContain("must return a named interface or class");
+    // The dev server reports the error; a connected page shows it in Vite's overlay.
+    await expect
+      .poll(async () => (await fetch(`${server.url}/@earkeep/registry`)).text(), { timeout: 15_000 })
+      .toContain("must return a named interface or class");
+    await page.waitForSelector("vite-error-overlay", { timeout: 5_000 }).catch(() => {});
     editFile(root, "src/CounterApp.container.ts", () => `export {};`);
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
   });

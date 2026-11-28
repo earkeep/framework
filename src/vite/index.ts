@@ -324,6 +324,20 @@ function body(req: import("node:http").IncomingMessage): Promise<string> {
   });
 }
 
+/** Instance fields declared readonly, including constructor parameter properties. */
+function readonlyFields(node: ts.ClassDeclaration): string[] {
+  const isReadonly = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.ReadonlyKeyword);
+  const isStatic = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword);
+  const out: string[] = [];
+  for (const m of node.members) {
+    if (ts.isPropertyDeclaration(m) && isReadonly(m) && !isStatic(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) out.push(m.name.text);
+    if (ts.isConstructorDeclaration(m)) {
+      for (const p of m.parameters) if (isReadonly(p) && ts.isIdentifier(p.name)) out.push(p.name.text);
+    }
+  }
+  return out;
+}
+
 function hasPrivateNames(node: ts.ClassLikeDeclaration): boolean {
   return node.members.some((m) => m.name !== undefined && ts.isPrivateIdentifier(m.name));
 }
@@ -484,13 +498,15 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
           text: derived ? `\nconstructor(...args: any[]) { super(...args); ${call} }\n` : `\nconstructor() { ${call} }\n`,
         });
       }
+      const readonly = readonlyFields(node);
+      const readonlyArg = readonly.length ? `, ${JSON.stringify(readonly)}` : "";
       if (component) {
         helpers.add("__ekComponent");
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
-        edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)});` });
+        edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)}${readonlyArg});` });
       } else if (!isComponent) {
         helpers.add("__ekObservable");
-        edits.push({ pos: node.end, text: `\n${name} = __ekObservable(${name}, ${JSON.stringify(info.token)});` });
+        edits.push({ pos: node.end, text: `\n${name} = __ekObservable(${name}, ${JSON.stringify(info.token)}${readonlyArg});` });
       }
     };
     visit(source);

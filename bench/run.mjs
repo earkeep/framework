@@ -58,32 +58,37 @@ function duration(trace) {
 
 const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--js-flags=--expose-gc", "--disable-extensions", "--no-first-run", "--disable-gpu-vsync", "--disable-frame-rate-limit"] });
 const results = {};
+const measure = async (bench, fw) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`${base}/${fw}/`);
+  await page.waitForSelector("#run");
+  await bench.init(page);
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => window.gc?.());
+  if (bench.throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: bench.throttle });
+  await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline"] });
+  await bench.run(page);
+  await page.waitForTimeout(80);
+  const trace = await browser.stopTracing();
+  if (bench.throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  if (errors.length) throw new Error(`${fw} ${bench.id}: ${errors.join("\n")}`);
+  await page.close();
+  return duration(trace);
+};
+
+const median = (xs) => (xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2);
 for (const bench of benchmarks) {
   results[bench.id] = {};
+  // Interleaved: each round measures every framework once, so a change in machine load hits them alike.
+  const samples = Object.fromEntries(FRAMEWORKS.map((fw) => [fw, []]));
+  for (let run = 0; run < RUNS; run++) {
+    for (const fw of FRAMEWORKS) samples[fw].push(await measure(bench, fw));
+  }
   for (const fw of FRAMEWORKS) {
-    const samples = [];
-    for (let run = 0; run < RUNS; run++) {
-      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-      const errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(`${base}/${fw}/`);
-      await page.waitForSelector("#run");
-      await bench.init(page);
-      const cdp = await page.context().newCDPSession(page);
-      await page.evaluate(() => window.gc?.());
-      if (bench.throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: bench.throttle });
-      await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline"] });
-      await bench.run(page);
-      await page.waitForTimeout(80);
-      const trace = await browser.stopTracing();
-      if (bench.throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-      if (errors.length) throw new Error(`${fw} ${bench.id}: ${errors.join("\n")}`);
-      samples.push(duration(trace));
-      await page.close();
-    }
-    const totals = samples.map((s) => s.total).sort((a, b) => a - b);
-    const scripts = samples.map((s) => s.script).sort((a, b) => a - b);
-    const median = (xs) => (xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2);
+    const totals = samples[fw].map((s) => s.total).sort((a, b) => a - b);
+    const scripts = samples[fw].map((s) => s.script).sort((a, b) => a - b);
     results[bench.id][fw] = { median: median(totals), mean: totals.reduce((a, b) => a + b, 0) / totals.length, script: median(scripts), samples: totals };
     process.stderr.write(`${bench.id.padEnd(24)} ${fw.padEnd(8)} ${median(totals).toFixed(1).padStart(7)} ms (script ${median(scripts).toFixed(1)})\n`);
   }
