@@ -282,7 +282,8 @@ export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSSty
 export function choose&lt;K extends PropertyKey&gt;(value: K, cases: Partial&lt;Record&lt;K, () =&gt; Template&gt;&gt;, fallback?: () =&gt; Template): Template;
 export function classMap(classes: Record&lt;string, unknown&gt;): string;
 export function styleMap(styles: Record&lt;string, string | number | null | undefined&gt;): string;
-export function unsafeHTML(markup: string): Template;</code></pre>
+export function unsafeHTML(markup: string): Template;
+export function spread(attributes: Record&lt;string, string | number | boolean | null | undefined&gt;): (el: Element | null) =&gt; void;</code></pre>
 
 <h4 id="api-ref"><code>createRef</code></h4>
 <p>Used with the <code>ref</code> attribute. See <a href="#refs">Refs</a>.</p>
@@ -1013,6 +1014,10 @@ ${vm.error ? html`&lt;p class="error"&gt;${vm.error}&lt;/p&gt;` : null}</code></
 <h3><code>unsafeHTML(markup)</code></h3>
 <p>Inserts markup that is already safe, such as markdown that was rendered and sanitized. The name is deliberate: everything else is escaped.</p>
 <pre><code>&lt;div class="description"&gt;${unsafeHTML(vm.descriptionHtml)}&lt;/div&gt;</code></pre>
+
+<h3><code>spread(attributes)</code></h3>
+<p>Writes the attributes of a record, for when a template cannot name them in advance, such as the <code>data-*</code> a caller hands on to the element a helper of yours draws. It is a ref: each render's record replaces the last one's, so an attribute it no longer names comes off. <code>true</code> writes a bare attribute, and <code>false</code>, <code>null</code> or <code>undefined</code> leave it out:</p>
+<pre><code>const row = (name: string, attrs: Record&lt;string, string&gt;) =&gt; html`&lt;li ref=${spread(attrs)} class="row"&gt;${name}&lt;/li&gt;`;</code></pre>
 
 <h3>Your own helpers</h3>
 <p>There is no API for writing helpers. A helper of your own is a function that returns a template, and the plugin precompiles the templates inside it like any other:</p>

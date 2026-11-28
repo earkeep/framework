@@ -6,6 +6,8 @@ export { watch, effect, selector, batch } from "./reactivity.ts";
 export type { Dispose } from "./reactivity.ts";
 export { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef } from "./template.ts";
 export type { Template, Ref } from "./template.ts";
+export { spread } from "./spread.ts";
+export type { SpreadAttributes } from "./spread.ts";
 export { isServerRender } from "./ssr.ts";
 
 /** The props of the view element an instance is created for. Observable at runtime. */
