@@ -236,3 +236,41 @@ export class Clock extends UIElement<{ label: string }> {
     })).rejects.toThrow(/x-hello-app[\s\S]*static container/);
   });
 });
+
+describe("templates are compiled at build time", () => {
+  it("ships scanned markup with markers instead of the template source", async () => {
+    const { code } = await buildProject({});
+    expect(code).toContain("<p><!--[--><!--]--></p>");
+    expect(code).not.toMatch(/html`<p>/);
+  });
+
+  it("compiles nested templates and attribute bindings", async () => {
+    const { code } = await buildProject({
+      "src/HelloApp.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./HelloApp.container";
+export interface HelloAppViewModel { readonly text: string }
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  static container = container;
+  render(vm: HelloAppViewModel) {
+    return html\`<ul class="list \${vm.text}">\${[1, 2].map((n) => html\`<li data-n=\${n}>\${n}</li>\`)}</ul>\`;
+  }
+}`,
+    });
+    expect(code).toContain('<ul class$ek$=\\"list __ek__\\">');
+    expect(code).toContain("<li data-n$ek$=__ek__><!--[--><!--]--></li>");
+  });
+
+  it("a binding in element position is a build error with its location", async () => {
+    await expect(buildProject({
+      "src/HelloApp.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./HelloApp.container";
+export interface HelloAppViewModel { readonly text: string }
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  static container = container;
+  render(vm: HelloAppViewModel) { return html\`<p \${vm.text}></p>\`; }
+}`,
+    })).rejects.toThrow(/element position[\s\S]*HelloApp\.ts:7/);
+  });
+});

@@ -2,6 +2,7 @@ import ts from "typescript";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
+import { scan, ScanError } from "../scan.ts";
 import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
 
 export interface EarkeepOptions {
@@ -13,6 +14,8 @@ export interface EarkeepOptions {
   tagPrefix?: string;
   /** Render pages through Lightpanda in the dev server, default false. */
   ssr?: boolean;
+  /** Scan \`html\` templates at build time instead of in the browser, default true. */
+  compileTemplates?: boolean;
   gallery?:
     | false
     | {
@@ -86,7 +89,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
       if (!inSources && !usesValue) return null;
       if (!inSources) p.addFile(file);
-      const result = transformSource(p, p.analysis(), file, code, inSources);
+      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true });
       if (result.error) this.error(result.error);
       return result.code === code ? null : { code: result.code, map: null };
     },
@@ -152,10 +155,64 @@ function storiesModule(a: Analysis): string {
 
 interface Edit {
   pos: number;
+  /** Replace up to here; an insertion when not set. */
+  end?: number;
   text: string;
 }
 
-function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean): { code: string; error?: string } {
+/** `html` tagged templates → `__ekHtml(__ekT0, [values])`, with the markup scanned now instead of at runtime. */
+function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>): string | undefined {
+  const local = new Set<string>();
+  for (const st of source.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "@earkeep/framework") continue;
+    const named = st.importClause?.namedBindings;
+    if (named && ts.isNamedImports(named) && !st.importClause!.isTypeOnly) {
+      for (const el of named.elements) if ((el.propertyName ?? el.name).text === "html") local.add(el.name.text);
+    }
+  }
+  if (!local.size) return;
+  const hoisted: string[] = [];
+  let error: string | undefined;
+  const visit = (node: ts.Node): void => {
+    if (ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && local.has(node.tag.text) && !node.typeArguments) {
+      const tpl = node.template;
+      const strings = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.text] : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
+      const raw = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.rawText] : [tpl.head.rawText, ...tpl.templateSpans.map((s) => s.literal.rawText)];
+      if (raw.some((r) => r === undefined) || strings.some((s) => s === undefined)) return void ts.forEachChild(node, visit);
+      let scanned;
+      try {
+        scanned = scan(strings);
+      } catch (e) {
+        if (!(e instanceof ScanError)) throw e;
+        const { line, character } = source.getLineAndCharacterOfPosition(node.getStart());
+        error ??= `${e.message}\n  at ${file}:${line + 1}:${character + 1}`;
+        return;
+      }
+      const name = `__ekT${hoisted.length}`;
+      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(scanned.html)}, ${JSON.stringify(scanned.names)}, ${JSON.stringify(scanned.kinds)});`);
+      helpers.add("__ekCompiled");
+      helpers.add("__ekHtml");
+      const start = node.getStart();
+      if (ts.isNoSubstitutionTemplateLiteral(tpl)) {
+        edits.push({ pos: start, end: node.end, text: `__ekHtml(${name}, [])` });
+      } else {
+        edits.push({ pos: start, end: tpl.head.end, text: `__ekHtml(${name}, [` });
+        tpl.templateSpans.forEach((span, i) => {
+          const last = i === tpl.templateSpans.length - 1;
+          edits.push({ pos: span.expression.end, end: span.literal.end, text: last ? "])" : ", " });
+          visit(span.expression);
+        });
+      }
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (hoisted.length) edits.push({ pos: 0, text: hoisted.join("\n") + "\n" });
+  return error;
+}
+
+function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean, options: { compileTemplates: boolean }): { code: string; error?: string } {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const edits: Edit[] = [];
   const helpers = new Set<string>();
@@ -232,9 +289,12 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
     return false;
   }
 
+  if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers);
+
   if (helpers.size) edits.push({ pos: 0, text: `import { ${[...helpers].join(", ")} } from ${JSON.stringify(INTERNAL)};\n` });
-  edits.sort((x, y) => y.pos - x.pos);
+  // Back to front; at the same position the edit pushed last goes first in the output.
+  const ordered = edits.map((e, i) => ({ ...e, i })).sort((x, y) => y.pos - x.pos || x.i - y.i);
   let out = code;
-  for (const e of edits) out = out.slice(0, e.pos) + e.text + out.slice(e.pos);
+  for (const e of ordered) out = out.slice(0, e.pos) + e.text + out.slice(e.end ?? e.pos);
   return { code: out, error };
 }

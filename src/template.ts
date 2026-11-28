@@ -7,14 +7,16 @@ export interface Template {
   readonly __template: unique symbol;
 }
 
-const MARKER = "__ek__";
-const ATTR_SUFFIX = "$ek$";
-const START = "[";
-const END = "]";
+import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
+
+/** A template the Vite plugin scanned at build time, in place of the static strings. */
+export interface CompiledTemplate extends Scanned {
+  readonly __compiled: true;
+}
 
 export class TemplateResult {
   constructor(
-    readonly strings: TemplateStringsArray,
+    readonly strings: TemplateStringsArray | CompiledTemplate,
     readonly values: readonly unknown[],
   ) {}
 }
@@ -96,7 +98,6 @@ export function createRef<E extends Element = Element>(): Ref<E> {
 
 // Preparing templates.
 
-type ValueKind = "child" | "attr" | "ignored";
 type PartSpec =
   | { type: "child"; index: number }
   | { type: "attr"; index: number; name: string; statics: string[] };
@@ -110,119 +111,22 @@ interface Prepared {
   ignored: Set<number>;
 }
 
-const prepared = new WeakMap<TemplateStringsArray, Prepared>();
+const prepared = new WeakMap<object, Prepared>();
 
-const enum S {
-  Text,
-  Comment,
-  TagName,
-  Tag,
-  AfterEq,
-  Quoted,
-  Unquoted,
+/** Called by code the Vite plugin generates for an `html` template. */
+export function compiled(html: string, names: string[], kinds: Scanned["kinds"]): CompiledTemplate {
+  return { html, names, kinds, __compiled: true };
 }
 
-function prepare(strings: TemplateStringsArray): Prepared {
-  let p = prepared.get(strings);
+/** Called by code the Vite plugin generates in place of an `html` tagged template. */
+export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Template {
+  return new TemplateResult(template, values) as unknown as Template;
+}
+
+function prepare(key: TemplateStringsArray | CompiledTemplate): Prepared {
+  let p = prepared.get(key);
   if (p) return p;
-
-  let out = "";
-  let state = S.Text;
-  let attrName = "";
-  let nameEnd = -1;
-  let quote = "";
-  let bound = false;
-  const names: string[] = [];
-  const kinds: ValueKind[] = [];
-
-  const bindAttr = () => {
-    if (!bound) {
-      out = out.slice(0, nameEnd) + ATTR_SUFFIX + out.slice(nameEnd);
-      names.push(attrName);
-      bound = true;
-    }
-    out += MARKER;
-    kinds.push("attr");
-  };
-
-  for (let i = 0; i < strings.length; i++) {
-    const s = strings[i];
-    for (let j = 0; j < s.length; j++) {
-      const c = s[j];
-      out += c;
-      switch (state) {
-        case S.Text:
-          if (c === "<") {
-            if (s.startsWith("!--", j + 1)) state = S.Comment;
-            else if (/[a-zA-Z/]/.test(s[j + 1] ?? "")) state = S.TagName;
-          }
-          break;
-        case S.Comment:
-          if (out.endsWith("-->")) state = S.Text;
-          break;
-        case S.TagName:
-          if (c === ">") state = S.Text;
-          else if (/\s/.test(c)) {
-            state = S.Tag;
-            attrName = "";
-          }
-          break;
-        case S.Tag:
-          if (c === ">") state = S.Text;
-          else if (/\s/.test(c) || c === "/") attrName = "";
-          else if (c === "=") state = S.AfterEq;
-          else {
-            attrName += c;
-            nameEnd = out.length;
-          }
-          break;
-        case S.AfterEq:
-          if (c === '"' || c === "'") {
-            quote = c;
-            state = S.Quoted;
-            bound = false;
-          } else if (c === ">") state = S.Text;
-          else if (!/\s/.test(c)) {
-            state = S.Unquoted;
-            bound = false;
-          }
-          break;
-        case S.Quoted:
-          if (c === quote) {
-            state = S.Tag;
-            attrName = "";
-          }
-          break;
-        case S.Unquoted:
-          if (/\s/.test(c)) {
-            state = S.Tag;
-            attrName = "";
-          } else if (c === ">") state = S.Text;
-          break;
-      }
-    }
-    if (i === strings.length - 1) break;
-    switch (state) {
-      case S.Text:
-        out += `<!--${START}--><!--${END}-->`;
-        kinds.push("child");
-        break;
-      case S.Comment:
-        kinds.push("ignored");
-        break;
-      case S.AfterEq:
-        bound = false;
-        bindAttr();
-        state = S.Unquoted;
-        break;
-      case S.Quoted:
-      case S.Unquoted:
-        bindAttr();
-        break;
-      default:
-        throw new Error(`Bindings in element position are not supported: ${strings.join("${…}")}`);
-    }
-  }
+  const { html: out, names, kinds } = "__compiled" in key ? key : scan(key);
 
   const template = document.createElement("template");
   template.innerHTML = out;
@@ -244,7 +148,7 @@ function prepare(strings: TemplateStringsArray): Prepared {
   kinds.forEach((k, i) => k === "ignored" && ignored.add(i));
   const counts = specs.map((s) => (s.type === "attr" ? s.statics.length - 1 : 1));
   p = { template, specs, counts, ignored };
-  prepared.set(strings, p);
+  prepared.set(key, p);
   return p;
 }
 

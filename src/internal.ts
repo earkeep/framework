@@ -1,6 +1,7 @@
 /** Called by code the Vite plugin generates. Not part of the public API. */
 import { computeGetters, observeInstance } from "./reactivity.ts";
 import { defineComponent, metaOf, type ComponentMeta } from "./element.ts";
+export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
 import { registerRecipes, TOKEN, type ContainerModule, type Recipe } from "./container.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
