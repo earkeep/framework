@@ -222,8 +222,8 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
   walk(clone, (n) => nodes.push(n));
   for (const spec of specs) {
     if (spec.type !== "child") continue;
-    if (spec.sole) nodes[spec.index].appendChild(document.createTextNode(""));
-    else nodes[spec.index].parentNode!.insertBefore(document.createTextNode(""), nodes[spec.index].nextSibling);
+    // A part that fills its element gets its text from textContent instead (see setText).
+    if (!spec.sole) nodes[spec.index].parentNode!.insertBefore(document.createTextNode(""), nodes[spec.index].nextSibling);
   }
   // A template with one root element is cloned as that element; paths then start below it.
   const single = clone.childNodes.length === 1 && clone.firstChild!.nodeType === 1 ? (clone.firstChild as Element) : null;
@@ -558,11 +558,11 @@ class TemplateInstance {
         let part: ChildPart;
         if (spec.sole) {
           part = new ChildPart(null, null, this.options, node);
-          part.content = { kind: "text", node: node.firstChild as Text };
         } else {
           const text = node.nextSibling as Text;
           part = new ChildPart(node as Comment, text.nextSibling as Comment, this.options);
-          part.content = { kind: "text", node: text };
+          part.content = TEXT;
+          part.textNode = text;
         }
         parts[i] = part;
       }
@@ -613,15 +613,19 @@ class TemplateInstance {
 
 type Content =
   | { kind: "empty" }
-  | { kind: "text"; node: Text }
+  /** The text node is the part's textNode: one shared record, no allocation per part. */
+  | { kind: "text" }
   | { kind: "template"; instance: TemplateInstance }
   | { kind: "list"; parts: ChildPart[] }
   | { kind: "keyed"; keys: PropertyKey[]; parts: ChildPart[] }
   | { kind: "html"; markup: string }
   | { kind: "node"; node: Node };
 
+const TEXT: Content = { kind: "text" };
+const EMPTY: Content = { kind: "empty" };
+
 class ChildPart implements Part {
-  content: Content = { kind: "empty" };
+  content: Content = EMPTY;
   /** Set while hydrating: the next set() adopts the DOM between the markers. */
   hydrating = false;
   // A part can update itself, in its own reactive scope: bound to a thunk from a compiled template, or
@@ -680,6 +684,8 @@ class ChildPart implements Part {
   readonly host: Node | null;
   /** An item of a list without markers: its content is this one element. Markers are added if that changes. */
   node: Node | null = null;
+  /** The text node, while the content is text. */
+  textNode: Text | null = null;
 
   constructor(
     public start: Comment | null,
@@ -770,12 +776,19 @@ class ChildPart implements Part {
   private setText(text: string) {
     const content = this.content;
     if (content.kind === "text") {
-      if (content.node.data !== text) content.node.data = text;
+      const node = this.textNode!;
+      if (node.data !== text) node.data = text;
+    } else if (this.host && content.kind === "empty" && text && !this.host.firstChild) {
+      // An empty element this part fills: textContent creates the text node natively.
+      this.host.textContent = text;
+      this.content = TEXT;
+      this.textNode = this.host.firstChild as unknown as Text;
     } else {
       if (content.kind !== "empty") this.clear();
       const node = document.createTextNode(text);
       this.insert(node);
-      this.content = { kind: "text", node };
+      this.content = TEXT;
+      this.textNode = node;
     }
   }
 
@@ -1013,7 +1026,7 @@ class ChildPart implements Part {
   clear() {
     this.disposeContent();
     this.removeContent();
-    this.content = { kind: "empty" };
+    this.content = EMPTY;
   }
 
   /** Remove the nodes of the content; when they fill the parent, empty it in one go. */
@@ -1053,7 +1066,7 @@ class ChildPart implements Part {
       this.disposeContent();
       this.node.parentNode?.removeChild(this.node);
       this.node = null;
-      this.content = { kind: "empty" };
+      this.content = EMPTY;
       return;
     }
     this.clear();
@@ -1112,13 +1125,15 @@ class ChildPart implements Part {
         warnMismatch(node, `expected text "${text}", found "${node.data}"`);
         node.data = text;
       }
-      this.content = { kind: "text", node };
+      this.content = TEXT;
+      this.textNode = node;
       return true;
     }
     if (nodes.length === 0 && text === "") {
       const node = document.createTextNode("");
       this.insert(node);
-      this.content = { kind: "text", node };
+      this.content = TEXT;
+      this.textNode = node;
       return true;
     }
     throw new Mismatch(`expected text "${text}", found ${nodes.map(describe).join(", ") || "nothing"}`);
