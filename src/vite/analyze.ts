@@ -112,6 +112,9 @@ export class Project {
       getDefaultLibFileName: (o) => ts.getDefaultLibFilePath(o),
       fileExists: ts.sys.fileExists,
       readFile: ts.sys.readFile,
+      // Follows symlinks, as tsc does: a workspace package linked into node_modules is the source file it links
+      // to, the same class as when the app scans it, not a copy known by its node_modules path.
+      realpath: ts.sys.realpath,
       readDirectory: ts.sys.readDirectory,
       directoryExists: ts.sys.directoryExists,
       getDirectories: ts.sys.getDirectories,
