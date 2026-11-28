@@ -267,10 +267,6 @@ export interface RenderOptions {
 // Event delegation: one listener per event type on a root, which calls the handlers on the event's path.
 const DELEGATED = new Set(["click", "dblclick", "auxclick", "contextmenu", "input", "change", "submit", "keydown", "keyup", "pointerdown", "pointerup", "mousedown", "mouseup", "focusin", "focusout"]);
 const HANDLERS = Symbol("earkeep.handlers");
-/** What delegated dispatch calls on an element's binding. */
-interface EventHandlerPart {
-  handle(event: Event): void;
-}
 const delegatedRoots = new WeakMap<Node, Set<string>>();
 
 function delegate(root: Node, type: string) {
@@ -285,7 +281,7 @@ function delegate(root: Node, type: string) {
 
 function dispatchToTarget(this: Node, event: Event) {
   if (event.bubbles) return;
-  const target = event.composedPath()[0] as Node & { [HANDLERS]?: Record<string, EventHandlerPart> };
+  const target = event.composedPath()[0] as Node & { [HANDLERS]?: Record<string, AttrPart> };
   const part = target?.[HANDLERS]?.[event.type];
   if (!part || target.getRootNode() !== this) return;
   try {
@@ -310,7 +306,7 @@ function dispatchDelegated(this: Node, event: Event) {
   }
   try {
     for (let i = start; i < end; i++) {
-      const node = path[i] as Node & { [HANDLERS]?: Record<string, EventHandlerPart> };
+      const node = path[i] as Node & { [HANDLERS]?: Record<string, AttrPart> };
       const part = node[HANDLERS]?.[event.type];
       if (!part) continue;
       Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
@@ -341,7 +337,9 @@ class AttrPart implements Observer {
   get eager() {
     return false;
   }
-  private kind: "attr" | "prop" | "bool" | "ref";
+  private listener: ((e: Event) => void) | null = null;
+  private handler: unknown;
+  private kind: "attr" | "prop" | "bool" | "event" | "ref";
   private key: string;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
@@ -357,6 +355,7 @@ class AttrPart implements Observer {
     const prefix = name[0];
     if (prefix === ".") (this.kind = "prop"), (this.key = name.slice(1));
     else if (prefix === "?") (this.kind = "bool"), (this.key = name.slice(1));
+    else if (prefix === "@") (this.kind = "event"), (this.key = name.slice(1));
     else if (name === "ref") (this.kind = "ref"), (this.key = name);
     else (this.kind = "attr"), (this.key = name);
   }
@@ -401,6 +400,33 @@ class AttrPart implements Observer {
         this.el.toggleAttribute(this.key, on);
         return;
       }
+      case "event":
+        this.handler = value;
+        if (this.options.delegate && DELEGATED.has(this.key)) {
+          if (!this.listener && value) {
+            this.listener = dispatchDelegated;
+            const el = this.el as Element & { [HANDLERS]?: Record<string, AttrPart> };
+            (el[HANDLERS] ??= {})[this.key] = this;
+            // Registered once per root and type; the options remember it for the parts that share them.
+            const done = (this.options.delegated ??= new Set());
+            if (!done.has(this.key)) {
+              done.add(this.key);
+              delegate(this.options.delegate, this.key);
+            }
+          }
+          return;
+        }
+        if (!this.listener && value) {
+          this.listener = (e: Event) => {
+            try {
+              this.handle(e);
+            } finally {
+              flushNow();
+            }
+          };
+          this.el.addEventListener(this.key, this.listener);
+        }
+        return;
       case "ref": {
         const previous = this.last === UNSET ? undefined : this.last;
         if (previous !== value) {
@@ -413,6 +439,12 @@ class AttrPart implements Observer {
     }
   }
 
+  /** Call the event handler: a function (with the host as `this`) or an object with handleEvent(). */
+  handle(e: Event) {
+    const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
+    if (typeof h === "function") h.call(this.options.host, e);
+    else h?.handleEvent(e);
+  }
 
   /** Take values[offset..offset+count), some of them thunks, and keep them up to date. */
   bind(values: readonly unknown[], offset: number, lazy: readonly number[]) {
@@ -471,6 +503,8 @@ class AttrPart implements Observer {
   dispose() {
     this.unbind();
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
+    // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
+    this.handler = null;
   }
 }
 
@@ -482,71 +516,9 @@ function resolveOne(part: AttrPart): unknown {
   return part.resolveOne();
 }
 
-/**
- * An @event binding. Lighter than an attribute part: it only holds the handler. A thunk the compiler made
- * (`@click=${vm.onClick}`) is evaluated when the event fires, so it needs no reactive scope.
- */
-class EventPart {
-  private handler: unknown = null;
-  private lazy = false;
-  private listening = false;
-  private el: Element;
-  private key: string;
-  private options: RenderOptions;
-
-  constructor(el: Element, key: string, options: RenderOptions) {
-    this.el = el;
-    this.key = key;
-    this.options = options;
-  }
-
-  set(value: unknown, lazy: boolean) {
-    this.handler = value;
-    this.lazy = lazy;
-    if (this.listening || !value) return;
-    this.listening = true;
-    const delegateTo = this.options.delegate;
-    if (delegateTo && DELEGATED.has(this.key)) {
-      const el = this.el as Element & { [HANDLERS]?: Record<string, EventHandlerPart> };
-      (el[HANDLERS] ??= {})[this.key] = this;
-      // Registered once per root and type; the options remember it for the parts that share them.
-      const done = (this.options.delegated ??= new Set());
-      if (!done.has(this.key)) {
-        done.add(this.key);
-        delegate(delegateTo, this.key);
-      }
-      return;
-    }
-    this.el.addEventListener(this.key, (e: Event) => {
-      try {
-        this.handle(e);
-      } finally {
-        flushNow();
-      }
-    });
-  }
-
-  /** Call the handler: a function (with the host as `this`) or an object with handleEvent(). */
-  handle(e: Event) {
-    const h = (this.lazy ? untracked(this.handler as () => unknown) : this.handler) as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
-    if (typeof h === "function") h.call(this.options.host, e);
-    else h?.handleEvent(e);
-  }
-
-  dispose() {
-    // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
-    this.handler = null;
-  }
-}
-
 function setRef(ref: unknown, el: Element | null) {
   if (typeof ref === "function") ref(el);
   else if (ref && typeof ref === "object" && "value" in ref) (ref as { value: Element | null }).value = el;
-}
-
-function newAttrPart(el: Element, name: string, statics: string[], options: RenderOptions): AttrPart | EventPart {
-  if (name[0] === "@") return new EventPart(el, name.slice(1), options);
-  return new AttrPart(el, name, statics, options);
 }
 
 /** Scratch space for TemplateInstance.create(); instances are created one at a time. */
@@ -554,7 +526,7 @@ const walkStack: Node[] = [];
 const EMPTY_PATH: number[] = [];
 
 class TemplateInstance {
-  parts: (ChildPart | AttrPart | EventPart)[] = [];
+  parts: (ChildPart | AttrPart)[] = [];
 
   constructor(
     readonly prepared: Prepared,
@@ -569,7 +541,7 @@ class TemplateInstance {
     const stack = walkStack;
     stack[0] = root;
     let previous: number[] = EMPTY_PATH;
-    const parts: (ChildPart | AttrPart | EventPart)[] = (this.parts = new Array(specs.length));
+    const parts: (ChildPart | AttrPart)[] = (this.parts = new Array(specs.length));
     for (let i = 0; i < specs.length; i++) {
       const path = paths[i];
       let d = 0;
@@ -594,7 +566,7 @@ class TemplateInstance {
         }
         parts[i] = part;
       }
-      else parts[i] = newAttrPart(node as Element, spec.name, spec.statics, this.options);
+      else parts[i] = new AttrPart(node as Element, spec.name, spec.statics, this.options);
     }
     return root;
   }
@@ -608,7 +580,7 @@ class TemplateInstance {
         // The walker visits a part's end marker right after its start marker.
         else this.parts.push(new ChildPart(node as Comment, list[spec.index + 1] as Comment, this.options));
       } else {
-        this.parts.push(newAttrPart(node as Element, spec.name, spec.statics, this.options));
+        this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options));
       }
     }
   }
@@ -619,9 +591,7 @@ class TemplateInstance {
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const o = offsets[i];
-      if (part instanceof EventPart) {
-        part.set(values[o], !!lazy?.[o]);
-      } else if (part instanceof AttrPart) {
+      if (part instanceof AttrPart) {
         if (lazy && anyLazy(lazy, o, part.count)) part.bind(values, o, lazy);
         else {
           part.unbind();

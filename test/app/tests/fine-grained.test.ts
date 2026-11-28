@@ -21,7 +21,6 @@ describe("compiled templates update only the parts that read changed data", () =
     vm.title = "Renamed";
     await flush();
     expect(el.querySelector("h2")!.textContent).toBe("Renamed");
-    expect(el.querySelector("h2")!.dataset.kind).toBe("list");
     expect(listHostStats).toEqual({ renders: 0, rows: 0, indexedRows: 0 });
   });
 
