@@ -594,82 +594,45 @@ const collectionHandler: ProxyHandler<Collection> = {
 const observed = new WeakSet<object>();
 
 /** Turn the own data properties of `instance` into tracked accessors. Idempotent. */
-/** Where an observed instance keeps its field values, and the observers of each field. */
-const STORE = Symbol("earkeep.fields");
-/** Field values by name, and their observers under DEPS. */
-const DEPS = Symbol("earkeep.fieldDeps");
-interface FieldStore {
-  [key: string]: unknown;
-  [DEPS]?: Record<string, Dep>;
-}
-
-// One getter and setter per field name, shared by every instance: instances of a class keep one shape,
-// and reading a field stays fast wherever it happens.
-const accessors = new Map<string, PropertyDescriptor>();
-
-function fieldAccessor(key: string, enumerable: boolean): PropertyDescriptor {
-  const id = enumerable ? key : `${key}\0`;
-  let descriptor = accessors.get(id);
-  if (!descriptor) {
-    descriptor = {
-      enumerable,
-      configurable: true,
-      get(this: { [STORE]: FieldStore }) {
-        const store = this[STORE];
-        const value = store[key];
-        if (active) {
-          const deps = (store[DEPS] ??= Object.create(null) as Record<string, Dep>);
-          trackDep((deps[key] ??= new Set()));
-        }
-        return value !== null && typeof value === "object" ? wrap(value) : value;
-      },
-      set(this: { [STORE]: FieldStore }, next: unknown) {
-        const store = this[STORE];
-        const raw = toRaw(next);
-        if (Object.is(raw, store[key])) return;
-        store[key] = raw;
-        const dep = store[DEPS]?.[key];
-        if (dep) triggerDep(dep);
-      },
-    };
-    accessors.set(id, descriptor);
-  }
-  return descriptor;
+/** Make one field of an instance observable: its value and its observers live in the accessor's closure. */
+function observeField(instance: object, key: string, initial: unknown, enumerable: boolean) {
+  let value = toRaw(initial);
+  let dep: Dep | undefined;
+  Object.defineProperty(instance, key, {
+    enumerable,
+    configurable: true,
+    get() {
+      if (active) trackDep((dep ??= new Set()));
+      return value !== null && typeof value === "object" ? wrap(value) : value;
+    },
+    set(next: unknown) {
+      const raw = toRaw(next);
+      if (Object.is(raw, value)) return;
+      value = raw;
+      if (dep) triggerDep(dep);
+    },
+  });
 }
 
 export function observeInstance<T extends object>(instance: T, readonly?: ReadonlySet<string>, fields?: readonly string[]): T {
   if (observed.has(instance) || isProxy(instance)) return instance;
   observed.add(instance);
-  // Field values live in a store attached to the instance; one that cannot be extended stays plain.
-  if (!Object.isExtensible(instance)) return instance;
   // The fields the class declares, known at build time: class fields are configurable, enumerable data.
-  if (fields) {
-    let store: FieldStore | undefined;
+  if (fields && Object.isExtensible(instance)) {
     for (let i = 0; i < fields.length; i++) {
       const key = fields[i];
       if (!Object.hasOwn(instance, key)) continue;
       const value = (instance as Record<string, unknown>)[key];
+      // A readonly field holding a primitive never changes: nothing to observe.
       if (readonly?.has(key) && (value === null || typeof value !== "object")) continue;
-      if (!store) {
-        store = {};
-        Object.defineProperty(instance, STORE, { value: store });
-      }
-      store[key] = toRaw(value);
-      Object.defineProperty(instance, key, fieldAccessor(key, true));
+      observeField(instance, key, value, true);
     }
     return instance;
   }
-  let store: FieldStore | undefined;
   for (const key of Object.keys(instance)) {
     const desc = Object.getOwnPropertyDescriptor(instance, key);
     if (!desc || !("value" in desc) || !desc.configurable) continue;
-    if (!store) {
-      store = {};
-      // Not enumerable: invisible to copies and comparisons.
-      Object.defineProperty(instance, STORE, { value: store });
-    }
-    store[key] = toRaw(desc.value);
-    Object.defineProperty(instance, key, fieldAccessor(key, !!desc.enumerable));
+    observeField(instance, key, desc.value, !!desc.enumerable);
   }
   return instance;
 }

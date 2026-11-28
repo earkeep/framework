@@ -27,6 +27,7 @@ for (let run = 0; run < Number(runs); run++) {
   await page.waitForSelector("#run");
   await bench.init(page);
   await page.evaluate(() => window.gc?.());
+  await page.waitForTimeout(50);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: 25 });

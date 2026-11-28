@@ -37,6 +37,17 @@ let root: string;
 let server: Awaited<ReturnType<typeof startDev>>;
 let page: Page;
 let connections = 0;
+const hotUpdates: string[] = [];
+
+/** Wait until Vite reports the hot update of `file`. */
+async function hotUpdated(file: string) {
+  const until = Date.now() + 15_000;
+  while (!hotUpdates.some((m) => m.includes(file))) {
+    if (Date.now() > until) throw new Error(`no hot update of ${file}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  hotUpdates.length = 0;
+}
 
 /** Wait until the page's HMR client has connected `n` times in total. */
 async function connected(n: number) {
@@ -54,7 +65,10 @@ beforeAll(async () => {
   root = writeProject(files);
   server = await startDev(root);
   page = await (await chrome()).newPage();
-  page.on("console", (m) => m.text().includes("[vite] connected") && connections++);
+  page.on("console", (m) => {
+    if (m.text().includes("[vite] connected")) connections++;
+    if (m.text().includes("[vite] hot updated")) hotUpdates.push(m.text());
+  });
   await page.goto(server.url);
   await page.waitForSelector("p.label");
   await connected(1);
@@ -84,8 +98,9 @@ describe("hot module replacement", () => {
   });
 
   it("a changed method of a ViewModel applies to the live instance", async () => {
+    hotUpdates.length = 0;
     editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("this.count += 1", "this.count += 10"));
-    await page.waitForTimeout(300);
+    await hotUpdated("CounterAppViewModel.ts");
     await page.click("button");
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 12");
     expect(await reloaded()).toBe(false);

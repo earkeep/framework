@@ -40,6 +40,14 @@ function run() {
   scheduled = null;
 }
 
+/**
+ * Run pending updates now. Event handlers end with this: the DOM then changes while the browser still
+ * handles the input event, which it renders right away, as React does for discrete events.
+ */
+export function flushNow() {
+  if (queue.length) run();
+}
+
 /** Wait until there are no pending re-renders. */
 export async function flushRenders(): Promise<void> {
   while (scheduled) await scheduled;

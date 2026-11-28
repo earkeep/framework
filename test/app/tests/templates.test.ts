@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, type Template } from "@earkeep/framework";
+import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, selector, type Template } from "@earkeep/framework";
 import { render, flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
 import { captureErrors, text } from "./helpers";
@@ -392,7 +392,8 @@ describe("repeat", () => {
       { id: 3, kind: "plain" },
     ];
     const { el, vm } = show({ rows }, (s) => html`<ul>${repeat(s.rows, (r) => r.id, (r) =>
-      r.kind === "plain" ? html`<li>${r.id}</li>` : r.kind === "bold" ? html`<li><b>${r.id}</b></li>` : r.kind === "text" ? `text ${r.id}` : null,
+      // Text and nothing are not templates, but the renderer takes them: a list item can switch to either.
+      (r.kind === "plain" ? html`<li>${r.id}</li>` : r.kind === "bold" ? html`<li><b>${r.id}</b></li>` : r.kind === "text" ? `text ${r.id}` : null) as Template,
     )}</ul>`);
     vm.rows[1].kind = "bold";
     await flush();
@@ -416,6 +417,24 @@ describe("repeat", () => {
     await flush();
     expect([...el.querySelectorAll("dt, dd")].map((n) => n.textContent)).toEqual(["4", "40", "3", "30", "2", "20", "1", "10"]);
     expect([...el.querySelectorAll("dt")]).toEqual(dts.reverse());
+  });
+
+  it("with selector(), selecting re-renders only the previous and the new selected item", async () => {
+    const counts = { items: 0 };
+    let isSelected: ((id: number) => boolean) | undefined;
+    const { el, vm } = show({ items: [item(1), item(2), item(3), item(4)], selected: 1 }, (s) => {
+      isSelected ??= selector(() => s.selected);
+      const selected = isSelected;
+      return html`<ul>${repeat(s.items, (i) => i.id, (i) => {
+        counts.items++;
+        return html`<li class=${selected(i.id) ? "on" : ""}>${i.label}</li>`;
+      })}</ul>`;
+    });
+    counts.items = 0;
+    vm.selected = 3;
+    await flush();
+    expect([...el.querySelectorAll("li")].map((li) => li.className)).toEqual(["", "", "on", ""]);
+    expect(counts.items).toBe(2);
   });
 
   it("reports duplicate keys", () => {

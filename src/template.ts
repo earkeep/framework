@@ -9,7 +9,7 @@ export interface Template {
 
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
-import { scheduleFlush } from "./scheduler.ts";
+import { flushNow, scheduleFlush } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
@@ -260,6 +260,8 @@ export interface RenderOptions {
   host: unknown;
   /** Dispatch bubbling events from one listener on this node (the document or a shadow root) instead of one per element. */
   delegate?: Node;
+  /** Event types already delegated for these options. */
+  delegated?: Set<string>;
 }
 
 // Event delegation: one listener per event type on a root, which calls the handlers on the event's path.
@@ -287,6 +289,7 @@ function dispatchToTarget(this: Node, event: Event) {
     part.handle(event);
   } finally {
     delete (event as { currentTarget?: unknown }).currentTarget;
+    flushNow();
   }
 }
 
@@ -312,6 +315,7 @@ function dispatchDelegated(this: Node, event: Event) {
     }
   } finally {
     delete (event as { currentTarget?: unknown }).currentTarget;
+    flushNow();
   }
 }
 
@@ -403,15 +407,22 @@ class AttrPart implements Observer {
             this.listener = dispatchDelegated;
             const el = this.el as Element & { [HANDLERS]?: Record<string, AttrPart> };
             (el[HANDLERS] ??= {})[this.key] = this;
-            delegate(this.options.delegate, this.key);
+            // Registered once per root and type; the options remember it for the parts that share them.
+            const done = (this.options.delegated ??= new Set());
+            if (!done.has(this.key)) {
+              done.add(this.key);
+              delegate(this.options.delegate, this.key);
+            }
           }
           return;
         }
         if (!this.listener && value) {
           this.listener = (e: Event) => {
-            const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
-            if (typeof h === "function") h.call(this.options.host, e);
-            else h?.handleEvent(e);
+            try {
+              this.handle(e);
+            } finally {
+              flushNow();
+            }
           };
           this.el.addEventListener(this.key, this.listener);
         }
@@ -530,6 +541,7 @@ class TemplateInstance {
     const stack = walkStack;
     stack[0] = root;
     let previous: number[] = EMPTY_PATH;
+    const parts: (ChildPart | AttrPart)[] = (this.parts = new Array(specs.length));
     for (let i = 0; i < specs.length; i++) {
       const path = paths[i];
       let d = 0;
@@ -552,9 +564,9 @@ class TemplateInstance {
           part = new ChildPart(node as Comment, text.nextSibling as Comment, this.options);
           part.content = { kind: "text", node: text };
         }
-        this.parts.push(part);
+        parts[i] = part;
       }
-      else this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options));
+      else parts[i] = new AttrPart(node as Element, spec.name, spec.statics, this.options);
     }
     return root;
   }

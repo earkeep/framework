@@ -67,6 +67,8 @@ const measure = async (bench, fw) => {
   await bench.init(page);
   const cdp = await page.context().newCDPSession(page);
   await page.evaluate(() => window.gc?.());
+  // Let the warmups' last frame render, so the measured click starts from an idle, rendered page.
+  await page.waitForTimeout(50);
   if (bench.throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: bench.throttle });
   await browser.startTracing(page, { categories: ["devtools.timeline", "disabled-by-default-devtools.timeline"] });
   await bench.run(page);

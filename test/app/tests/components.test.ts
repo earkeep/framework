@@ -254,21 +254,27 @@ describe("view elements", () => {
     expect(vm.count).toBe(6);
   });
 
-  it("updates a view only once for several changes", async () => {
-    const root = mountRoot();
-    const panel = mount("x-counter-panel", undefined, root);
-    const button = panel.querySelector("button")!;
+  it("updates a view once for several changes made together", async () => {
+    const vm = { count: 0, doubled: 0, increment() {} };
+    const panel = render(CounterPanel, vm);
     const updates: MutationRecord[] = [];
     const observer = new MutationObserver((records) => updates.push(...records));
     observer.observe(panel.querySelector(".count")!, { characterData: true, subtree: true, childList: true });
-    button.click();
-    button.click();
-    button.click();
+    vm.count = 1;
+    vm.count = 2;
+    vm.count = 3;
     await flush();
     await Promise.resolve();
     observer.disconnect();
     expect(text(panel, ".count")).toBe("3");
     expect(updates).toHaveLength(1);
+  });
+
+  it("applies what an event handler changed before the event ends", () => {
+    const root = mountRoot();
+    const panel = mount("x-counter-panel", undefined, root);
+    panel.querySelector("button")!.click();
+    expect(text(panel, ".count")).toBe("1");
   });
 
   it("updates only the parts that read changed data, without calling render() again", async () => {
