@@ -10,6 +10,7 @@ export interface Template {
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { scheduleRender } from "./scheduler.ts";
+import { isServerRender } from "./ssr.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Scanned {
@@ -140,6 +141,10 @@ export function compiled(html: string, names: string[], kinds: Scanned["kinds"],
 
 const lazyOf = (result: TemplateResult) => (result.strings as CompiledTemplate).lazy;
 
+/** Development builds check more; Vite replaces this with false in production. */
+// @ts-ignore: import.meta.env is Vite's; outside Vite it is undefined and checks stay on.
+const DEV: boolean = import.meta.env?.DEV !== false;
+
 /** Called by code the Vite plugin generates in place of an `html` tagged template. */
 export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Template {
   return new TemplateResult(template, values) as unknown as Template;
@@ -211,7 +216,8 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
     offsets.push(v);
     v += counts[i];
   }
-  const clone = template.content.cloneNode(true) as DocumentFragment;
+  // Owned by the page's document, so instances are plain clones, with no adoption from the template's document.
+  const clone = document.importNode(template.content, true);
   const nodes: Node[] = [];
   walk(clone, (n) => nodes.push(n));
   for (const spec of specs) {
@@ -252,6 +258,61 @@ interface Part {
 export interface RenderOptions {
   /** `this` for event handlers. */
   host: unknown;
+  /** Dispatch bubbling events from one listener on this node (the document or a shadow root) instead of one per element. */
+  delegate?: Node;
+}
+
+// Event delegation: one listener per event type on a root, which calls the handlers on the event's path.
+const DELEGATED = new Set(["click", "dblclick", "auxclick", "contextmenu", "input", "change", "submit", "keydown", "keyup", "pointerdown", "pointerup", "mousedown", "mouseup", "focusin", "focusout"]);
+const HANDLERS = Symbol("earkeep.handlers");
+const delegatedRoots = new WeakMap<Node, Set<string>>();
+
+function delegate(root: Node, type: string) {
+  let types = delegatedRoots.get(root);
+  if (!types) delegatedRoots.set(root, (types = new Set()));
+  if (types.has(type)) return;
+  types.add(type);
+  root.addEventListener(type, dispatchDelegated);
+  // An event dispatched without bubbling (new Event("input")) reaches the root only while capturing.
+  root.addEventListener(type, dispatchToTarget, true);
+}
+
+function dispatchToTarget(this: Node, event: Event) {
+  if (event.bubbles) return;
+  const target = event.composedPath()[0] as Node & { [HANDLERS]?: Record<string, AttrPart> };
+  const part = target?.[HANDLERS]?.[event.type];
+  if (!part || target.getRootNode() !== this) return;
+  try {
+    Object.defineProperty(event, "currentTarget", { configurable: true, value: target });
+    part.handle(event);
+  } finally {
+    delete (event as { currentTarget?: unknown }).currentTarget;
+  }
+}
+
+function dispatchDelegated(this: Node, event: Event) {
+  const path = event.composedPath();
+  const end = path.indexOf(this);
+  // Only nodes in this root's tree: handlers inside a nested shadow root are its own root's to call.
+  let start = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    if (path[i] instanceof ShadowRoot) {
+      start = i + 1;
+      break;
+    }
+  }
+  try {
+    for (let i = start; i < end; i++) {
+      const node = path[i] as Node & { [HANDLERS]?: Record<string, AttrPart> };
+      const part = node[HANDLERS]?.[event.type];
+      if (!part) continue;
+      Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
+      part.handle(event);
+      if (event.cancelBubble) break;
+    }
+  } finally {
+    delete (event as { currentTarget?: unknown }).currentTarget;
+  }
 }
 
 const LIVE = new Set(["value", "checked", "selected"]);
@@ -336,6 +397,15 @@ class AttrPart implements Observer {
       }
       case "event":
         this.handler = value;
+        if (this.options.delegate && DELEGATED.has(this.key)) {
+          if (!this.listener && value) {
+            this.listener = dispatchDelegated;
+            const el = this.el as Element & { [HANDLERS]?: Record<string, AttrPart> };
+            (el[HANDLERS] ??= {})[this.key] = this;
+            delegate(this.options.delegate, this.key);
+          }
+          return;
+        }
         if (!this.listener && value) {
           this.listener = (e: Event) => {
             const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
@@ -355,6 +425,13 @@ class AttrPart implements Observer {
         return;
       }
     }
+  }
+
+  /** Call the event handler: a function (with the host as `this`) or an object with handleEvent(). */
+  handle(e: Event) {
+    const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
+    if (typeof h === "function") h.call(this.options.host, e);
+    else h?.handleEvent(e);
   }
 
   /** Take values[offset..offset+count), some of them thunks, and keep them up to date. */
@@ -441,7 +518,7 @@ class TemplateInstance {
   /** Clone the template; returns the node to insert (the root element, or a fragment). */
   create(): Node {
     const { specs, paths, single, clone } = this.prepared;
-    const root = document.importNode(single ?? clone, true);
+    const root = (single ?? clone).cloneNode(true);
     // Walk to each part's node, continuing from the previous part's path.
     const stack: Node[] = [root];
     let previous: number[] = [];
@@ -474,10 +551,8 @@ class TemplateInstance {
     return root;
   }
 
-  /** Create parts for `nodes`, the clone of the template or the live DOM it was rendered to. */
-  bind(root: Node, nodes?: Node[]) {
-    const list: Node[] = nodes ?? [];
-    if (!nodes) walk(root, (n) => list.push(n));
+  /** Create parts for `list`, the live DOM nodes the template was rendered to, in walk order. */
+  bind(list: Node[]) {
     for (const spec of this.prepared.specs) {
       const node = list[spec.index];
       if (spec.type === "child") {
@@ -580,10 +655,12 @@ class ChildPart implements Part {
 
   /** Without markers (start and end null), the part is all the content of `host`. */
   readonly host: Node | null;
+  /** An item of a list without markers: its content is this one element. Markers are added if that changes. */
+  node: Node | null = null;
 
   constructor(
-    readonly start: Comment | null,
-    readonly end: Comment | null,
+    public start: Comment | null,
+    public end: Comment | null,
     private options: RenderOptions,
     host: Node | null = null,
   ) {
@@ -591,7 +668,22 @@ class ChildPart implements Part {
   }
 
   private get parent(): Node {
-    return this.host ?? this.start!.parentNode!;
+    return this.host ?? (this.start ?? this.node)!.parentNode!;
+  }
+
+  /** The first node of the part, to insert other items before it. */
+  first(): Node {
+    return (this.start ?? this.node)!;
+  }
+
+  private ensureMarkers() {
+    const node = this.node!;
+    const parent = node.parentNode!;
+    this.start = document.createComment(START);
+    this.end = document.createComment(END);
+    parent.insertBefore(this.start, node);
+    parent.insertBefore(this.end, node.nextSibling);
+    this.node = null;
   }
 
   /** `own`: the value comes from this part's thunk re-running on its own, not from its template re-rendering. */
@@ -605,6 +697,14 @@ class ChildPart implements Part {
         warnMismatch(this.start ?? this.host!, e.message);
       }
       this.clear();
+    }
+    if (this.node) {
+      // An item bounded by its element: an update of the same template keeps it so.
+      if (value instanceof TemplateResult && this.content.kind === "template" && this.content.instance.prepared === prepare(value.strings)) {
+        this.content.instance.update(value.values, lazyOf(value));
+        return;
+      }
+      this.ensureMarkers();
     }
     const type = typeof value;
     if (type === "string" || type === "number" || (type === "boolean" && value) || type === "bigint") {
@@ -665,6 +765,38 @@ class ChildPart implements Part {
     this.refresh(false);
   }
 
+  /** Render a new item and append it to `parent`: as its element alone when the item is a template with one root. */
+  renderItemInto(parent: Node, render: (item: unknown, index: number) => unknown, value: unknown, index: number, markers: boolean) {
+    this.itemRender = render;
+    this.itemValue = value;
+    this.itemIndex = index;
+    this.source = renderItemOf;
+    this.dirty = false;
+    const result = runTracked(this, renderItemOf, this);
+    const previous = pauseTracking();
+    try {
+      if (!markers && result instanceof TemplateResult) {
+        const p = prepare(result.strings);
+        if (p.single) {
+          const instance = new TemplateInstance(p, this.options);
+          const node = instance.create();
+          instance.update(result.values, lazyOf(result));
+          parent.appendChild(node);
+          this.node = node;
+          this.content = { kind: "template", instance };
+          return;
+        }
+      }
+      this.start = document.createComment(START);
+      this.end = document.createComment(END);
+      parent.appendChild(this.start);
+      parent.appendChild(this.end);
+      this.set(result, false);
+    } finally {
+      resumeTracking(previous);
+    }
+  }
+
   /**
    * Keep an item without rendering it again, when the list changed but not the template that made it:
    * the render function comes from the same render, so it would give the same result. An item rendered
@@ -712,7 +844,7 @@ class ChildPart implements Part {
   private setKeyed(result: RepeatResult, own: boolean) {
     const newKeys = result.keys;
     const newLen = newKeys.length;
-    if (newLen > 1) {
+    if (DEV && newLen > 1) {
       const seen = new Set<PropertyKey>();
       for (const key of newKeys) {
         if (seen.has(key)) throw new Error(`repeat(): duplicate key ${String(key)}`);
@@ -735,27 +867,43 @@ class ChildPart implements Part {
       return;
     }
 
-    // Unchanged ends.
+    const update = (part: ChildPart, j: number) => {
+      if (own) part.keepItem(render, items[j], j);
+      else part.renderItem(render, items[j], j);
+    };
+    // Unchanged ends, and ends that swapped places (swapping two items needs no lookup table).
     let start = 0;
     let oldEnd = oldLen - 1;
     let newEnd = newLen - 1;
-    while (start <= oldEnd && start <= newEnd && oldKeys[start] === newKeys[start]) {
-      const part = (parts[start] = oldParts[start]);
-      if (own) part.keepItem(render, items[start], start);
-      else part.renderItem(render, items[start], start);
-      start++;
-    }
-    while (oldEnd >= start && newEnd >= start && oldKeys[oldEnd] === newKeys[newEnd]) {
-      const part = (parts[newEnd] = oldParts[oldEnd]);
-      if (own) part.keepItem(render, items[newEnd], newEnd);
-      else part.renderItem(render, items[newEnd], newEnd);
-      oldEnd--;
-      newEnd--;
+    for (;;) {
+      while (start <= oldEnd && start <= newEnd && oldKeys[start] === newKeys[start]) {
+        update((parts[start] = oldParts[start]), start);
+        start++;
+      }
+      while (oldEnd >= start && newEnd >= start && oldKeys[oldEnd] === newKeys[newEnd]) {
+        update((parts[newEnd] = oldParts[oldEnd]), newEnd);
+        oldEnd--;
+        newEnd--;
+      }
+      if (start < oldEnd && start < newEnd && oldKeys[start] === newKeys[newEnd] && oldKeys[oldEnd] === newKeys[start]) {
+        const a = oldParts[start];
+        const b = oldParts[oldEnd];
+        const after = newEnd + 1 < newLen ? parts[newEnd + 1].first() : this.end;
+        b.moveBefore(a.first());
+        a.moveBefore(after);
+        update((parts[start] = b), start);
+        update((parts[newEnd] = a), newEnd);
+        start++;
+        oldEnd--;
+        newEnd--;
+        continue;
+      }
+      break;
     }
 
     if (start > oldEnd) {
       // Only additions.
-      const ref = newEnd + 1 < newLen ? parts[newEnd + 1].start : this.end;
+      const ref = newEnd + 1 < newLen ? parts[newEnd + 1].first() : this.end;
       if (start <= newEnd) this.createParts(parts, result, start, newEnd, ref);
     } else if (start > newEnd) {
       // Only removals.
@@ -790,7 +938,7 @@ class ChildPart implements Part {
       const stay = moved ? longestIncreasing(sources) : null;
       let s = stay ? stay.length - 1 : -1;
       for (let j = newEnd; j >= start; j--) {
-        const ref = j + 1 < newLen ? parts[j + 1].start : this.end;
+        const ref = j + 1 < newLen ? parts[j + 1].first() : this.end;
         if (sources[j - start] === -1) {
           this.createParts(parts, result, j, j, ref);
           continue;
@@ -809,12 +957,11 @@ class ChildPart implements Part {
   private createParts(parts: ChildPart[], result: RepeatResult, from: number, to: number, ref: Node | null) {
     const parent = this.parent;
     const fragment = document.createDocumentFragment();
+    // A server render keeps markers around every item, for hydration to find them.
+    const markers = isServerRender();
     for (let i = from; i <= to; i++) {
-      const start = document.createComment(START);
-      const end = document.createComment(END);
-      fragment.append(start, end);
-      const part = new ChildPart(start, end, this.options);
-      part.renderItem(result.render, result.items[i], i);
+      const part = new ChildPart(null, null, this.options);
+      part.renderItemInto(fragment, result.render, result.items[i], i, markers);
       parts[i] = part;
     }
     parent.insertBefore(fragment, ref);
@@ -827,6 +974,10 @@ class ChildPart implements Part {
   }
 
   private moveBefore(ref: Node | null) {
+    if (this.node) {
+      this.node.parentNode!.insertBefore(this.node, ref);
+      return;
+    }
     const parent = this.start!.parentNode!;
     const nodes: Node[] = [];
     for (let n: Node | null = this.start; n; n = n.nextSibling) {
@@ -850,8 +1001,9 @@ class ChildPart implements Part {
     }
     const start = this.start!;
     const end = this.end!;
-    if (start.nextSibling === end) return;
-    const parent = start.parentNode!;
+    const parent = start.parentNode;
+    // Nothing between the markers, or they were already taken out of the DOM.
+    if (start.nextSibling === end || !parent) return;
     if (start === parent.firstChild && end === parent.lastChild) {
       parent.textContent = "";
       parent.append(start, end);
@@ -874,6 +1026,13 @@ class ChildPart implements Part {
   /** Remove the markers too. */
   remove() {
     this.stopItem();
+    if (this.node) {
+      this.disposeContent();
+      this.node.parentNode?.removeChild(this.node);
+      this.node = null;
+      this.content = { kind: "empty" };
+      return;
+    }
     this.clear();
     this.start?.remove();
     this.end?.remove();
@@ -896,7 +1055,7 @@ class ChildPart implements Part {
       const p = prepare(value.strings);
       const instance = new TemplateInstance(p, this.options);
       const live = adopt(p.template.content, nodes);
-      instance.bind(this.parent, live);
+      instance.bind(live);
       for (const part of instance.parts) if (part instanceof ChildPart) part.hydrating = true;
       instance.update(value.values, lazyOf(value));
       this.content = { kind: "template", instance };

@@ -139,6 +139,7 @@ abstract class BaseElement extends HTMLElement {
       live.delete(this);
       stopObserver(this.#observer);
       if (this.#shadowRoot || !(this.constructor as typeof BaseElement).shadow) unrender(this.renderRoot);
+      this.#options = null;
       this.teardown();
     }));
   }
@@ -163,6 +164,7 @@ abstract class BaseElement extends HTMLElement {
   }
 
   #shadowRoot: ShadowRoot | null = null;
+  #options: { host: BaseElement; delegate: Node } | null = null;
 
   /** The root that rendered content goes into. */
   protected get renderRoot(): Element | ShadowRoot {
@@ -200,7 +202,11 @@ abstract class BaseElement extends HTMLElement {
     if (!this.#connected) return;
     withCurrentElement(this, () => {
       const result = runTracked(this.#observer, () => this.renderTemplate());
-      untracked(() => renderTemplate(result, this.renderRoot, { host: this }));
+      const root = this.renderRoot;
+      // Events are delegated to the root the template's elements live in: this element's shadow root, or the
+      // tree this element is in.
+      this.#options ??= { host: this, delegate: root instanceof ShadowRoot ? root : this.getRootNode() };
+      untracked(() => renderTemplate(result, root, this.#options!));
     });
   };
 }

@@ -36,3 +36,22 @@ export class Temperature {
     this.celsius = (value - 32) * 5 / 9;
   }
 }
+
+/** Instances differ in their own fields: one is assigned only when given. */
+export class Flexible {
+  declare extra: number;
+  base = 1;
+  constructor(extra?: number) {
+    if (extra !== undefined) this.extra = extra;
+  }
+}
+
+/** Instances have as many own fields as each other, but not the same ones. */
+export class Either {
+  declare left: number;
+  declare right: number;
+  constructor(side: "left" | "right") {
+    if (side === "left") this.left = 1;
+    else this.right = 1;
+  }
+}

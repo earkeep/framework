@@ -120,6 +120,33 @@ describe("attributes and properties", () => {
 });
 
 describe("events", () => {
+  it("calls handleEvent() of an object handler", () => {
+    const calls: string[] = [];
+    const { el } = show({}, () => html`<button @click=${{ handleEvent: (e: Event) => calls.push(e.type) }}>x</button>`);
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["click"]);
+  });
+
+    it("passes the element as currentTarget and the host as this, and stopPropagation() stops outer handlers", async () => {
+    const calls: string[] = [];
+    const { el, vm } = show({ stop: false }, (s) => html`<div @click=${function (this: Element, e: Event) {
+      calls.push(`outer:${(e.currentTarget as Element).localName}:${this.localName}`);
+    }}><button @click=${(e: Event) => {
+      calls.push(`inner:${(e.currentTarget as Element).localName}`);
+      if (s.stop) e.stopPropagation();
+    }}>x</button></div>`);
+    const outside: string[] = [];
+    el.addEventListener("click", (e) => outside.push((e.currentTarget as Element).localName));
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["inner:button", "outer:div:x-template-host"]);
+    expect(outside).toEqual(["x-template-host"]);
+    vm.stop = true;
+    await flush();
+    calls.length = 0;
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["inner:button"]);
+  });
+
   it("adds a listener with @event and calls the latest handler", async () => {
     const calls: string[] = [];
     const { el, vm } = show({ label: "first" }, (s) => html`<button @click=${(e: Event) => calls.push(`${s.label}:${e.type}`)}>x</button>`);
@@ -356,6 +383,39 @@ describe("repeat", () => {
       expect(el.firstElementChild!.textContent).toBe("x");
       expect(el.lastElementChild!.textContent).toBe("y");
     }
+  });
+
+  it("keeps an item's DOM in step when the item switches to another template, text or nothing", async () => {
+    const rows = [
+      { id: 1, kind: "plain" },
+      { id: 2, kind: "plain" },
+      { id: 3, kind: "plain" },
+    ];
+    const { el, vm } = show({ rows }, (s) => html`<ul>${repeat(s.rows, (r) => r.id, (r) =>
+      r.kind === "plain" ? html`<li>${r.id}</li>` : r.kind === "bold" ? html`<li><b>${r.id}</b></li>` : r.kind === "text" ? `text ${r.id}` : null,
+    )}</ul>`);
+    vm.rows[1].kind = "bold";
+    await flush();
+    expect(el.querySelector("ul")!.innerHTML.replace(/<!--.*?-->/g, "")).toBe("<li>1</li><li><b>2</b></li><li>3</li>");
+    vm.rows[1].kind = "text";
+    vm.rows[2].kind = "none";
+    await flush();
+    expect(el.querySelector("ul")!.textContent).toBe("1text 2");
+    vm.rows.reverse();
+    await flush();
+    expect(el.querySelector("ul")!.textContent).toBe("text 21");
+    vm.rows.splice(1, 1);
+    await flush();
+    expect(el.querySelector("ul")!.innerHTML.replace(/<!--.*?-->/g, "")).toBe("<li>1</li>");
+  });
+
+  it("moves items whose template has several root nodes", async () => {
+    const { el, vm } = show({ items: [1, 2, 3, 4] }, (s) => html`<dl>${repeat(s.items, (i) => i, (i) => html`<dt>${i}</dt><dd>${i * 10}</dd>`)}</dl>`);
+    const dts = [...el.querySelectorAll("dt")];
+    vm.items.reverse();
+    await flush();
+    expect([...el.querySelectorAll("dt, dd")].map((n) => n.textContent)).toEqual(["4", "40", "3", "30", "2", "20", "1", "10"]);
+    expect([...el.querySelectorAll("dt")]).toEqual(dts.reverse());
   });
 
   it("reports duplicate keys", () => {

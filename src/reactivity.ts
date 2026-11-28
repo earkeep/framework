@@ -512,33 +512,93 @@ const collectionHandler: ProxyHandler<Collection> = {
 const observed = new WeakSet<object>();
 
 /** Turn the own data properties of `instance` into tracked accessors. Idempotent. */
+/** Where an observed instance keeps its field values, and the observers of each field. */
+const STORE = Symbol("earkeep.fields");
+interface FieldStore {
+  values: Record<string, unknown>;
+  deps: Record<string, Dep> | null;
+}
+
+// One getter and setter per field name, shared by every instance: instances of a class keep one shape,
+// and reading a field stays fast wherever it happens.
+const accessors = new Map<string, PropertyDescriptor>();
+
+function fieldAccessor(key: string, enumerable: boolean): PropertyDescriptor {
+  const id = enumerable ? key : `${key}\0`;
+  let descriptor = accessors.get(id);
+  if (!descriptor) {
+    descriptor = {
+      enumerable,
+      configurable: true,
+      get(this: { [STORE]: FieldStore }) {
+        const store = this[STORE];
+        const value = store.values[key];
+        if (active) {
+          const deps = (store.deps ??= Object.create(null) as Record<string, Dep>);
+          trackDep((deps[key] ??= new Set()));
+        }
+        return value !== null && typeof value === "object" ? wrap(value) : value;
+      },
+      set(this: { [STORE]: FieldStore }, next: unknown) {
+        const store = this[STORE];
+        const raw = toRaw(next);
+        if (Object.is(raw, store.values[key])) return;
+        store.values[key] = raw;
+        const dep = store.deps?.[key];
+        if (dep) triggerDep(dep);
+      },
+    };
+    accessors.set(id, descriptor);
+  }
+  return descriptor;
+}
+
+/** Per class: the fields its instances had when first observed, to skip re-inspecting each instance. */
+const plans = new WeakMap<object, { key: string; enumerable: boolean }[]>();
+
 export function observeInstance<T extends object>(instance: T, readonly?: ReadonlySet<string>): T {
   if (observed.has(instance) || isProxy(instance)) return instance;
   observed.add(instance);
+  const proto = Object.getPrototypeOf(instance);
+  const plan = proto && proto !== Object.prototype ? plans.get(proto) : undefined;
+  if (plan && Object.isExtensible(instance) && matchesPlan(instance, plan)) {
+    const store: FieldStore = { values: {}, deps: null };
+    Object.defineProperty(instance, STORE, { value: store });
+    for (let i = 0; i < plan.length; i++) {
+      const { key, enumerable } = plan[i];
+      const value = (instance as Record<string, unknown>)[key];
+      if (readonly?.has(key) && (value === null || typeof value !== "object")) continue;
+      store.values[key] = toRaw(value);
+      Object.defineProperty(instance, key, fieldAccessor(key, enumerable));
+    }
+    return instance;
+  }
+  const fields: { key: string; enumerable: boolean }[] = [];
+  let store: FieldStore | undefined;
   for (const key of Object.keys(instance)) {
     const desc = Object.getOwnPropertyDescriptor(instance, key);
     if (!desc || !("value" in desc) || !desc.configurable) continue;
+    fields.push({ key, enumerable: !!desc.enumerable });
     // A readonly field holding a primitive never changes: nothing to observe.
     if (readonly?.has(key) && (desc.value === null || typeof desc.value !== "object")) continue;
-    let value = toRaw(desc.value);
-    // The field's observers live here, created on the first tracked read.
-    let dep: Dep | undefined;
-    Object.defineProperty(instance, key, {
-      enumerable: desc.enumerable,
-      configurable: true,
-      get() {
-        if (active) trackDep((dep ??= new Set()));
-        return value !== null && typeof value === "object" ? wrap(value) : value;
-      },
-      set(next: unknown) {
-        const raw = toRaw(next);
-        if (Object.is(raw, value)) return;
-        value = raw;
-        if (dep) triggerDep(dep);
-      },
-    });
+    if (!store) {
+      store = { values: {}, deps: null };
+      // Not enumerable: invisible to copies and comparisons.
+      Object.defineProperty(instance, STORE, { value: store });
+    }
+    store.values[key] = toRaw(desc.value);
+    Object.defineProperty(instance, key, fieldAccessor(key, !!desc.enumerable));
   }
+  if (proto && proto !== Object.prototype && !plans.has(proto)) plans.set(proto, fields);
   return instance;
+}
+
+/** Whether an instance has exactly the plan's own fields, all plain data (the common case for a class). */
+function matchesPlan(instance: object, plan: { key: string }[]): boolean {
+  const keys = Object.keys(instance);
+  if (keys.length !== plan.length) return false;
+  for (let i = 0; i < keys.length; i++) if (keys[i] !== plan[i].key) return false;
+  return true;
 }
 
 /** Make a plain object observable in place (mocks handed to the framework). */

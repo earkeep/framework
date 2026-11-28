@@ -69,7 +69,27 @@ describe("compiled templates update only the parts that read changed data", () =
     expect(listHostStats.indexedRows).toBe(3);
   });
 
-  it("adding rows renders only the new ones", async () => {
+  it("reversing moves rows without rendering them again", async () => {
+    const { el, vm } = mount();
+    const before = [...el.querySelectorAll(".rows li")];
+    vm.rows.reverse();
+    await flush();
+    expect(labels(el, ".rows")).toEqual(["row 5", "row 4", "row 3", "row 2", "row 1"]);
+    expect([...el.querySelectorAll(".rows li")]).toEqual(before.reverse());
+    expect(listHostStats.rows).toBe(0);
+  });
+
+    it("rotating moves one row without rendering any", async () => {
+    const { el, vm } = mount();
+    const first = el.querySelector(".rows li");
+    vm.rows.push(vm.rows.shift()!);
+    await flush();
+    expect(labels(el, ".rows")).toEqual(["row 2", "row 3", "row 4", "row 5", "row 1"]);
+    expect([...el.querySelectorAll(".rows li")].at(-1)).toBe(first);
+    expect(listHostStats.rows).toBe(0);
+  });
+
+    it("adding rows renders only the new ones", async () => {
     const { el, vm } = mount();
     vm.rows.push({ id: 6, label: "row 6" });
     await flush();

@@ -199,7 +199,16 @@ describe("view elements", () => {
     expect(text(frame.shadowRoot!.querySelector("x-counter-panel"), ".count")).toBe("0");
   });
 
-  it("uses its props in render, and a ViewModel created for it from its props", async () => {
+  it("handles a click inside a shadow root once", async () => {
+    const root = mountRoot();
+    const frame = mount("x-shadow-frame", undefined, root);
+    const panel = frame.shadowRoot!.querySelector("x-counter-panel")!;
+    panel.querySelector("button")!.click();
+    await flush();
+    expect(text(panel, ".count")).toBe("1");
+  });
+
+    it("uses its props in render, and a ViewModel created for it from its props", async () => {
     const root = mountRoot();
     root.innerHTML = `<x-page-heading heading="Hello" level="2"></x-page-heading><x-page-heading heading="World"></x-page-heading>`;
     const [first, second] = root.querySelectorAll("x-page-heading");

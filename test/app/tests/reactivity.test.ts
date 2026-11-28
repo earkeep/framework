@@ -4,7 +4,7 @@ import { Counter, calls } from "../src/reactivity/Counter";
 import { Board } from "../src/reactivity/Board";
 import { Directory } from "../src/reactivity/Directory";
 import { Loader, type DataSource } from "../src/reactivity/Loader";
-import { Circle, Holder, Temperature } from "../src/reactivity/Shapes";
+import { Circle, Either, Flexible, Holder, Temperature } from "../src/reactivity/Shapes";
 import { TodoModel } from "../src/todos/TodoModel";
 import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
 import "./helpers";
@@ -510,3 +510,26 @@ describe("async", () => {
     expect(todos.items.map((t) => t.title)).toEqual(["Buy milk"]);
   });
 });
+
+describe("instances of one class with different fields", () => {
+  it("observes every field of each instance", () => {
+    const plain = new Flexible();
+    const extended = new Flexible(5);
+    const seen: string[] = [];
+    effect(() => void seen.push(`${plain.base}/${extended.base}/${extended.extra}`));
+    plain.base = 2;
+    extended.extra = 6;
+    expect(seen).toEqual(["1/1/5", "2/1/5", "2/1/6"]);
+    expect(Object.keys(extended)).toEqual(["base", "extra"]);
+  });
+
+  it("observes instances whose fields have other names", () => {
+    const left = new Either("left");
+    const right = new Either("right");
+    const seen: number[] = [];
+    effect(() => void seen.push(left.left + right.right));
+    right.right = 5;
+    expect(seen).toEqual([2, 6]);
+  });
+});
+
