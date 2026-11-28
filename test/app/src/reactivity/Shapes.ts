@@ -55,3 +55,11 @@ export class Either {
     else this.right = 1;
   }
 }
+
+/** Closes itself to new properties. */
+export class Closed {
+  value = 1;
+  constructor() {
+    Object.preventExtensions(this);
+  }
+}

@@ -4,7 +4,7 @@ import { Counter, calls } from "../src/reactivity/Counter";
 import { Board } from "../src/reactivity/Board";
 import { Directory } from "../src/reactivity/Directory";
 import { Loader, type DataSource } from "../src/reactivity/Loader";
-import { Circle, Either, Flexible, Holder, Temperature } from "../src/reactivity/Shapes";
+import { Circle, Closed, Either, Flexible, Holder, Temperature } from "../src/reactivity/Shapes";
 import { TodoModel } from "../src/todos/TodoModel";
 import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
 import "./helpers";
@@ -530,6 +530,15 @@ describe("instances of one class with different fields", () => {
     effect(() => void seen.push(left.left + right.right));
     right.right = 5;
     expect(seen).toEqual([2, 6]);
+  });
+});
+
+describe("instances closed to new properties", () => {
+  it("stay plain objects that work as usual", () => {
+    const closed = new Closed();
+    closed.value = 2;
+    expect(closed.value).toBe(2);
+    expect(Object.isExtensible(closed)).toBe(false);
   });
 });
 

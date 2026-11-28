@@ -589,34 +589,32 @@ function fieldAccessor(key: string, enumerable: boolean): PropertyDescriptor {
   return descriptor;
 }
 
-/** Per class: the fields its instances had when first observed, to skip re-inspecting each instance. */
-const plans = new WeakMap<object, { key: string; enumerable: boolean }[]>();
-
-export function observeInstance<T extends object>(instance: T, readonly?: ReadonlySet<string>): T {
+export function observeInstance<T extends object>(instance: T, readonly?: ReadonlySet<string>, fields?: readonly string[]): T {
   if (observed.has(instance) || isProxy(instance)) return instance;
   observed.add(instance);
-  const proto = Object.getPrototypeOf(instance);
-  const plan = proto && proto !== Object.prototype ? plans.get(proto) : undefined;
-  if (plan && Object.isExtensible(instance) && matchesPlan(instance, plan)) {
-    const store: FieldStore = {};
-    Object.defineProperty(instance, STORE, { value: store });
-    for (let i = 0; i < plan.length; i++) {
-      const { key, enumerable } = plan[i];
+  // Field values live in a store attached to the instance; one that cannot be extended stays plain.
+  if (!Object.isExtensible(instance)) return instance;
+  // The fields the class declares, known at build time: class fields are configurable, enumerable data.
+  if (fields) {
+    let store: FieldStore | undefined;
+    for (let i = 0; i < fields.length; i++) {
+      const key = fields[i];
+      if (!Object.hasOwn(instance, key)) continue;
       const value = (instance as Record<string, unknown>)[key];
       if (readonly?.has(key) && (value === null || typeof value !== "object")) continue;
+      if (!store) {
+        store = {};
+        Object.defineProperty(instance, STORE, { value: store });
+      }
       store[key] = toRaw(value);
-      Object.defineProperty(instance, key, fieldAccessor(key, enumerable));
+      Object.defineProperty(instance, key, fieldAccessor(key, true));
     }
     return instance;
   }
-  const fields: { key: string; enumerable: boolean }[] = [];
   let store: FieldStore | undefined;
   for (const key of Object.keys(instance)) {
     const desc = Object.getOwnPropertyDescriptor(instance, key);
     if (!desc || !("value" in desc) || !desc.configurable) continue;
-    fields.push({ key, enumerable: !!desc.enumerable });
-    // A readonly field holding a primitive never changes: nothing to observe.
-    if (readonly?.has(key) && (desc.value === null || typeof desc.value !== "object")) continue;
     if (!store) {
       store = {};
       // Not enumerable: invisible to copies and comparisons.
@@ -625,17 +623,9 @@ export function observeInstance<T extends object>(instance: T, readonly?: Readon
     store[key] = toRaw(desc.value);
     Object.defineProperty(instance, key, fieldAccessor(key, !!desc.enumerable));
   }
-  if (proto && proto !== Object.prototype && !plans.has(proto)) plans.set(proto, fields);
   return instance;
 }
 
-/** Whether an instance has exactly the plan's own fields, all plain data (the common case for a class). */
-function matchesPlan(instance: object, plan: { key: string }[]): boolean {
-  const keys = Object.keys(instance);
-  if (keys.length !== plan.length) return false;
-  for (let i = 0; i < keys.length; i++) if (keys[i] !== plan[i].key) return false;
-  return true;
-}
 
 /** Make a plain object observable in place (mocks handed to the framework). */
 export function observeMock<T>(value: T): T {

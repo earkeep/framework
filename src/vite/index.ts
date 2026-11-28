@@ -324,6 +324,22 @@ function body(req: import("node:http").IncomingMessage): Promise<string> {
   });
 }
 
+/** Every instance field the class declares, including constructor parameter properties and `declare` fields. */
+function declaredFields(node: ts.ClassDeclaration): string[] {
+  const isStatic = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword);
+  const out: string[] = [];
+  for (const m of node.members) {
+    if (ts.isPropertyDeclaration(m) && !isStatic(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) out.push(m.name.text);
+    if (ts.isConstructorDeclaration(m)) {
+      for (const p of m.parameters) {
+        const modifiers = ts.canHaveModifiers(p) ? ts.getModifiers(p) ?? [] : [];
+        if (modifiers.length && ts.isIdentifier(p.name)) out.push(p.name.text);
+      }
+    }
+  }
+  return out;
+}
+
 /** Instance fields declared readonly, including constructor parameter properties. */
 function readonlyFields(node: ts.ClassDeclaration): string[] {
   const isReadonly = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.ReadonlyKeyword);
@@ -499,7 +515,9 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
         });
       }
       const readonly = readonlyFields(node);
-      const readonlyArg = readonly.length ? `, ${JSON.stringify(readonly)}` : "";
+      const fields = declaredFields(node);
+      // Readonly fields, then every declared field: instances are observed without inspecting each one.
+      const readonlyArg = readonly.length || fields.length ? `, ${JSON.stringify(readonly)}, ${JSON.stringify(fields)}` : "";
       if (component) {
         helpers.add("__ekComponent");
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };

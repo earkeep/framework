@@ -8,10 +8,19 @@ const INSTRUMENTED = Symbol("earkeep.instrumented");
 /** Names of readonly fields, the class's and its bases'. */
 const READONLY = Symbol("earkeep.readonly");
 
-function setReadonly(ctor: object, names: readonly string[] | undefined) {
-  const inherited = (Object.getPrototypeOf(ctor) as Record<symbol, Set<string> | undefined>)?.[READONLY];
-  if (!names?.length && !inherited) return;
-  Object.defineProperty(ctor, READONLY, { value: new Set([...(inherited ?? []), ...(names ?? [])]), configurable: true });
+/** Names of declared fields, the class's and its bases'. */
+const FIELDS = Symbol("earkeep.fields");
+
+function setReadonly(ctor: object, names: readonly string[] | undefined, fields?: readonly string[]) {
+  const parent = Object.getPrototypeOf(ctor) as Record<symbol, unknown> | null;
+  const inherited = parent?.[READONLY] as Set<string> | undefined;
+  if (names?.length || inherited) Object.defineProperty(ctor, READONLY, { value: new Set([...(inherited ?? []), ...(names ?? [])]), configurable: true });
+  // The list is complete when the base class declares no fields of its own (it is not instrumented) or
+  // has a complete list. Otherwise instances are inspected one by one.
+  if (fields) {
+    const base = parent && Object.hasOwn(parent, INSTRUMENTED) ? (parent[FIELDS] as string[] | undefined) : [];
+    if (base) Object.defineProperty(ctor, FIELDS, { value: [...new Set([...base, ...fields])], configurable: true });
+  }
 }
 
 type AnyClass = abstract new (...args: never[]) => object;
@@ -51,9 +60,9 @@ function hotSwap<C extends AnyClass>(key: string, ctor: C): C {
 }
 
 /** After a class: getters become cached computed values; instances become observable. Returns the class to use. */
-export function __ekObservable<C extends AnyClass>(ctor: C, token?: string, readonly?: string[]): C {
+export function __ekObservable<C extends AnyClass>(ctor: C, token?: string, readonly?: string[], fields?: string[]): C {
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
-  setReadonly(ctor, readonly);
+  setReadonly(ctor, readonly, fields);
   if (token) Object.defineProperty(ctor, TOKEN, { value: token });
   computeGetters(ctor.prototype);
   return token ? hotSwap(`class:${token}`, ctor) : ctor;
@@ -62,14 +71,15 @@ export function __ekObservable<C extends AnyClass>(ctor: C, token?: string, read
 /** At the end of every instrumented constructor. The most derived instrumented class does the work. */
 export function __ekObserve(instance: object, newTarget: unknown, ctor: unknown) {
   if (newTarget === ctor || !Object.hasOwn(newTarget as object, INSTRUMENTED)) {
-    observeInstance(instance, (newTarget as Record<symbol, Set<string> | undefined>)[READONLY]);
+    const target = newTarget as Record<symbol, unknown>;
+    observeInstance(instance, target[READONLY] as Set<string> | undefined, target[FIELDS] as string[] | undefined);
   }
 }
 
 /** After a component class. Returns the class to use. */
-export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, readonly?: string[]): C {
+export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, readonly?: string[], fields?: string[]): C {
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
-  setReadonly(ctor, readonly);
+  setReadonly(ctor, readonly, fields);
   defineComponent(ctor as never, meta);
   return hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor);
 }
