@@ -328,6 +328,8 @@ class AttrPart implements Observer {
   private dirty = false;
   private job: (() => void) | null = null;
   deps: Map<Set<Observer>, number> | null = null;
+  dep: Set<Observer> | null = null;
+  depEpoch = 0;
   epoch = 0;
   get eager() {
     return false;
@@ -507,6 +509,10 @@ function setRef(ref: unknown, el: Element | null) {
   else if (ref && typeof ref === "object" && "value" in ref) (ref as { value: Element | null }).value = el;
 }
 
+/** Scratch space for TemplateInstance.create(); instances are created one at a time. */
+const walkStack: Node[] = [];
+const EMPTY_PATH: number[] = [];
+
 class TemplateInstance {
   parts: (ChildPart | AttrPart)[] = [];
 
@@ -520,8 +526,9 @@ class TemplateInstance {
     const { specs, paths, single, clone } = this.prepared;
     const root = (single ?? clone).cloneNode(true);
     // Walk to each part's node, continuing from the previous part's path.
-    const stack: Node[] = [root];
-    let previous: number[] = [];
+    const stack = walkStack;
+    stack[0] = root;
+    let previous: number[] = EMPTY_PATH;
     for (let i = 0; i < specs.length; i++) {
       const path = paths[i];
       let d = 0;
@@ -615,6 +622,8 @@ class ChildPart implements Part {
   private dirty = false;
   private job: (() => void) | null = null;
   deps: Map<Set<Observer>, number> | null = null;
+  dep: Set<Observer> | null = null;
+  depEpoch = 0;
   epoch = 0;
   get eager() {
     return false;

@@ -7,8 +7,11 @@
 export type Dispose = () => void;
 
 export interface Observer {
-  /** What it read, with the run (epoch) that last read it. Created on the first tracked read. */
+  /** What it read, with the run (epoch) that last read it. Created when it reads a second dependency. */
   deps: Map<Dep, number> | null;
+  /** Its only dependency, while it has just one (the common case): no Map needed. */
+  dep: Dep | null;
+  depEpoch: number;
   epoch: number;
   /** Computed values propagate at once; effects may be deferred to the end of a batch. */
   readonly eager: boolean;
@@ -47,7 +50,25 @@ export function track(target: object, key: PropertyKey) {
 export function trackDep(dep: Dep) {
   const observer = active;
   if (!observer) return;
+  if (observer.dep === dep) {
+    if (observer.depEpoch !== observer.epoch) {
+      observer.depEpoch = observer.epoch;
+      reads++;
+    }
+    return;
+  }
+  if (!observer.dep && !observer.deps) {
+    observer.dep = dep;
+    observer.depEpoch = observer.epoch;
+    dep.add(observer);
+    reads++;
+    return;
+  }
   const deps = (observer.deps ??= new Map());
+  if (observer.dep) {
+    deps.set(observer.dep, observer.depEpoch);
+    observer.dep = null;
+  }
   const seen = deps.get(dep);
   if (seen === observer.epoch) return;
   if (seen === undefined) dep.add(observer);
@@ -126,6 +147,10 @@ export function untracked<T>(fn: () => T): T {
 }
 
 function cleanup(observer: Observer) {
+  if (observer.dep) {
+    observer.dep.delete(observer);
+    observer.dep = null;
+  }
   if (!observer.deps) return;
   for (const dep of observer.deps.keys()) dep.delete(observer);
   observer.deps.clear();
@@ -145,7 +170,12 @@ export function runTracked<T, A = undefined>(observer: Observer, fn: (arg: A) =>
     const fresh = reads;
     reads = previousReads;
     // Every dependency read again: nothing to drop.
-    if (observer.deps && fresh !== observer.deps.size) for (const [dep, seen] of observer.deps) {
+    if (observer.dep) {
+      if (observer.depEpoch !== epoch) {
+        observer.dep.delete(observer);
+        observer.dep = null;
+      }
+    } else if (observer.deps && fresh !== observer.deps.size) for (const [dep, seen] of observer.deps) {
       if (seen !== epoch) {
         dep.delete(observer);
         observer.deps.delete(dep);
@@ -160,11 +190,13 @@ export function stopObserver(observer: Observer) {
 
 /** An observer that calls `onChange` when anything it read changes. */
 export function createObserver(onChange: () => void): Observer {
-  return { deps: null, epoch: 0, eager: false, notify: onChange };
+  return { deps: null, dep: null, depEpoch: 0, epoch: 0, eager: false, notify: onChange };
 }
 
 class Computed<T> implements Observer {
   deps: Map<Dep, number> | null = null;
+  dep: Dep | null = null;
+  depEpoch = 0;
   epoch = 0;
   readonly eager = true;
   dirty = true;
@@ -206,6 +238,8 @@ export function withScope<T>(scope: Dispose[], fn: () => T): T {
 
 class Effect implements Observer {
   deps: Map<Dep, number> | null = null;
+  dep: Dep | null = null;
+  depEpoch = 0;
   epoch = 0;
   readonly eager = false;
   running = false;
@@ -514,9 +548,11 @@ const observed = new WeakSet<object>();
 /** Turn the own data properties of `instance` into tracked accessors. Idempotent. */
 /** Where an observed instance keeps its field values, and the observers of each field. */
 const STORE = Symbol("earkeep.fields");
+/** Field values by name, and their observers under DEPS. */
+const DEPS = Symbol("earkeep.fieldDeps");
 interface FieldStore {
-  values: Record<string, unknown>;
-  deps: Record<string, Dep> | null;
+  [key: string]: unknown;
+  [DEPS]?: Record<string, Dep>;
 }
 
 // One getter and setter per field name, shared by every instance: instances of a class keep one shape,
@@ -532,9 +568,9 @@ function fieldAccessor(key: string, enumerable: boolean): PropertyDescriptor {
       configurable: true,
       get(this: { [STORE]: FieldStore }) {
         const store = this[STORE];
-        const value = store.values[key];
+        const value = store[key];
         if (active) {
-          const deps = (store.deps ??= Object.create(null) as Record<string, Dep>);
+          const deps = (store[DEPS] ??= Object.create(null) as Record<string, Dep>);
           trackDep((deps[key] ??= new Set()));
         }
         return value !== null && typeof value === "object" ? wrap(value) : value;
@@ -542,9 +578,9 @@ function fieldAccessor(key: string, enumerable: boolean): PropertyDescriptor {
       set(this: { [STORE]: FieldStore }, next: unknown) {
         const store = this[STORE];
         const raw = toRaw(next);
-        if (Object.is(raw, store.values[key])) return;
-        store.values[key] = raw;
-        const dep = store.deps?.[key];
+        if (Object.is(raw, store[key])) return;
+        store[key] = raw;
+        const dep = store[DEPS]?.[key];
         if (dep) triggerDep(dep);
       },
     };
@@ -562,13 +598,13 @@ export function observeInstance<T extends object>(instance: T, readonly?: Readon
   const proto = Object.getPrototypeOf(instance);
   const plan = proto && proto !== Object.prototype ? plans.get(proto) : undefined;
   if (plan && Object.isExtensible(instance) && matchesPlan(instance, plan)) {
-    const store: FieldStore = { values: {}, deps: null };
+    const store: FieldStore = {};
     Object.defineProperty(instance, STORE, { value: store });
     for (let i = 0; i < plan.length; i++) {
       const { key, enumerable } = plan[i];
       const value = (instance as Record<string, unknown>)[key];
       if (readonly?.has(key) && (value === null || typeof value !== "object")) continue;
-      store.values[key] = toRaw(value);
+      store[key] = toRaw(value);
       Object.defineProperty(instance, key, fieldAccessor(key, enumerable));
     }
     return instance;
@@ -582,11 +618,11 @@ export function observeInstance<T extends object>(instance: T, readonly?: Readon
     // A readonly field holding a primitive never changes: nothing to observe.
     if (readonly?.has(key) && (desc.value === null || typeof desc.value !== "object")) continue;
     if (!store) {
-      store = { values: {}, deps: null };
+      store = {};
       // Not enumerable: invisible to copies and comparisons.
       Object.defineProperty(instance, STORE, { value: store });
     }
-    store.values[key] = toRaw(desc.value);
+    store[key] = toRaw(desc.value);
     Object.defineProperty(instance, key, fieldAccessor(key, !!desc.enumerable));
   }
   if (proto && proto !== Object.prototype && !plans.has(proto)) plans.set(proto, fields);

@@ -533,3 +533,20 @@ describe("instances of one class with different fields", () => {
   });
 });
 
+describe("dependencies a run no longer reads", () => {
+  it("stops following its only dependency once it is not read", () => {
+    const counter = new Counter();
+    const gate = { open: true }; // plain and not observable
+    let runs = 0;
+    effect(() => {
+      runs++;
+      if (gate.open) void counter.count;
+    });
+    gate.open = false;
+    counter.increment();
+    expect(runs).toBe(2);
+    counter.increment();
+    expect(runs).toBe(2);
+  });
+});
+

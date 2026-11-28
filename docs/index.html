@@ -933,7 +933,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
   <tr><td><code>attr=${v}</code></td><td>Sets an attribute</td></tr>
   <tr><td><code>.prop=${v}</code></td><td>Sets a property (use this to pass objects and props)</td></tr>
   <tr><td><code>?attr=${bool}</code></td><td>Toggles a boolean attribute</td></tr>
-  <tr><td><code>@event=${fn}</code></td><td>Adds an event listener</td></tr>
+  <tr><td><code>@event=${fn}</code></td><td>Handles an event. <code>this</code> is the view element and <code>e.currentTarget</code> the element with the handler. Bubbling events (click, input, change, submit, key and pointer presses) are dispatched from one listener on the document or the shadow root, as in React and Solid, so a native listener on an ancestor runs before them; other events get a listener on the element.</td></tr>
   <tr><td><code>ref=${r}</code></td><td>Gives code access to the element (see <a href="#refs">Refs</a>). <code>ref</code> is reserved and never written to the DOM.</td></tr>
 </table>
 <p>Indentation that cannot show is left out of the DOM: whitespace-only text with a line break at the start and end of a template, and between the rows and cells of a table or the options of a <code>&lt;select&gt;</code>. Whitespace elsewhere is kept, since between inline elements it renders as a space.</p>
