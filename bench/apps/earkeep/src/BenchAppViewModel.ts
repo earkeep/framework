@@ -1,3 +1,4 @@
+import { selector } from "@earkeep/framework";
 import type { BenchAppViewModel as ViewModel } from "./BenchApp";
 import { Row } from "./Row";
 // @ts-ignore: plain JavaScript shared by every app
@@ -8,6 +9,8 @@ const build = (count: number) => (buildLabels(count) as { id: number; label: str
 export class BenchAppViewModel implements ViewModel {
   rows: Row[] = [];
   selected = 0;
+  /** Selecting a row notifies only the rows asking about the previous and the new id. */
+  readonly isSelected = selector(() => this.selected);
 
   run() {
     this.rows = build(1000);

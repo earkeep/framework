@@ -83,7 +83,7 @@ for (const bench of benchmarks) {
   results[bench.id] = {};
   // Interleaved: each round measures every framework once, so a change in machine load hits them alike.
   const samples = Object.fromEntries(FRAMEWORKS.map((fw) => [fw, []]));
-  for (let run = 0; run < RUNS; run++) {
+  for (let run = 0; run < RUNS + (bench.additionalRuns ?? 0); run++) {
     for (const fw of FRAMEWORKS) samples[fw].push(await measure(bench, fw));
   }
   for (const fw of FRAMEWORKS) {

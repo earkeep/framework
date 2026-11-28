@@ -292,6 +292,54 @@ export function watch<T>(read: () => T, onChange: (value: T, previous: T) => voi
   });
 }
 
+/**
+ * `isSelected(key)`, true for the key `source()` returns. When the source changes, only what asked about
+ * the previous or the new key is notified: selecting one row of a thousand updates two rows.
+ */
+export function selector<K>(source: () => K): (key: K) => boolean {
+  const byKey = new Map<K, Dep>();
+  let current: K;
+  let started = false;
+  let live = 0;
+  const watcher: Observer = {
+    deps: null,
+    dep: null,
+    depEpoch: 0,
+    epoch: 0,
+    eager: true,
+    notify() {
+      const previous = current;
+      current = runTracked(watcher, source);
+      if (Object.is(previous, current)) return;
+      batch(() => {
+        const a = byKey.get(previous);
+        const b = byKey.get(current);
+        if (a) triggerDep(a);
+        if (b) triggerDep(b);
+      });
+    },
+  };
+  return (key: K) => {
+    if (!started) {
+      started = true;
+      current = runTracked(watcher, source);
+    }
+    if (active) {
+      let dep = byKey.get(key);
+      if (!dep) {
+        // Drop keys nobody follows any more, now and then, so the table does not grow with every key ever asked.
+        if (byKey.size > 2 * live + 64) {
+          for (const [k, d] of byKey) if (!d.size) byKey.delete(k);
+          live = byKey.size;
+        }
+        byKey.set(key, (dep = new Set()));
+      }
+      trackDep(dep);
+    }
+    return Object.is(key, current);
+  };
+}
+
 // Deep proxies for plain data.
 
 const proxies = new WeakMap<object, object>();

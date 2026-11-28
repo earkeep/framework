@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { watch, effect } from "@earkeep/framework";
+import { watch, effect, selector } from "@earkeep/framework";
 import { Counter, calls } from "../src/reactivity/Counter";
 import { Board } from "../src/reactivity/Board";
 import { Directory } from "../src/reactivity/Directory";
@@ -556,6 +556,52 @@ describe("dependencies a run no longer reads", () => {
     expect(runs).toBe(2);
     counter.increment();
     expect(runs).toBe(2);
+  });
+});
+
+describe("selector", () => {
+  it("notifies only what asked about the previous or the new key", () => {
+    const counter = new Counter();
+    const isCurrent = selector(() => counter.count);
+    const runs = [0, 0, 0, 0];
+    const shown: boolean[] = [];
+    runs.forEach((_, key) => effect(() => {
+      runs[key]++;
+      shown[key] = isCurrent(key);
+    }));
+    expect(shown).toEqual([true, false, false, false]);
+    counter.increment();
+    expect(shown).toEqual([false, true, false, false]);
+    expect(runs).toEqual([2, 2, 1, 1]);
+    counter.increment();
+    counter.increment();
+    expect(shown).toEqual([false, false, false, true]);
+    expect(runs).toEqual([2, 3, 3, 2]);
+  });
+
+  it("notifies nothing when the source gives the same key again", () => {
+    const counter = new Counter();
+    const isCurrent = selector(() => Math.min(counter.count, 1));
+    let runs = 0;
+    effect(() => {
+      runs++;
+      isCurrent(1);
+    });
+    counter.increment();
+    counter.increment();
+    expect(runs).toBe(2);
+  });
+
+    it("answers outside tracking, and forgets keys nobody follows", () => {
+    const counter = new Counter();
+    const isCurrent = selector(() => counter.count);
+    expect(isCurrent(0)).toBe(true);
+    // Each followed once and let go.
+    for (let key = 100; key < 170; key++) effect(() => void isCurrent(key))();
+    let seen = false;
+    effect(() => void (seen = isCurrent(1)));
+    counter.increment();
+    expect(seen).toBe(true);
   });
 });
 

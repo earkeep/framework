@@ -36,7 +36,7 @@ The same operations, warmups and CPU throttling as `webdriver-ts/src/benchmarksC
 | create rows: 1,000 rows | 5 | 1x |
 | replace all rows: all 1,000 rows | 5 | 1x |
 | partial update: every 10th of 1,000 rows | 3 | 4x |
-| select row: highlight one row | 5 | 4x |
+| select row: highlight one row (10 more samples, as officially) | 5 | 4x |
 | swap rows: rows 2 and 999 of 1,000 | 5 | 4x |
 | remove row: one of 1,000 | 5 | 2x |
 | create many rows: 10,000 rows | 5 | 1x |

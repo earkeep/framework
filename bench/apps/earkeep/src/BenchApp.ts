@@ -8,7 +8,7 @@ export interface RowData {
 
 export interface BenchAppViewModel {
   readonly rows: readonly RowData[];
-  readonly selected: number;
+  isSelected(id: number): boolean;
   run(): void;
   runLots(): void;
   add(): void;
@@ -35,7 +35,7 @@ export class BenchApp extends ViewElement<BenchAppViewModel> {
       <table class="table table-hover table-striped test-data"><tbody>${repeat(
         vm.rows,
         (row) => row.id,
-        (row) => html`<tr class=${vm.selected === row.id ? "danger" : ""}>
+        (row) => html`<tr class=${vm.isSelected(row.id) ? "danger" : ""}>
           <td class="col-md-1">${row.id}</td>
           <td class="col-md-4"><a @click=${() => vm.select(row.id)}>${row.label}</a></td>
           <td class="col-md-1"><a @click=${() => vm.remove(row.id)}><span class="glyphicon glyphicon-remove" aria-hidden="true"></span></a></td>

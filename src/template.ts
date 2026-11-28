@@ -9,7 +9,7 @@ export interface Template {
 
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
-import { scheduleRender } from "./scheduler.ts";
+import { scheduleFlush } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
@@ -326,7 +326,6 @@ class AttrPart implements Observer {
   private srcOffset = 0;
   private srcLazy: readonly number[] | null = null;
   private dirty = false;
-  private job: (() => void) | null = null;
   deps: Map<Set<Observer>, number> | null = null;
   dep: Set<Observer> | null = null;
   depEpoch = 0;
@@ -453,9 +452,11 @@ class AttrPart implements Observer {
   notify() {
     if (this.dirty || !this.src) return;
     this.dirty = true;
-    scheduleRender((this.job ??= () => {
-      if (this.dirty && this.src) this.refresh();
-    }));
+    scheduleFlush(this);
+  }
+
+  flush() {
+    if (this.dirty && this.src) this.refresh();
   }
 
   private refresh() {
@@ -620,7 +621,6 @@ class ChildPart implements Part {
   itemValue: unknown;
   itemIndex = 0;
   private dirty = false;
-  private job: (() => void) | null = null;
   deps: Map<Set<Observer>, number> | null = null;
   dep: Set<Observer> | null = null;
   depEpoch = 0;
@@ -632,10 +632,12 @@ class ChildPart implements Part {
   notify() {
     if (this.dirty || !this.source) return;
     this.dirty = true;
-    scheduleRender((this.job ??= () => {
-      // A thunk that re-ran on its own keeps the items of a list it returns (see setKeyed).
-      if (this.dirty && this.source) this.refresh(this.source === evalThunk);
-    }));
+    scheduleFlush(this);
+  }
+
+  flush() {
+    // A thunk that re-ran on its own keeps the items of a list it returns (see setKeyed).
+    if (this.dirty && this.source) this.refresh(this.source === evalThunk);
   }
 
   private refresh(own: boolean) {

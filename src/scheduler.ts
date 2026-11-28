@@ -1,20 +1,37 @@
 /** Re-renders are batched in a microtask. */
 
-const queue = new Set<() => void>();
+/** Something that updates itself and keeps its own flag against being queued twice. */
+export interface Flushable {
+  flush(): void;
+}
+
+let queue: (Flushable | (() => void))[] = [];
+const queued = new Set<() => void>();
 let scheduled: Promise<void> | null = null;
 
 export function scheduleRender(job: () => void) {
-  queue.add(job);
+  if (queued.has(job)) return;
+  queued.add(job);
+  queue.push(job);
+  if (!scheduled) scheduled = Promise.resolve().then(run);
+}
+
+/** Queue a template part: it is cheaper than a function, and the part dedupes itself. */
+export function scheduleFlush(part: Flushable) {
+  queue.push(part);
   if (!scheduled) scheduled = Promise.resolve().then(run);
 }
 
 function run() {
-  while (queue.size) {
-    const jobs = [...queue];
-    queue.clear();
-    for (const job of jobs) {
+  while (queue.length) {
+    const jobs = queue;
+    queue = [];
+    queued.clear();
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i];
       try {
-        job();
+        if (typeof job === "function") job();
+        else job.flush();
       } catch (error) {
         reportError(error);
       }

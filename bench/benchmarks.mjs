@@ -58,6 +58,8 @@ export const benchmarks = [
   },
   {
     id: "04_select1k", label: "select row", throttle: 4,
+    // The official runner adds 10 runs here too: the result is noisy.
+    additionalRuns: 10,
     async init(page) {
       await click(page, "#run");
       await waitRows(page, 1000);
