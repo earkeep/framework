@@ -121,6 +121,7 @@
     <a href="#nested">Nested containers</a>
     <a href="#ui-elements">UI elements</a>
     <a href="#tag-names">Tag names</a>
+    <a href="#hmr">Hot module replacement</a>
     <a href="#lifecycle">Lifecycle</a>
     <a href="#templates">Templates</a>
     <a href="#helpers">Template helpers</a>
@@ -394,7 +395,9 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   include?: string;                 <span class="c">// source files to scan, default "src/**/*.ts"</span>
   stories?: string;                 <span class="c">// glob, default "src/**/*.stories.ts"</span>
   tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
-  ssr?: boolean;                    <span class="c">// render pages through Lightpanda in the dev server, default false</span>
+  <span class="c">/** Render pages in the dev server too, default false. */</span>
+  ssr?: boolean | { browser?: "lightpanda" | "chrome"; allowHosts?: string[]; timeout?: number };
+  compileTemplates?: boolean;       <span class="c">// scan html templates at build time, default true</span>
   gallery?: false | {
     route?: string;                 <span class="c">// default "/__gallery"</span>
     <span class="c">/** Ways to draw every frame, each a data-* attribute and a URL parameter. */</span>
@@ -889,6 +892,17 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
   <li>The derived names are also what the gallery, annotations and type declarations for templates use, so they are stable across builds.</li>
 </ul>
 
+<h2 id="hmr">Hot module replacement</h2>
+<p>In the dev server, a module whose runtime exports are all classes the plugin scanned (view elements, UI elements, ViewModels, models) updates in place. The class already in use gets the new methods, getters, <code>render()</code> and <code>static styles</code>, and every live element renders again. Instances keep their state, and templates that did not change keep their DOM, so a half-typed input survives an edit of a sibling template.</p>
+<p>The page reloads instead when an edit changes something live instances cannot pick up:</p>
+<ul>
+  <li>a constructor, a field initializer or a base class;</li>
+  <li>a class that uses <code>#private</code> members, because a method that reads <code>this.#x</code> only works on instances of the class that declared it;</li>
+  <li>the wiring: what a container provides, a constructor parameter type, a ViewModel token, props, or a tag name;</li>
+  <li>a container module, or a source file being added or removed.</li>
+</ul>
+<p>A wiring error shows in the dev server overlay and goes away when it is fixed.</p>
+
 <h2 id="lifecycle">Lifecycle</h2>
 <table>
   <tr><th>Hook</th><th>On</th><th>Called</th></tr>
@@ -903,7 +917,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 <h2 id="templates">Templates</h2>
 <p>Templates use lit-html's syntax, with our own renderer underneath. Owning the renderer lets us:</p>
 <ul>
-  <li><b>precompile</b> templates in the Vite plugin, so nothing is parsed at runtime;</li>
+  <li><b>precompile</b> templates in the Vite plugin, so the browser only clones prepared markup. A binding the renderer cannot handle, such as one in element position (<code>&lt;p ${x}&gt;</code>) or inside <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, <code>&lt;textarea&gt;</code> or <code>&lt;title&gt;</code>, is a build error with its file and line;</li>
   <li><b>build dependency tracking in</b>, so a re-render is scheduled only by the properties the last render read;</li>
   <li><b>compare form state against the live DOM</b>: <code>.value</code> and <code>.checked</code> are checked against what the element holds now, not what was rendered last, so typing never makes the caret jump (no <code>live()</code> helper needed);</li>
   <li><b>hydrate</b> server-rendered markup by adopting the existing DOM (see <a href="#ssr">Server-side rendering</a>).</li>
@@ -1095,18 +1109,19 @@ export const FromApi: Story&lt;TodoListViewModel&gt; = {
   <li><b>One canvas per stories module.</b> Only the canvas you are looking at is mounted. It is a pannable, zoomable world laid out as a grid that never wraps: each entry of <code>rows</code> is a row, and its stories run left to right. Pick the component's two axes, such as one row per section and its states along the row. Unlisted stories collect in a trailing "Other" row.</li>
   <li><b>Variants</b> sit next to their base story in a labelled "versions" set.</li>
   <li><b>Layouts.</b> <code>inline</code> (the default) hugs the content. <code>fullscreen</code> fills a window-sized frame. <code>page</code> lays out at <code>pageWidth</code> like a browser window of that width, and grows to the content's height. <code>frameSize</code> overrides the size.</li>
-  <li><b>No iframes.</b> Stories render directly on the page. Viewport units and <code>showModal()</code> are redirected to the frame, so full-screen screens and dialogs look right inside it.</li>
+  <li><b>No iframes.</b> Stories render directly on the page. Viewport units in <code>css</code> stylesheets become container units of the frame, and <code>showModal()</code> shows the dialog over the frame instead of the gallery, so full-screen screens and dialogs look right inside it. Viewport units in global stylesheets are not rewritten.</li>
   <li><b>Frames ignore input until entered.</b> Double-click a frame to interact with it, and press <kbd>Esc</kbd> to leave. A story that focuses a field therefore never takes over the canvas shortcuts.</li>
   <li><b>Picks.</b> Every frame is drawn the way the picks say, as <code>data-*</code> attributes: <code>theme</code> by default, plus your own from the plugin config, such as <code>platform: ["macos", "windows"]</code>. Style platform differences with <code>[data-platform="windows"]</code> on any ancestor, not only on <code>html</code>, so the styles also apply inside a gallery frame.</li>
   <li><b>URLs.</b> <code>?canvas=&lt;title&gt;</code> opens a canvas. <code>?story=&lt;title&gt;/&lt;name&gt;</code> renders one story alone with no controls, which makes clean screenshots and text-based checks easy. Each pick is a parameter too, for example <code>&amp;theme=dark&amp;platform=windows</code>.</li>
   <li><b>Shortcuts.</b> Wheel pans, <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + wheel zooms, <kbd>1</kbd> fits the canvas, <kbd>0</kbd> is 100%, <kbd>[</kbd> / <kbd>]</kbd> go to the previous or next canvas, <kbd>V</kbd> / <kbd>C</kbd> switch between move and comment mode, <kbd>D</kbd> flips the theme, and <kbd>?</kbd> lists them all.</li>
-  <li><b>HMR.</b> Frames update in place when the code changes.</li>
+  <li><b>HMR.</b> Frames update in place when the code changes, and the canvas is mounted again, keeping the view, when the stories change (see <a href="#hmr">Hot module replacement</a>).</li>
+  <li><b>Screenshots.</b> <code>npx earkeep screenshot "Components/Todo list/WithItems" --theme dark</code> renders one story through the project's dev server and prints the path of the PNG (by default under <code>.earkeep/screenshots/</code>). A page on <code>?story=</code> sets <code>&lt;html data-earkeep-story="ready"&gt;</code> once the story has settled, for other tools.</li>
 </ul>
 
 <h2 id="annotations">Annotations and agents</h2>
 <p>In comment mode (<kbd>C</kbd>), click any element in any frame and write a note. The card also shows the element's text, which you can edit to propose new copy. Each annotation is saved at once as its own file:</p>
 <pre><code>.earkeep/&lt;id&gt;.md</code></pre>
-<p>The folder is the whole state. A file is an open annotation, and <b>deleting the file resolves it</b>. There is no index and no status field. The dev server watches the folder and pushes changes over HMR, so a pin disappears from the canvas as soon as its file is deleted.</p>
+<p>The folder is the whole state. A file is an open annotation, and <b>deleting the file resolves it</b> (clicking a pin and then Resolve deletes it too). There is no index and no status field. The dev server watches the folder and pushes changes over HMR, so a pin disappears from the canvas as soon as its file is deleted.</p>
 <p class="file">.earkeep/k3f9a2.md</p>
 <pre><code>&lt;!-- earkeep:annotation
 {"id":"k3f9a2","canvas":"Components/Todo list","story":"WithItems","file":"src/todos/TodoList.stories.ts","target":{…},"shownAs":{"theme":"dark"},…}
@@ -1134,7 +1149,7 @@ Done items should be struck through and greyed out.</code></pre>
 </ul>
 
 <h3>The agent workflow</h3>
-<p>The framework ships an agent skill (<code>npx earkeep skill</code> installs it) that describes the loop:</p>
+<p>The framework ships an agent skill (<code>npx earkeep skill</code> installs it into <code>.claude/skills/earkeep-annotations</code>; <code>--dir</code> picks another skills folder) that describes the loop:</p>
 <ol>
   <li>List <code>.earkeep/*.md</code>. Read them all first, because several pins are often one issue.</li>
   <li>Fix each in the source: the view element, the ViewModel, the story, or a new variant.</li>
@@ -1153,7 +1168,9 @@ Done items should be struck through and greyed out.</code></pre>
   <li>It forwards each request to the upstream server.</li>
   <li>When the response is an HTML page, it loads the page in Lightpanda, waits until the page is done, and returns the rendered DOM. Every other response passes through unchanged.</li>
   <li>The page's own requests during the render (scripts, API calls) go back through the proxy to the upstream server, with the original request's cookies. Requests to other hosts are blocked unless allowed with <code>--allow-host</code>.</li>
-  <li>For static hosting, <code>npx earkeep prerender / /about --out dist</code> renders a list of routes at build time into HTML files that any server can serve.</li>
+  <li>For static hosting, <code>npx earkeep prerender / /about --out dist</code> renders a list of routes at build time into HTML files that any server can serve. <code>/</code> becomes <code>dist/index.html</code> and <code>/about</code> becomes <code>dist/about/index.html</code>. Without <code>--upstream</code> it serves <code>dist</code> itself, answering every page with the original <code>index.html</code>.</li>
+  <li><code>--browser chrome</code> renders with the installed Chrome instead of Lightpanda, and <code>--timeout</code> (default 10000 ms) gives up on a page that never finishes.</li>
+  <li>Requests the renderer makes carry an <code>x-earkeep-render</code> header, so an upstream can tell them apart in its logs.</li>
 </ul>
 
 <h3>1. Knowing when the page is done</h3>
@@ -1176,7 +1193,7 @@ Done items should be struck through and greyed out.</code></pre>
 }</code></pre>
 
 <h3>3. Hydration</h3>
-<p>The server-side render leaves small comment markers where the template's dynamic parts are. In the browser, a view element that connects with server-rendered children adopts them: its first render walks the existing DOM along those markers instead of creating new nodes. In development, a first render that would produce different markup is reported as a hydration mismatch. Shadow roots are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>).</p>
+<p>The server-side render leaves small comment markers where the template's dynamic parts are. In the browser, a view element that connects with server-rendered children adopts them: its first render walks the existing DOM along those markers instead of creating new nodes. In development, a first render that would produce different markup is reported as a hydration mismatch. Shadow roots, closed ones included, are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>), with the adopted stylesheets as <code>&lt;style&gt;</code> elements that the browser swaps back for the shared stylesheets when it adopts the shadow root.</p>
 
 <h3>Missing browser APIs</h3>
 <p>Lightpanda is not a full browser. Where it lacks an API that components commonly call, the framework installs a harmless stand-in for the server render, so the render completes, and logs a warning naming the API and the element that called it. For example:</p>
@@ -1202,7 +1219,7 @@ Done items should be struck through and greyed out.</code></pre>
 }</code></pre>
 
 <h3>In development</h3>
-<p>With <code>earkeep({ ssr: true })</code>, the Vite dev server renders pages through Lightpanda too, so hydration mismatches show up while you work rather than after deployment. It is off by default, because it needs Lightpanda installed.</p>
+<p>With <code>earkeep({ ssr: true })</code>, the Vite dev server renders pages through Lightpanda too, so hydration mismatches show up while you work rather than after deployment. It is off by default, because it needs Lightpanda installed. <code>ssr: { browser: "chrome" }</code> uses Chrome instead. Render errors and stand-in warnings go to the dev server's log.</p>
 
 <h3>Things to keep in mind</h3>
 <ul>

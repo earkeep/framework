@@ -221,6 +221,7 @@ const STYLE = `
 .ek-chip { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: var(--ek-accent); color: #fff; }
 .ek-frame-body { position: relative; background: var(--ek-frame-bg, #fff); color: #000; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 1px var(--ek-line); border-radius: 4px; transform: translateZ(0); min-width: 24px; min-height: 24px; }
 .ek-frame-body[data-layout="inline"] { display: inline-block; }
+.ek-frame-body[data-layout="inline"]:not([data-fixed-size]) { padding: 12px; }
 .ek-frame-body[data-layout="fullscreen"], .ek-frame-body[data-fixed-size] { overflow: hidden; container-type: size; }
 .ek-frame-body[data-layout="page"] { container-type: inline-size; }
 .ek-frame.ek-active .ek-frame-body { box-shadow: 0 0 0 2px var(--ek-accent); }

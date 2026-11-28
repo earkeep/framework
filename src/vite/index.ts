@@ -61,6 +61,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   return {
     name: "earkeep",
     enforce: "pre",
+    /** For the earkeep command. */
+    api: { gallery },
 
     config() {
       return {
