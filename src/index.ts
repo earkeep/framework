@@ -2,7 +2,7 @@ export { ViewElement, UIElement } from "./element.ts";
 export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass } from "./element.ts";
 export type { ContainerModule } from "./container.ts";
 export { override } from "./container.ts";
-export { watch, effect, selector } from "./reactivity.ts";
+export { watch, effect, selector, batch } from "./reactivity.ts";
 export type { Dispose } from "./reactivity.ts";
 export { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef } from "./template.ts";
 export type { Template, Ref } from "./template.ts";

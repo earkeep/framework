@@ -116,6 +116,10 @@ export function batch<T>(fn: () => T): T {
 }
 
 function endBatch() {
+  // Before the effects: every getter whose inputs changed works its value out
+  // again, now that the writes are done, and tells its readers only when it
+  // came out different. Still inside the batch, so what they tell queues up.
+  if (batchDepth === 1) settleComputeds();
   if (--batchDepth === 0) {
     while (pending.size) {
       const observers = [...pending];
@@ -193,6 +197,17 @@ export function createObserver(onChange: () => void): Observer {
   return { deps: null, dep: null, depEpoch: 0, epoch: 0, eager: false, notify: onChange };
 }
 
+/** Getters whose inputs changed in the current batch, settled at its end. */
+const settling = new Set<Computed<unknown>>();
+
+function settleComputeds() {
+  while (settling.size) {
+    const list = [...settling];
+    settling.clear();
+    for (const c of list) c.settle();
+  }
+}
+
 class Computed<T> implements Observer {
   deps: Map<Dep, number> | null = null;
   dep: Dep | null = null;
@@ -204,11 +219,30 @@ class Computed<T> implements Observer {
 
   constructor(private getter: () => T, private thisArg: unknown) {}
 
+  /** Queued to settle at the end of the batch, with the value its readers last saw. */
+  queued = false;
+  previous: T | undefined;
+
   notify() {
-    if (!this.dirty) {
-      this.dirty = true;
-      trigger(this, "value");
+    if (this.dirty) return;
+    this.dirty = true;
+    // Nobody reads it: it works its value out when it is next read.
+    if (!this.#dep?.size) return;
+    if (!this.queued) {
+      this.queued = true;
+      this.previous = this.value;
+      settling.add(this as Computed<unknown>);
     }
+  }
+
+  /** Work the value out again, and tell the readers if it changed. */
+  settle() {
+    this.queued = false;
+    const previous = this.previous;
+    this.previous = undefined;
+    if (!this.#dep?.size) return;
+    const value = untracked(() => this.get());
+    if (!Object.is(previous, value)) triggerDep(this.#dep);
   }
 
   #dep: Dep | undefined;

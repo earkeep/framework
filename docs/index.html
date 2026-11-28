@@ -256,10 +256,12 @@ export interface OnDisconnect { disconnected(): void }</code></pre>
 <p>True while the page is being rendered on the server. See <a href="#server-only">Code that should not run on the server</a>.</p>
 <pre><code>export function isServerRender(): boolean;</code></pre>
 
-<h4 id="api-watch"><code>watch</code> and <code>effect</code></h4>
-<p>For reacting to changes outside view elements.</p>
+<h4 id="api-watch"><code>watch</code>, <code>effect</code> and <code>batch</code></h4>
+<p>For reacting to changes outside view elements, and for making several changes count as one.</p>
 <pre><code>export function watch&lt;T&gt;(read: () =&gt; T, onChange: (value: T, previous: T) =&gt; void): Dispose;
 export function effect(fn: () =&gt; void): Dispose;
+/** Run `fn`; effects and getters see its writes once it returns, all at once. */
+export function batch&lt;T&gt;(fn: () =&gt; T): T;
 export type Dispose = () =&gt; void;</code></pre>
 
 <h4 id="api-selector"><code>selector</code></h4>
@@ -1024,7 +1026,8 @@ html`&lt;button @click=${() =&gt; vm.remove()}&gt;${icon("trash", "Delete")}&lt;
 <h2 id="reactivity">Reactivity</h2>
 <ul>
   <li><b>No base class.</b> The plugin makes every class in the scanned sources observable, so every class a container constructs or a provider returns is. Fields become tracked properties, getters become cached computed values, and plain objects, arrays, <code>Map</code>s and <code>Set</code>s stored in fields become deep proxies, so <code>items.push(…)</code> and <code>tags.add(…)</code> are tracked too. Instances of other classes (another model, a <code>Date</code>) are stored as they are.</li>
-  <li><b>Consistent.</b> An effect never sees a half-updated state: getters that depend on a change are marked first, and array methods such as <code>splice</code> or <code>sort</code> notify once, when they are done.</li>
+  <li><b>Consistent.</b> An effect never sees a half-updated state: getters that depend on a change are marked first, and array methods such as <code>splice</code> or <code>sort</code> notify once, when they are done. Writes inside <code>batch(fn)</code> are seen together once it returns.</li>
+  <li><b>Only real changes.</b> A getter whose inputs changed works its value out again once the writes are done, and tells what read it only when the value came out different (by <code>Object.is</code>). Selecting another item of the same kind, or a count that stays the same, updates nothing that read only the getter.</li>
   <li><b>Proxies.</b> Data read from an observable field is a proxy, which <code>structuredClone</code> and <code>postMessage</code> cannot copy. Serialize it with <code>JSON.stringify</code>, which works as usual.</li>
   <li><b>The real instance.</b> Classes are instrumented at build time rather than wrapped in a proxy, so <code>this</code> is always the real instance: <code>#private</code> fields, arrow functions and callbacks work as usual. A class created with <code>new</code> in a test is observable too.</li>
   <li><b>Mocks.</b> Plain objects handed to the framework as stand-ins (a story's <code>vm</code>, a <code>value()</code> binding, <code>render()</code> in tests) are made observable for you. There is no <code>observable()</code> to call: state lives in classes.</li>

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { watch, effect, selector } from "@earkeep/framework";
+import { watch, effect, selector, batch } from "@earkeep/framework";
 import { Counter, calls } from "../src/reactivity/Counter";
+import { Parity, Range } from "../src/reactivity/Parity";
 import { Board } from "../src/reactivity/Board";
 import { Directory } from "../src/reactivity/Directory";
 import { Loader, type DataSource } from "../src/reactivity/Loader";
@@ -183,6 +184,69 @@ describe("getters are cached computed values", () => {
     expect(t.celsius).toBe(100);
     t.celsius = 0;
     expect(values).toEqual([32, 212, 32]);
+  });
+});
+
+describe("getters tell their readers only of a change", () => {
+  it("does not rerun an effect when a getter's inputs change but its value does not", () => {
+    const parity = new Parity();
+    const { values } = record(() => parity.even);
+    parity.n = 2;
+    parity.n = 4;
+    expect(values).toEqual([true]);
+    parity.n = 5;
+    expect(values).toEqual([true, false]);
+  });
+
+  it("stops at an unchanged getter in a chain of them", () => {
+    const parity = new Parity();
+    const { values } = record(() => parity.label);
+    parity.n = 2;
+    expect(values).toEqual(["even"]);
+    parity.n = 3;
+    expect(values).toEqual(["even", "odd"]);
+  });
+
+  it("works a getter out once the batch's writes are done, never from half of them", () => {
+    const range = new Range();
+    const { values } = record(() => range.width);
+    batch(() => {
+      range.lo = 5;
+      range.hi = 10;
+    });
+    expect(values).toEqual([0, 5]);
+  });
+
+  it("still gives a getter read during a batch its value at that moment", () => {
+    const parity = new Parity();
+    const seen: boolean[] = [];
+    const { values } = record(() => parity.even);
+    batch(() => {
+      parity.n = 1;
+      seen.push(parity.even);
+      parity.n = 2;
+    });
+    expect(seen).toEqual([false]);
+    // Its readers saw `true` before the batch and `true` after it: nothing to tell.
+    expect(values).toEqual([true]);
+  });
+
+  it("works out a getter nothing follows when it is next read", () => {
+    const parity = new Parity();
+    expect(parity.even).toBe(true);
+    parity.n = 3;
+    expect(parity.even).toBe(false);
+  });
+
+  it("leaves a getter whose last reader went away during the batch to be worked out when read", () => {
+    const parity = new Parity();
+    const { values, dispose } = record(() => parity.even);
+    batch(() => {
+      parity.n = 1;
+      dispose();
+    });
+    expect(values).toEqual([true]);
+    expect(parity.even).toBe(false);
   });
 });
 
