@@ -123,9 +123,25 @@ export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Tem
   return new TemplateResult(template, values) as unknown as Template;
 }
 
+/** Compiled templates by content: after a hot update, unchanged templates keep their DOM. */
+const byContent = new Map<string, Prepared>();
+
 function prepare(key: TemplateStringsArray | CompiledTemplate): Prepared {
   let p = prepared.get(key);
   if (p) return p;
+  if ("__compiled" in key) {
+    const content = `${key.html}\0${key.names.join(",")}\0${key.kinds.join(",")}`;
+    p = byContent.get(content);
+    if (!p) byContent.set(content, (p = prepareNew(key)));
+    prepared.set(key, p);
+    return p;
+  }
+  p = prepareNew(key);
+  prepared.set(key, p);
+  return p;
+}
+
+function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
   const { html: out, names, kinds } = "__compiled" in key ? key : scan(key);
 
   const template = document.createElement("template");
@@ -147,9 +163,7 @@ function prepare(key: TemplateStringsArray | CompiledTemplate): Prepared {
   const ignored = new Set<number>();
   kinds.forEach((k, i) => k === "ignored" && ignored.add(i));
   const counts = specs.map((s) => (s.type === "attr" ? s.statics.length - 1 : 1));
-  p = { template, specs, counts, ignored };
-  prepared.set(key, p);
-  return p;
+  return { template, specs, counts, ignored };
 }
 
 /** Visit elements and comments in document order, with a running index. */

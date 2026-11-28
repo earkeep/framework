@@ -43,6 +43,13 @@ export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {
 }
 
 const waiting = new WeakMap<BaseElement, Set<BaseElement>>();
+/** Elements that are set up, for hot updates. */
+const live = new Set<BaseElement>();
+
+/** After hot code changes: give live elements their new styles and render them again. */
+export function refreshLive(ctor?: Function) {
+  for (const el of live) if (!ctor || el instanceof ctor) el.hotUpdate();
+}
 
 abstract class BaseElement extends HTMLElement {
   /** Render into a shadow root instead of light DOM. Default: false. */
@@ -106,6 +113,7 @@ abstract class BaseElement extends HTMLElement {
     }
     this.#connected = true;
     this.#teardown = null;
+    live.add(this);
     try {
       untracked(() => this.setup());
       this.#update();
@@ -125,9 +133,17 @@ abstract class BaseElement extends HTMLElement {
       if (this.#teardown !== pending || this.isConnected) return;
       this.#teardown = null;
       this.#connected = false;
+      live.delete(this);
       stopObserver(this.#observer);
       this.teardown();
     }));
+  }
+
+  /** Used by hot module replacement. */
+  hotUpdate() {
+    const ctor = this.constructor as typeof BaseElement;
+    if (ctor.shadow && this.shadowRoot) this.shadowRoot.adoptedStyleSheets = [...(ctor.styles ?? [])];
+    this.#update();
   }
 
   /** Whether this element has connected and rendered. */

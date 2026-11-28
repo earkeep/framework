@@ -36,6 +36,9 @@ const FRAMEWORK_SRC = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export default function earkeep(options: EarkeepOptions = {}): Plugin {
   let config: ResolvedConfig;
   let project: Project | null = null;
+  /** For deciding between a hot update and a full reload. */
+  const shapes = new Map<string, string>();
+  let signature: string | null = null;
   const get = () =>
     (project ??= new Project(config.root, {
       include: options.include ?? "src/**/*.ts",
@@ -67,6 +70,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     load(id) {
       if (id === RESOLVED_REGISTRY) {
         const a = get().analysis();
+        signature = wiringSignature(a);
         if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
         return registryModule(a);
       }
@@ -89,7 +93,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
       if (!inSources && !usesValue) return null;
       if (!inSources) p.addFile(file);
-      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true });
+      if (inSources) shapes.set(resolve(file), classShapes(file, code));
+      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction });
       if (result.error) this.error(result.error);
       return result.code === code ? null : { code: result.code, map: null };
     },
@@ -100,14 +105,33 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       else project.scan();
     },
 
-    handleHotUpdate(ctx) {
+    async handleHotUpdate(ctx) {
       if (!project) return;
-      project.changed(ctx.file);
-      const mod = ctx.server.moduleGraph.getModuleById(RESOLVED_REGISTRY);
-      if (mod) ctx.server.moduleGraph.invalidateModule(mod);
-      if (ctx.file.endsWith(".ts") && project.includes(ctx.file)) {
+      const file = resolve(ctx.file);
+      project.changed(file);
+      if (!file.endsWith(".ts") || !project.includes(file)) return;
+      const graph = ctx.server.moduleGraph;
+      const a = project.analysis();
+      const next = wiringSignature(a);
+      const before = shapes.get(file);
+      const after = classShapes(file, await ctx.read());
+      const structural = next !== signature || (before !== undefined && before !== after) || a.containers.has(file);
+      signature = next;
+      if (structural) {
+        // Wiring, constructors or fields changed: instances would need to be built again.
+        for (const id of [RESOLVED_REGISTRY, RESOLVED_STORIES]) {
+          const mod = graph.getModuleById(id);
+          if (mod) graph.invalidateModule(mod);
+        }
         ctx.server.ws.send({ type: "full-reload" });
         return [];
+      }
+      if (a.stories.some((s) => resolve(s.file) === file)) {
+        const stories = graph.getModuleById(RESOLVED_STORIES);
+        if (stories) {
+          graph.invalidateModule(stories);
+          return [...ctx.modules, stories];
+        }
       }
       return undefined;
     },
@@ -146,11 +170,60 @@ function registryModule(a: Analysis): string {
   return lines.join("\n");
 }
 
+/** Everything generated code depends on: the registry, the containers, the component metadata. */
+function wiringSignature(a: Analysis): string {
+  return JSON.stringify({
+    errors: a.errors,
+    registry: registryModule(a),
+    containers: [...a.containers].map(([file, c]) => [file, c.providers.map((pr) => [pr.name, pr.token, deps(pr.deps), pr.layer]), c.eager, c.layerFile]),
+    components: a.components.map((c) => [c.cls.file, c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
+  });
+}
+
 function storiesModule(a: Analysis): string {
   const lines = [`import { __ekStories } from ${JSON.stringify(INTERNAL)};`];
   a.stories.forEach((s, i) => lines.push(`import * as s${i} from ${JSON.stringify(s.file)};`));
   lines.push(`__ekStories([${a.stories.map((s, i) => `{ file: ${JSON.stringify(s.file)}, module: s${i}, order: ${JSON.stringify(s.order)} }`).join(", ")}]);`);
   return lines.join("\n");
+}
+
+/** A module can replace itself in place when everything it exports at runtime is an instrumented class. */
+function hotSwappable(source: ts.SourceFile, instrumented: Set<string>): boolean {
+  let exportsSomething = false;
+  for (const st of source.statements) {
+    if (ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st)) continue;
+    if (ts.isExportDeclaration(st)) {
+      if (st.isTypeOnly || (st.exportClause && ts.isNamedExports(st.exportClause) && st.exportClause.elements.every((e) => e.isTypeOnly))) continue;
+      return false;
+    }
+    if (ts.isExportAssignment(st)) return false;
+    const modifiers = ts.canHaveModifiers(st) ? ts.getModifiers(st) ?? [] : [];
+    if (!modifiers.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (ts.isClassDeclaration(st) && st.name && instrumented.has(st.name.text) && !modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) {
+      exportsSomething = true;
+      continue;
+    }
+    return false;
+  }
+  return exportsSomething;
+}
+
+/** What a hot update cannot patch: constructors, fields, base classes, static settings other than styles. */
+export function classShapes(file: string, code: string): string {
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, false);
+  const shapes: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
+      shapes.push(`class ${node.name?.text ?? ""} ${node.heritageClauses?.map((h) => h.getText(source)).join(" ") ?? ""}`);
+      for (const m of node.members) {
+        if (ts.isConstructorDeclaration(m)) shapes.push(m.getText(source));
+        else if (ts.isPropertyDeclaration(m) && m.name.getText(source) !== "styles") shapes.push(m.getText(source));
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return shapes.join("\n");
 }
 
 interface Edit {
@@ -212,10 +285,11 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
   return error;
 }
 
-function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean, options: { compileTemplates: boolean }): { code: string; error?: string } {
+function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean, options: { compileTemplates: boolean; hot: boolean }): { code: string; error?: string } {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const edits: Edit[] = [];
   const helpers = new Set<string>();
+  const instrumented = new Set<string>();
   const program = p.program();
   const typed = program.getSourceFile(resolve(file));
 
@@ -227,6 +301,7 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
     const instrumentClass = (node: ts.ClassDeclaration, info: ClassInfo | undefined) => {
       if (!info || info.extendsOther) return;
       const name = node.name!.text;
+      instrumented.add(name);
       const component = a.components.find((c) => c.cls === info);
       const isComponent = !!component || isComponentChain(info);
       const call = `__ekObserve(this, new.target, ${name});`;
@@ -244,10 +319,10 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
       if (component) {
         helpers.add("__ekComponent");
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
-        edits.push({ pos: node.end, text: `\n__ekComponent(${name}, ${JSON.stringify(meta)});` });
+        edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)});` });
       } else if (!isComponent) {
         helpers.add("__ekObservable");
-        edits.push({ pos: node.end, text: `\n__ekObservable(${name}, ${JSON.stringify(info.token)});` });
+        edits.push({ pos: node.end, text: `\n${name} = __ekObservable(${name}, ${JSON.stringify(info.token)});` });
       }
     };
     visit(source);
@@ -290,6 +365,9 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   }
 
   if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers);
+  if (inSources && options.hot && !a.containers.has(resolve(file)) && hotSwappable(source, instrumented)) {
+    edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });
+  }
 
   if (helpers.size) edits.push({ pos: 0, text: `import { ${[...helpers].join(", ")} } from ${JSON.stringify(INTERNAL)};\n` });
   // Back to front; at the same position the edit pushed last goes first in the output.

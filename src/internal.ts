@@ -1,16 +1,53 @@
 /** Called by code the Vite plugin generates. Not part of the public API. */
 import { computeGetters, observeInstance } from "./reactivity.ts";
-import { defineComponent, metaOf, type ComponentMeta } from "./element.ts";
+import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
 export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
 import { registerRecipes, TOKEN, type ContainerModule, type Recipe } from "./container.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
 
-/** After a class: getters become cached computed values; instances become observable. */
-export function __ekObservable(ctor: abstract new (...args: never[]) => object, token?: string) {
+type AnyClass = abstract new (...args: never[]) => object;
+
+/** The first class seen for each token or tag. Hot updates patch it instead of replacing it. */
+const canonical = new Map<string, AnyClass>();
+
+/** Copy methods, getters and statics of a re-executed class onto the one already in use. */
+function patch(target: AnyClass, source: AnyClass) {
+  const skipStatic = new Set<PropertyKey>(["prototype", "length", "name", INSTRUMENTED, TOKEN, META]);
+  for (const [to, from, skip] of [
+    [target.prototype, source.prototype, new Set<PropertyKey>(["constructor"])],
+    [target, source, skipStatic],
+  ] as const) {
+    for (const key of Reflect.ownKeys(to)) if (!skip.has(key) && !Reflect.getOwnPropertyDescriptor(from, key)) delete (to as Record<PropertyKey, unknown>)[key];
+    for (const key of Reflect.ownKeys(from)) if (!skip.has(key)) Object.defineProperty(to, key, Reflect.getOwnPropertyDescriptor(from, key)!);
+  }
+}
+
+let refreshQueued = false;
+function hotSwap<C extends AnyClass>(key: string, ctor: C): C {
+  const previous = canonical.get(key);
+  if (!previous) {
+    canonical.set(key, ctor);
+    return ctor;
+  }
+  if (previous === ctor) return ctor;
+  patch(previous, ctor);
+  if (!refreshQueued) {
+    refreshQueued = true;
+    queueMicrotask(() => {
+      refreshQueued = false;
+      refreshLive();
+    });
+  }
+  return previous as C;
+}
+
+/** After a class: getters become cached computed values; instances become observable. Returns the class to use. */
+export function __ekObservable<C extends AnyClass>(ctor: C, token?: string): C {
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
   if (token) Object.defineProperty(ctor, TOKEN, { value: token });
   computeGetters(ctor.prototype);
+  return token ? hotSwap(`class:${token}`, ctor) : ctor;
 }
 
 /** At the end of every instrumented constructor. The most derived instrumented class does the work. */
@@ -18,10 +55,11 @@ export function __ekObserve(instance: object, newTarget: unknown, ctor: unknown)
   if (newTarget === ctor || !Object.hasOwn(newTarget as object, INSTRUMENTED)) observeInstance(instance);
 }
 
-/** After a component class. */
-export function __ekComponent(ctor: unknown, meta: ComponentMeta) {
+/** After a component class. Returns the class to use. */
+export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta): C {
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
   defineComponent(ctor as never, meta);
+  return hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor);
 }
 
 export interface StoriesEntry {

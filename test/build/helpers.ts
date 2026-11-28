@@ -1,0 +1,69 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer, type InlineConfig, type ViteDevServer } from "vite";
+import { chromium, type Browser } from "playwright-core";
+import earkeep, { type EarkeepOptions } from "../../src/vite/index.ts";
+
+export const framework = fileURLToPath(new URL("../../src/", import.meta.url));
+
+export type Files = Record<string, string>;
+
+const dirs: string[] = [];
+export function cleanup() {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+}
+
+/** Write files into a fresh temporary folder. */
+export function writeProject(files: Files): string {
+  const root = mkdtempSync(join(tmpdir(), "earkeep-e2e-"));
+  dirs.push(root);
+  for (const [path, content] of Object.entries(files)) writeFile(root, path, content);
+  return root;
+}
+
+export function writeFile(root: string, path: string, content: string) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), content);
+}
+
+export function editFile(root: string, path: string, edit: (code: string) => string) {
+  const before = readFileSync(join(root, path), "utf8");
+  const after = edit(before);
+  if (after === before) throw new Error(`editing ${path} changed nothing`);
+  writeFileSync(join(root, path), after);
+}
+
+export function viteConfig(root: string, options: EarkeepOptions = {}, extra: InlineConfig = {}): InlineConfig {
+  return {
+    root,
+    configFile: false,
+    logLevel: "silent",
+    resolve: {
+      alias: [
+        { find: /^@earkeep\/framework$/, replacement: `${framework}index.ts` },
+        { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
+      ],
+    },
+    plugins: [earkeep(options)],
+    ...extra,
+  };
+}
+
+export async function startDev(root: string, options: EarkeepOptions = {}, extra: InlineConfig = {}): Promise<ViteDevServer & { url: string }> {
+  const server = await createServer(viteConfig(root, options, { server: { port: 0, host: "127.0.0.1" }, ...extra }));
+  await server.listen();
+  const address = server.httpServer!.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return Object.assign(server, { url: `http://127.0.0.1:${port}` });
+}
+
+let browser: Promise<Browser> | null = null;
+export function chrome(): Promise<Browser> {
+  return (browser ??= chromium.launch({ channel: "chrome", headless: true }));
+}
+export async function closeChrome() {
+  if (browser) await (await browser).close();
+  browser = null;
+}

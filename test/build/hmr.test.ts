@@ -1,0 +1,130 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import type { Page } from "playwright-core";
+import { chrome, cleanup, closeChrome, editFile, startDev, writeProject } from "./helpers.ts";
+
+const files = {
+  "index.html": `<!doctype html><html><body><x-counter-app></x-counter-app></body></html>`,
+  "src/CounterApp.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./CounterApp.container";
+export interface CounterAppViewModel { readonly count: number; increment(): void }
+export class CounterApp extends ViewElement<CounterAppViewModel> {
+  static container = container;
+  render(vm: CounterAppViewModel) {
+    return html\`<p class="label">Count: \${vm.count}</p>
+      <input class="draft">
+      <button @click=\${() => vm.increment()}>+</button>
+      <x-badge text="hello"></x-badge>\`;
+  }
+}`,
+  "src/CounterApp.container.ts": `export {};`,
+  "src/CounterAppViewModel.ts": `
+import type { CounterAppViewModel as ViewModel } from "./CounterApp";
+export class CounterAppViewModel implements ViewModel {
+  count = 0;
+  increment() { this.count += 1; }
+}`,
+  "src/ui/Badge.ts": `
+import { UIElement, html, css } from "@earkeep/framework";
+export class Badge extends UIElement<{ text: string }> {
+  static shadow = true;
+  static styles = [css\`span { color: rgb(255, 0, 0); }\`];
+  render({ text }: { text: string }) { return html\`<span>\${text}</span>\`; }
+}`,
+};
+
+let root: string;
+let server: Awaited<ReturnType<typeof startDev>>;
+let page: Page;
+let connections = 0;
+
+/** Wait until the page's HMR client has connected `n` times in total. */
+async function connected(n: number) {
+  const until = Date.now() + 10_000;
+  while (connections < n) {
+    if (Date.now() > until) throw new Error("the HMR client did not connect");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+const text = () => page.locator("p.label").textContent();
+const reloaded = () => page.evaluate(() => !(window as unknown as { __mark?: number }).__mark);
+
+beforeAll(async () => {
+  root = writeProject(files);
+  server = await startDev(root);
+  page = await (await chrome()).newPage();
+  page.on("console", (m) => m.text().includes("[vite] connected") && connections++);
+  await page.goto(server.url);
+  await page.waitForSelector("p.label");
+  await connected(1);
+});
+
+afterAll(async () => {
+  await page?.close();
+  await server?.close();
+  await closeChrome();
+  cleanup();
+});
+
+async function prepareState() {
+  await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+  await page.click("button");
+  await page.click("button");
+  await page.fill("input.draft", "typed");
+  expect(await text()).toBe("Count: 2");
+}
+
+describe("hot module replacement", () => {
+  it("a changed render() updates the page in place, keeping state and untouched DOM", async () => {
+    await prepareState();
+    editFile(root, "src/CounterApp.ts", (c) => c.replace("Count: ", "Clicks: "));
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 2");
+    expect(await reloaded()).toBe(false);
+  });
+
+  it("a changed method of a ViewModel applies to the live instance", async () => {
+    editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("this.count += 1", "this.count += 10"));
+    await page.waitForTimeout(300);
+    await page.click("button");
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 12");
+    expect(await reloaded()).toBe(false);
+  });
+
+  it("changed styles of a UI element are adopted by its shadow root", async () => {
+    editFile(root, "src/ui/Badge.ts", (c) => c.replace("rgb(255, 0, 0)", "rgb(0, 0, 255)"));
+    await page.waitForFunction(() => {
+      const span = document.querySelector("x-badge")?.shadowRoot?.querySelector("span");
+      return span && getComputedStyle(span).color === "rgb(0, 0, 255)";
+    });
+    expect(await reloaded()).toBe(false);
+  });
+
+  it("a changed field reloads the page, since live instances cannot get it", async () => {
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("count = 0", "count = 100"));
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
+    expect(await reloaded()).toBe(true);
+  });
+
+  it("a changed container reloads the page", async () => {
+    await connected(2);
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    editFile(root, "src/CounterApp.container.ts", () => `
+import type { CounterAppViewModel } from "./CounterApp";
+import { CounterAppViewModel as Impl } from "./CounterAppViewModel";
+export const vm = (impl: Impl): CounterAppViewModel => impl;`);
+    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
+    await page.waitForSelector("p.label");
+    expect(await text()).toBe("Clicks: 100");
+  });
+
+  it("a wiring error shows in the error overlay, and fixing it recovers", async () => {
+    await connected(3);
+    editFile(root, "src/CounterApp.container.ts", () => `export const unused = (): number => 1;`);
+    await page.waitForSelector("vite-error-overlay");
+    expect(await page.locator("vite-error-overlay").evaluate((el) => el.shadowRoot!.textContent)).toContain("must return a named interface or class");
+    editFile(root, "src/CounterApp.container.ts", () => `export {};`);
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
+  });
+});
