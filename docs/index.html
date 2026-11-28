@@ -516,25 +516,29 @@ export class UndoModel {
 }</code></pre>
 
 <h3>Compilation</h3>
-<p>The Vite plugin turns each linked container module into plain code and puts it in place of the element's <code>static container</code>. It finds the implementations of every interface, and reads the constructor parameter types of every class and the ViewModel type of every view element:</p>
-<p class="file">generated for TodoApp (simplified)</p>
-<pre><code>import { config as provideConfig } from "/src/TodoApp.container.ts";
-
-export function createContainer(element) {
-  let config, todoApi, todoModel, todoListVm;
-  const getConfig = () =&gt; (config ??= provideConfig());
-  const getTodoApi = () =&gt; (todoApi ??= new HttpTodoApi(getConfig()));
-  const getTodoModel = () =&gt; (todoModel ??= new TodoModel(getTodoApi()));
-
-  return containerOf(element, {
-    tokens: {
-      "todos/TodoList#TodoListViewModel": () =&gt; (todoListVm ??= new TodoListViewModel(getTodoModel())),
-      "todos/TodoItem#TodoItemViewModel": (requester) =&gt; new TodoItemViewModel(requester.props, getTodoModel()),
-    },
-    <span class="c">// models implementing OnStart, each with the models its start() waits for</span>
-    startable: [[getTodoModel, []]],
-  });
-}</code></pre>
+<p>The Vite plugin reads the code with the TypeScript compiler: it finds the implementations of every interface, and the constructor parameter types of every class and the ViewModel type of every view element. It writes what it found as data, so the browser never needs type information. A linked container module gets a description of its providers and of the models to start with it:</p>
+<p class="file">appended to src/TodoApp.container.ts</p>
+<pre><code>export const __ekContainer = {
+  file: "TodoApp.container",
+  providers: [
+    { name: "config", token: "config#Config", deps: [] },
+    { name: "todoApi", token: "todos/TodoModel#TodoApi", deps: [{ kind: "token", token: "todos/HttpTodoApi" }] },
+  ],
+  <span class="c">// startable models the elements of this container need, started with it</span>
+  eager: ["todos/TodoModel"],
+};</code></pre>
+<p>A generated registry module, added to <code>index.html</code>, defines every element and lists how to build every class:</p>
+<p class="file">virtual:earkeep/registry (simplified)</p>
+<pre><code>__ekRegistry({
+  components: [TodoApp, TodoList, TodoItem, …],
+  recipes: [
+    { token: "todos/TodoModel", ctor: TodoModel, deps: [{ kind: "token", token: "todos/TodoModel#TodoApi" }] },
+    { token: "todos/TodoItemViewModel", ctor: TodoItemViewModel, deps: [{ kind: "props" }, { kind: "token", token: "todos/TodoModel" }] },
+  ],
+  aliases: { "todos/TodoList#TodoListViewModel": "todos/TodoListViewModel" },
+  root: { tag: "x-todo-app", module: rootContainer },
+});</code></pre>
+<p>At runtime a container builds each instance the first time it is asked for, in the container that owns its dependencies.</p>
 <p>Wiring problems are build errors, shown both in the dev server overlay and by <code>vite build</code>:</p>
 <ul>
   <li>an interface with no implementation</li>
