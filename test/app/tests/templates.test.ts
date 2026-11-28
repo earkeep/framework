@@ -275,6 +275,89 @@ describe("repeat", () => {
     expect(ps[2]).toBe(five);
   });
 
+  it("re-renders only the item whose data changed, not the parent or the other items", async () => {
+    const counts = { items: 0 };
+    const { el, vm, stats } = show({ items: [item(1), item(2), item(3)] }, (s) =>
+      html`<ul>${repeat(s.items, (i) => i.id, (i) => {
+        counts.items++;
+        return html`<li>${i.label}</li>`;
+      })}</ul>`,
+    );
+    const parent = stats.renders;
+    counts.items = 0;
+    vm.items[1].label = "changed";
+    await flush();
+    expect([...el.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["1", "changed", "3"]);
+    expect(stats.renders).toBe(parent);
+    expect(counts.items).toBe(1);
+  });
+
+  it("re-renders every item when the parent re-renders, so captured values stay current", async () => {
+    const { el, vm } = show({ items: [item(1), item(2)], selected: 1 }, (s) => {
+      const selected = s.selected;
+      return html`<ul>${repeat(s.items, (i) => i.id, (i) => html`<li class=${i.id === selected ? "on" : ""}>${i.label}</li>`)}</ul>`;
+    });
+    vm.selected = 2;
+    await flush();
+    expect([...el.querySelectorAll("li")].map((li) => li.className)).toEqual(["", "on"]);
+  });
+
+  it("stops tracking removed items", async () => {
+    const counts = { items: 0 };
+    const { vm } = show({ items: [item(1), item(2)] }, (s) =>
+      html`${repeat(s.items, (i) => i.id, (i) => {
+        counts.items++;
+        return html`<p>${i.label}</p>`;
+      })}`,
+    );
+    const removed = vm.items[0];
+    vm.items.splice(0, 1);
+    await flush();
+    counts.items = 0;
+    removed.label = "gone";
+    await flush();
+    expect(counts.items).toBe(0);
+  });
+
+  it("swaps two items by moving only them", async () => {
+    const { el, vm } = show({ items: [0, 1, 2, 3, 4, 5, 6, 7] }, (s) => html`<div>${repeat(s.items, (i) => i, (i) => html`<p>${i}</p>`)}</div>`);
+    const moved: Node[] = [];
+    new MutationObserver((records) => records.forEach((r) => moved.push(...r.addedNodes))).observe(el.querySelector("div")!, { childList: true });
+    const before = [...el.querySelectorAll("p")];
+    [vm.items[1], vm.items[6]] = [vm.items[6], vm.items[1]];
+    await flush();
+    await Promise.resolve();
+    const ps = [...el.querySelectorAll("p")];
+    expect(ps.map((p) => p.textContent)).toEqual(["0", "6", "2", "3", "4", "5", "1", "7"]);
+    expect(ps[1]).toBe(before[6]);
+    expect(moved.filter((n) => n.nodeName === "P")).toHaveLength(2);
+  });
+
+  it("keeps every element through random insertions, removals and moves", async () => {
+    let seed = 7;
+    const random = (n: number) => ((seed = (seed * 16807) % 2147483647) % n);
+    const { el, vm } = show({ items: [] as number[] }, (s) => html`<p>x</p>${repeat(s.items, (i) => i, (i) => html`<i>${i}</i>`)}<p>y</p>`);
+    let next = 0;
+    const nodes = new Map<number, Element>();
+    for (let round = 0; round < 60; round++) {
+      let items = [...vm.items];
+      for (let k = random(4); k > 0; k--) items.splice(random(items.length + 1), 0, next++);
+      for (let k = random(3); k > 0 && items.length; k--) items.splice(random(items.length), 1);
+      if (round % 3 === 0) items = items.sort(() => random(3) - 1);
+      vm.items = items;
+      await flush();
+      const shown = [...el.querySelectorAll("i")];
+      expect(shown.map((i) => Number(i.textContent))).toEqual(items);
+      for (const node of shown) {
+        const id = Number(node.textContent);
+        if (nodes.has(id)) expect(nodes.get(id)).toBe(node);
+        nodes.set(id, node);
+      }
+      expect(el.firstElementChild!.textContent).toBe("x");
+      expect(el.lastElementChild!.textContent).toBe("y");
+    }
+  });
+
   it("reports duplicate keys", () => {
     const errors = captureErrors(() => {
       show({ items: [item(1), item(1)] }, (s) => html`${repeat(s.items, (i) => i.id, (i) => html`<p>${i.label}</p>`)}`);

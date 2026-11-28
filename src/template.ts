@@ -8,10 +8,14 @@ export interface Template {
 }
 
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
+import { itemsOf, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
+import { scheduleRender } from "./scheduler.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Scanned {
   readonly __compiled: true;
+  /** Filled on first use. */
+  prepared?: Prepared;
 }
 
 export class TemplateResult {
@@ -41,7 +45,8 @@ export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSSty
 export class RepeatResult {
   constructor(
     readonly keys: PropertyKey[],
-    readonly templates: unknown[],
+    readonly items: unknown[],
+    readonly render: (item: any, index: number) => unknown,
   ) {}
 }
 
@@ -50,14 +55,14 @@ export function repeat<T>(
   key: (item: T) => PropertyKey,
   render: (item: T, index: number) => Template,
 ): Template {
-  const keys: PropertyKey[] = [];
-  const templates: unknown[] = [];
-  let index = 0;
-  for (const item of items) {
-    keys.push(key(item));
-    templates.push(render(item, index++));
-  }
-  return new RepeatResult(keys, templates) as unknown as Template;
+  // Keys now; each item renders later in its own reactive scope (see ChildPart.renderItem).
+  const list = itemsOf(items);
+  const keys = new Array<PropertyKey>(list.length);
+  // Keys are read untracked: they identify items and are expected not to change.
+  untracked(() => {
+    for (let i = 0; i < list.length; i++) keys[i] = key(list[i]);
+  });
+  return new RepeatResult(keys, list, render) as unknown as Template;
 }
 
 export function choose<K extends PropertyKey>(
@@ -113,6 +118,14 @@ interface Prepared {
   counts: number[];
   /** Indices of values that are not bound to anything (inside comments). */
   ignored: Set<number>;
+  /** For each spec, the index of its first value. */
+  offsets: number[];
+  /** What create() clones: the template with an empty text node in every child part, ready for text. */
+  clone: DocumentFragment;
+  /** The only child of `clone`, when it is an element. */
+  single: Element | null;
+  /** For each spec, child indexes from the root (`single` or `clone`) to its node. */
+  paths: number[][];
 }
 
 const prepared = new WeakMap<object, Prepared>();
@@ -131,13 +144,14 @@ export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Tem
 const byContent = new Map<string, Prepared>();
 
 function prepare(key: TemplateStringsArray | CompiledTemplate): Prepared {
+  if ((key as CompiledTemplate).prepared) return (key as CompiledTemplate).prepared!;
   let p = prepared.get(key);
   if (p) return p;
   if ("__compiled" in key) {
     const content = `${key.html}\0${key.names.join(",")}\0${key.kinds.join(",")}`;
     p = byContent.get(content);
     if (!p) byContent.set(content, (p = prepareNew(key)));
-    prepared.set(key, p);
+    key.prepared = p;
     return p;
   }
   p = prepareNew(key);
@@ -150,6 +164,7 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
 
   const template = document.createElement("template");
   template.innerHTML = out;
+  condenseWhitespace(template.content);
   const specs: PartSpec[] = [];
   let nameIndex = 0;
   walk(template.content, (node, index) => {
@@ -167,7 +182,32 @@ function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
   const ignored = new Set<number>();
   kinds.forEach((k, i) => k === "ignored" && ignored.add(i));
   const counts = specs.map((s) => (s.type === "attr" ? s.statics.length - 1 : 1));
-  return { template, specs, counts, ignored };
+  const offsets: number[] = [];
+  let v = 0;
+  for (let i = 0; i < specs.length; i++) {
+    while (ignored.has(v)) v++;
+    offsets.push(v);
+    v += counts[i];
+  }
+  const clone = template.content.cloneNode(true) as DocumentFragment;
+  const nodes: Node[] = [];
+  walk(clone, (n) => nodes.push(n));
+  for (const spec of specs) {
+    if (spec.type === "child") nodes[spec.index].parentNode!.insertBefore(document.createTextNode(""), nodes[spec.index].nextSibling);
+  }
+  // A template with one root element is cloned as that element; paths then start below it.
+  const single = clone.childNodes.length === 1 && clone.firstChild!.nodeType === 1 ? (clone.firstChild as Element) : null;
+  const root: Node = single ?? clone;
+  const paths = specs.map((spec) => {
+    const path: number[] = [];
+    for (let n: Node = nodes[spec.index]; n !== root; n = n.parentNode!) {
+      let i = 0;
+      for (let c = n.previousSibling; c; c = c.previousSibling) i++;
+      path.unshift(i);
+    }
+    return path;
+  });
+  return { template, specs, counts, ignored, offsets, clone, single, paths };
 }
 
 /** Visit elements and comments in document order, with a running index. */
@@ -192,19 +232,25 @@ export interface RenderOptions {
 
 const LIVE = new Set(["value", "checked", "selected"]);
 
-class AttrPart implements Part {
-  private last: unknown[] | undefined;
+const UNSET = Symbol("unset");
+
+class AttrPart {
+  private last: unknown = UNSET;
   private listener: ((e: Event) => void) | null = null;
   private handler: unknown;
   private kind: "attr" | "prop" | "bool" | "event" | "ref";
   private key: string;
+  /** Number of values: one, or one per gap in an interpolated attribute. */
+  readonly count: number;
+  private el: Element;
+  private statics: string[];
+  private options: RenderOptions;
 
-  constructor(
-    private el: Element,
-    name: string,
-    private statics: string[],
-    private options: RenderOptions,
-  ) {
+  constructor(el: Element, name: string, statics: string[], options: RenderOptions) {
+    this.el = el;
+    this.statics = statics;
+    this.options = options;
+    this.count = statics.length - 1;
     const prefix = name[0];
     if (prefix === ".") (this.kind = "prop"), (this.key = name.slice(1));
     else if (prefix === "?") (this.kind = "bool"), (this.key = name.slice(1));
@@ -213,31 +259,41 @@ class AttrPart implements Part {
     else (this.kind = "attr"), (this.key = name);
   }
 
-  set(values: unknown[]) {
-    const value = values[0];
+  /** Set from values[offset], or values[offset..offset+count) for an interpolated attribute. */
+  set(values: readonly unknown[], offset: number) {
+    const value = values[offset];
     switch (this.kind) {
       case "attr": {
-        if (this.statics.length === 2 && this.statics[0] === "" && this.statics[1] === "") {
-          if (value === null || value === undefined) this.el.removeAttribute(this.key);
-          else this.el.setAttribute(this.key, String(value));
+        let next: string | null;
+        if (this.count === 1 && this.statics[0] === "" && this.statics[1] === "") {
+          next = value === null || value === undefined ? null : String(value);
         } else {
-          const text = this.statics.reduce((out, s, i) => out + s + (i < values.length ? String(values[i] ?? "") : ""), "");
-          this.el.setAttribute(this.key, text);
+          next = this.statics[0];
+          for (let i = 0; i < this.count; i++) next += String(values[offset + i] ?? "") + this.statics[i + 1];
         }
-        break;
+        if (next === this.last) return;
+        this.last = next;
+        if (next === null) this.el.removeAttribute(this.key);
+        else this.el.setAttribute(this.key, next);
+        return;
       }
       case "prop": {
         const target = this.el as unknown as Record<string, unknown>;
         if (LIVE.has(this.key)) {
           if (target[this.key] !== value) target[this.key] = value;
-        } else if (!this.last || !Object.is(this.last[0], value)) {
+        } else if (!Object.is(this.last, value)) {
           target[this.key] = value;
         }
-        break;
+        this.last = value;
+        return;
       }
-      case "bool":
-        this.el.toggleAttribute(this.key, !!value);
-        break;
+      case "bool": {
+        const on = !!value;
+        if (on === this.last) return;
+        this.last = on;
+        this.el.toggleAttribute(this.key, on);
+        return;
+      }
       case "event":
         this.handler = value;
         if (!this.listener && value) {
@@ -248,21 +304,21 @@ class AttrPart implements Part {
           };
           this.el.addEventListener(this.key, this.listener);
         }
-        break;
+        return;
       case "ref": {
-        const previous = this.last?.[0];
+        const previous = this.last === UNSET ? undefined : this.last;
         if (previous !== value) {
           setRef(previous, null);
           setRef(value, this.el);
         }
-        break;
+        this.last = value;
+        return;
       }
     }
-    this.last = values;
   }
 
   dispose() {
-    if (this.kind === "ref") setRef(this.last?.[0], null);
+    if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
   }
 }
 
@@ -272,18 +328,41 @@ function setRef(ref: unknown, el: Element | null) {
 }
 
 class TemplateInstance {
-  parts: (Part | AttrPart)[] = [];
+  parts: (ChildPart | AttrPart)[] = [];
 
   constructor(
     readonly prepared: Prepared,
     private options: RenderOptions,
   ) {}
 
-  /** Clone the template; returns the fragment to insert. */
-  create(): DocumentFragment {
-    const fragment = document.importNode(this.prepared.template.content, true);
-    this.bind(fragment);
-    return fragment;
+  /** Clone the template; returns the node to insert (the root element, or a fragment). */
+  create(): Node {
+    const { specs, paths, single, clone } = this.prepared;
+    const root = document.importNode(single ?? clone, true);
+    // Walk to each part's node, continuing from the previous part's path.
+    const stack: Node[] = [root];
+    let previous: number[] = [];
+    for (let i = 0; i < specs.length; i++) {
+      const path = paths[i];
+      let d = 0;
+      while (d < path.length && d < previous.length && path[d] === previous[d]) d++;
+      let node: Node = stack[d];
+      for (; d < path.length; d++) {
+        node = node.firstChild!;
+        for (let k = path[d]; k > 0; k--) node = node.nextSibling!;
+        stack[d + 1] = node;
+      }
+      previous = path;
+      const spec = specs[i];
+      if (spec.type === "child") {
+        const text = node.nextSibling as Text;
+        const part = new ChildPart(node as Comment, text.nextSibling as Comment, this.options);
+        part.content = { kind: "text", node: text };
+        this.parts.push(part);
+      }
+      else this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options));
+    }
+    return root;
   }
 
   /** Create parts for `nodes`, the clone of the template or the live DOM it was rendered to. */
@@ -302,17 +381,12 @@ class TemplateInstance {
   }
 
   update(values: readonly unknown[]) {
-    let v = 0;
-    const { counts, ignored } = this.prepared;
-    for (let i = 0; i < this.parts.length; i++) {
-      while (ignored.has(v)) v++;
-      const part = this.parts[i];
-      if (part instanceof AttrPart) {
-        part.set(values.slice(v, v + counts[i]));
-        v += counts[i];
-      } else {
-        part.set(values[v++]);
-      }
+    const offsets = this.prepared.offsets;
+    const parts = this.parts;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part instanceof AttrPart) part.set(values, offsets[i]);
+      else part.set(values[offsets[i]]);
     }
   }
 
@@ -334,6 +408,29 @@ class ChildPart implements Part {
   content: Content = { kind: "empty" };
   /** Set while hydrating: the next set() adopts the DOM between the markers. */
   hydrating = false;
+  // An item of repeat() renders in its own reactive scope, so a change to what it read re-renders only that item.
+  // The part is the observer itself, to keep large lists light.
+  itemRender: ((item: unknown, index: number) => unknown) | null = null;
+  itemValue: unknown;
+  itemIndex = 0;
+  private dirty = false;
+  private itemDeps: Map<Set<Observer>, number> | null = null;
+  private job: (() => void) | null = null;
+  epoch = 0;
+  get eager() {
+    return false;
+  }
+  get deps(): Map<Set<Observer>, number> {
+    return (this.itemDeps ??= new Map());
+  }
+
+  notify() {
+    if (this.dirty || !this.itemRender) return;
+    this.dirty = true;
+    scheduleRender((this.job ??= () => {
+      if (this.dirty && this.itemRender) this.runItem();
+    }));
+  }
 
   constructor(
     readonly start: Comment,
@@ -352,7 +449,10 @@ class ChildPart implements Part {
       }
       this.clear();
     }
-    if (value === null || value === undefined || value === false) {
+    const type = typeof value;
+    if (type === "string" || type === "number" || (type === "boolean" && value) || type === "bigint") {
+      this.setText(String(value));
+    } else if (value === null || value === undefined || value === false) {
       if (this.content.kind !== "empty") this.clear();
     } else if (value instanceof TemplateResult) {
       const p = prepare(value.strings);
@@ -383,16 +483,39 @@ class ChildPart implements Part {
     } else if (typeof value !== "string" && typeof (value as Iterable<unknown>)?.[Symbol.iterator] === "function") {
       this.setList([...(value as Iterable<unknown>)]);
     } else {
-      const text = String(value);
-      if (this.content.kind === "text") {
-        if (this.content.node.data !== text) this.content.node.data = text;
-      } else {
-        this.clear();
-        const node = document.createTextNode(text);
-        this.insert(node);
-        this.content = { kind: "text", node };
-      }
+      this.setText(String(value));
     }
+  }
+
+  private setText(text: string) {
+    const content = this.content;
+    if (content.kind === "text") {
+      if (content.node.data !== text) content.node.data = text;
+    } else {
+      if (content.kind !== "empty") this.clear();
+      const node = document.createTextNode(text);
+      this.insert(node);
+      this.content = { kind: "text", node };
+    }
+  }
+
+  /** Render an item of repeat(), tracking what it reads. */
+  renderItem(render: (item: unknown, index: number) => unknown, value: unknown, index: number) {
+    this.itemRender = render;
+    this.itemValue = value;
+    this.itemIndex = index;
+    this.runItem();
+  }
+
+  private runItem() {
+    this.dirty = false;
+    const result = runTracked(this, renderItemOf, this);
+    untracked(() => this.set(result));
+  }
+
+  private stopItem() {
+    this.itemRender = null;
+    if (this.itemDeps) stopObserver(this);
   }
 
   private insert(node: Node) {
@@ -421,33 +544,124 @@ class ChildPart implements Part {
   }
 
   private setKeyed(result: RepeatResult) {
-    const seen = new Set<PropertyKey>();
-    for (const key of result.keys) {
-      if (seen.has(key)) throw new Error(`repeat(): duplicate key ${String(key)}`);
-      seen.add(key);
+    const newKeys = result.keys;
+    const newLen = newKeys.length;
+    if (newLen > 1) {
+      const seen = new Set<PropertyKey>();
+      for (const key of newKeys) {
+        if (seen.has(key)) throw new Error(`repeat(): duplicate key ${String(key)}`);
+        seen.add(key);
+      }
     }
     if (this.content.kind !== "keyed") {
       this.clear();
       this.content = { kind: "keyed", keys: [], parts: [] };
     }
-    const old = new Map<PropertyKey, ChildPart>();
-    this.content.keys.forEach((k, i) => old.set(k, (this.content as { parts: ChildPart[] }).parts[i]));
-    const parts: ChildPart[] = result.keys.map((key, i) => {
-      const existing = old.get(key);
-      old.delete(key);
-      const part = existing ?? this.newChild(this.end);
-      part.set(result.templates[i]);
-      return part;
-    });
-    for (const part of old.values()) part.remove();
-    // Place the parts in order, moving only those that are out of place.
-    let ref: Node = this.end;
-    for (let i = parts.length - 1; i >= 0; i--) {
-      const part = parts[i];
-      if (part.end.nextSibling !== ref) part.moveBefore(ref);
-      ref = part.start;
+    const oldKeys = this.content.keys;
+    const oldParts = this.content.parts;
+    const oldLen = oldKeys.length;
+    const parts: ChildPart[] = new Array(newLen);
+    const { items, render } = result;
+
+    if (newLen === 0) {
+      if (oldLen) this.clearKeyed(oldParts);
+      this.content = { kind: "keyed", keys: newKeys, parts };
+      return;
     }
-    this.content = { kind: "keyed", keys: result.keys, parts };
+
+    // Unchanged ends.
+    let start = 0;
+    let oldEnd = oldLen - 1;
+    let newEnd = newLen - 1;
+    while (start <= oldEnd && start <= newEnd && oldKeys[start] === newKeys[start]) {
+      (parts[start] = oldParts[start]).renderItem(render, items[start], start);
+      start++;
+    }
+    while (oldEnd >= start && newEnd >= start && oldKeys[oldEnd] === newKeys[newEnd]) {
+      (parts[newEnd] = oldParts[oldEnd]).renderItem(render, items[newEnd], newEnd);
+      oldEnd--;
+      newEnd--;
+    }
+
+    if (start > oldEnd) {
+      // Only additions.
+      const ref = newEnd + 1 < newLen ? parts[newEnd + 1].start : this.end;
+      if (start <= newEnd) this.createParts(parts, result, start, newEnd, ref);
+    } else if (start > newEnd) {
+      // Only removals.
+      for (let i = start; i <= oldEnd; i++) oldParts[i].remove();
+    } else {
+      const count = newEnd - start + 1;
+      const index = new Map<PropertyKey, number>();
+      for (let j = start; j <= newEnd; j++) index.set(newKeys[j], j);
+      if (start === 0 && oldEnd === oldLen - 1 && newEnd === newLen - 1 && !oldKeys.some((k) => index.has(k))) {
+        // Nothing survives: empty the list in one go and build the new items in one fragment.
+        this.clearKeyed(oldParts);
+        this.createParts(parts, result, 0, newLen - 1, this.end);
+        this.content = { kind: "keyed", keys: newKeys, parts };
+        return;
+      }
+      // For each new position, the old position its part comes from, or -1.
+      const sources = new Int32Array(count).fill(-1);
+      let moved = false;
+      let last = 0;
+      for (let i = start; i <= oldEnd; i++) {
+        const j = index.get(oldKeys[i]);
+        if (j === undefined) {
+          oldParts[i].remove();
+          continue;
+        }
+        sources[j - start] = i;
+        parts[j] = oldParts[i];
+        if (j < last) moved = true;
+        else last = j;
+      }
+      // Parts in the longest increasing run of old positions stay; the others move.
+      const stay = moved ? longestIncreasing(sources) : null;
+      let s = stay ? stay.length - 1 : -1;
+      for (let j = newEnd; j >= start; j--) {
+        const ref = j + 1 < newLen ? parts[j + 1].start : this.end;
+        if (sources[j - start] === -1) {
+          this.createParts(parts, result, j, j, ref);
+          continue;
+        }
+        const part = parts[j];
+        part.renderItem(render, items[j], j);
+        if (stay && (s < 0 || stay[s] !== j - start)) part.moveBefore(ref);
+        else s--;
+      }
+    }
+    this.content = { kind: "keyed", keys: newKeys, parts };
+  }
+
+  /** Create parts for items[from..to] before ref, in one insertion. */
+  private createParts(parts: ChildPart[], result: RepeatResult, from: number, to: number, ref: Node) {
+    const parent = ref.parentNode!;
+    const fragment = document.createDocumentFragment();
+    for (let i = from; i <= to; i++) {
+      const start = document.createComment(START);
+      const end = document.createComment(END);
+      fragment.append(start, end);
+      const part = new ChildPart(start, end, this.options);
+      part.renderItem(result.render, result.items[i], i);
+      parts[i] = part;
+    }
+    parent.insertBefore(fragment, ref);
+  }
+
+  /** Remove every item; when they fill the parent, empty it in one go. */
+  private clearKeyed(parts: ChildPart[]) {
+    for (const part of parts) part.dispose();
+    const parent = this.start.parentNode!;
+    if (this.start === parent.firstChild && this.end === parent.lastChild) {
+      parent.textContent = "";
+      parent.append(this.start, this.end);
+    } else {
+      const range = document.createRange();
+      range.setStartAfter(this.start);
+      range.setEndBefore(this.end);
+      range.deleteContents();
+    }
   }
 
   private moveBefore(ref: Node) {
@@ -479,12 +693,14 @@ class ChildPart implements Part {
 
   /** Remove the markers too. */
   remove() {
+    this.stopItem();
     this.clear();
     this.start.remove();
     this.end.remove();
   }
 
   dispose() {
+    this.stopItem();
     this.disposeContent();
   }
 
@@ -516,7 +732,7 @@ class ChildPart implements Part {
       if (value instanceof RepeatResult) {
         if (parts.length !== value.keys.length) throw new Mismatch(`expected ${value.keys.length} items, found ${parts.length}`);
         this.content = { kind: "keyed", keys: [], parts: [] };
-        parts.forEach((part, i) => part.set(value.templates[i]));
+        parts.forEach((part, i) => part.renderItem(value.render, value.items[i], i));
         this.content = { kind: "keyed", keys: value.keys, parts };
       } else {
         const items = [...(value as Iterable<unknown>)];
@@ -566,6 +782,56 @@ function describe(node: Node): string {
   if (node.nodeType === 1) return `<${(node as Element).localName}>`;
   if (node.nodeType === 3) return `text "${(node as Text).data}"`;
   return `comment "${(node as Comment).data}"`;
+}
+
+const PRESERVE = new Set(["pre", "textarea", "script", "style"]);
+
+/**
+ * Drop whitespace-only text that contains a line break: the indentation between tags in a template.
+ * Whitespace within a line stays, so inline content keeps its spaces. Like Vue's and Svelte's compilers.
+ */
+function condenseWhitespace(root: Node) {
+  for (let n = root.firstChild; n; ) {
+    const next = n.nextSibling;
+    if (n.nodeType === 3) {
+      const data = (n as Text).data;
+      if (data.includes("\n") && !data.trim()) {
+        // Between elements (or at the edge) it goes; next to text or a dynamic part it becomes one space.
+        const prev = n.previousSibling;
+        if ((!prev || prev.nodeType === 1) && (!next || next.nodeType === 1)) n.parentNode!.removeChild(n);
+        else (n as Text).data = " ";
+      }
+    } else if (n.nodeType === 1 && !PRESERVE.has((n as Element).localName)) {
+      condenseWhitespace(n.nodeName === "TEMPLATE" ? (n as HTMLTemplateElement).content : n);
+    }
+    n = next;
+  }
+}
+
+function renderItemOf(part: ChildPart): unknown {
+  return part.itemRender!(part.itemValue, part.itemIndex);
+}
+
+/** Indexes into `a` of a longest strictly increasing subsequence, ignoring -1 entries. */
+function longestIncreasing(a: Int32Array): number[] {
+  const predecessors = new Int32Array(a.length);
+  const tails: number[] = [];
+  for (let i = 0; i < a.length; i++) {
+    const v = a[i];
+    if (v === -1) continue;
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (a[tails[mid]] < v) lo = mid + 1;
+      else hi = mid;
+    }
+    predecessors[i] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = i;
+  }
+  const out = new Array<number>(tails.length);
+  for (let k = tails.length - 1, i = tails[k]; k >= 0; k--, i = predecessors[i]) out[k] = i;
+  return out;
 }
 
 function between(start: Node, end: Node): Node[] {

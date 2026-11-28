@@ -35,7 +35,7 @@ for (const [name, plugins] of Object.entries(apps)) {
         { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
       ],
     },
-    build: { outDir: `${here}dist/${name}`, emptyOutDir: true, reportCompressedSize: false },
+    build: { outDir: `${here}dist/${name}`, emptyOutDir: true, reportCompressedSize: false, minify: process.env.MINIFY !== "0" },
   });
   console.log(`built ${name}`);
 }

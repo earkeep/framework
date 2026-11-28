@@ -6,8 +6,10 @@
 
 export type Dispose = () => void;
 
-interface Observer {
-  deps: Set<Dep>;
+export interface Observer {
+  /** What it read, with the run (epoch) that last read it. */
+  deps: Map<Dep, number>;
+  epoch: number;
   /** Computed values propagate at once; effects may be deferred to the end of a batch. */
   readonly eager: boolean;
   notify(): void;
@@ -20,24 +22,54 @@ const pending = new Set<Observer>();
 const targets = new WeakMap<object, Map<PropertyKey, Dep>>();
 
 export const ITERATE = Symbol("iterate");
+
+function isIndex(key: string): boolean {
+  const c = key.charCodeAt(0);
+  return c >= 48 && c <= 57 && String(Number(key) >>> 0) === key;
+}
 const RAW = Symbol("raw");
 
-export function track(target: object, key: PropertyKey) {
-  if (!active) return;
+/** The observers of one key of one object. */
+export function depOf(target: object, key: PropertyKey): Dep {
   let deps = targets.get(target);
   if (!deps) targets.set(target, (deps = new Map()));
   let dep = deps.get(key);
   if (!dep) deps.set(key, (dep = new Set()));
-  if (!dep.has(active)) {
-    dep.add(active);
-    active.deps.add(dep);
-  }
+  return dep;
+}
+
+export function track(target: object, key: PropertyKey) {
+  if (active) trackDep(depOf(target, key));
+}
+
+export function trackDep(dep: Dep) {
+  const observer = active;
+  if (!observer) return;
+  const seen = observer.deps.get(dep);
+  if (seen === observer.epoch) return;
+  if (seen === undefined) dep.add(observer);
+  observer.deps.set(dep, observer.epoch);
 }
 
 export function trigger(target: object, key: PropertyKey) {
   const dep = targets.get(target)?.get(key);
-  if (!dep) return;
+  if (dep) triggerDep(dep);
+}
+
+export function triggerDep(dep: Dep) {
+  if (!dep.size) return;
   // Mark every computed first, then run effects: they never see a half-updated state.
+  if (dep.size === 1) {
+    for (const observer of dep) {
+      batchDepth++;
+      try {
+        schedule(observer);
+      } finally {
+        endBatch();
+      }
+    }
+    return;
+  }
   batch(() => {
     for (const observer of [...dep]) schedule(observer);
   });
@@ -54,12 +86,16 @@ export function batch<T>(fn: () => T): T {
   try {
     return fn();
   } finally {
-    if (--batchDepth === 0) {
-      while (pending.size) {
-        const observers = [...pending];
-        pending.clear();
-        for (const o of observers) o.notify();
-      }
+    endBatch();
+  }
+}
+
+function endBatch() {
+  if (--batchDepth === 0) {
+    while (pending.size) {
+      const observers = [...pending];
+      pending.clear();
+      for (const o of observers) o.notify();
     }
   }
 }
@@ -75,19 +111,25 @@ export function untracked<T>(fn: () => T): T {
 }
 
 function cleanup(observer: Observer) {
-  for (const dep of observer.deps) dep.delete(observer);
+  for (const dep of observer.deps.keys()) dep.delete(observer);
   observer.deps.clear();
 }
 
-/** Run `fn` as `observer`, recording what it reads. */
-export function runTracked<T>(observer: Observer, fn: () => T): T {
-  cleanup(observer);
+/** Run `fn` as `observer`, recording what it reads. Dependencies it no longer reads are dropped. */
+export function runTracked<T, A = undefined>(observer: Observer, fn: (arg: A) => T, arg?: A): T {
+  const epoch = ++observer.epoch;
   const previous = active;
   active = observer;
   try {
-    return fn();
+    return fn(arg as A);
   } finally {
     active = previous;
+    for (const [dep, seen] of observer.deps) {
+      if (seen !== epoch) {
+        dep.delete(observer);
+        observer.deps.delete(dep);
+      }
+    }
   }
 }
 
@@ -97,11 +139,12 @@ export function stopObserver(observer: Observer) {
 
 /** An observer that calls `onChange` when anything it read changes. */
 export function createObserver(onChange: () => void): Observer {
-  return { deps: new Set(), eager: false, notify: onChange };
+  return { deps: new Map(), epoch: 0, eager: false, notify: onChange };
 }
 
 class Computed<T> implements Observer {
-  deps = new Set<Dep>();
+  deps = new Map<Dep, number>();
+  epoch = 0;
   readonly eager = true;
   dirty = true;
   value!: T;
@@ -115,8 +158,10 @@ class Computed<T> implements Observer {
     }
   }
 
+  #dep: Dep | undefined;
+
   get(): T {
-    track(this, "value");
+    if (active) trackDep((this.#dep ??= depOf(this, "value")));
     if (this.dirty) {
       this.value = runTracked(this, () => this.getter.call(this.thisArg));
       this.dirty = false;
@@ -139,7 +184,8 @@ export function withScope<T>(scope: Dispose[], fn: () => T): T {
 }
 
 class Effect implements Observer {
-  deps = new Set<Dep>();
+  deps = new Map<Dep, number>();
+  epoch = 0;
   readonly eager = false;
   running = false;
   disposed = false;
@@ -209,6 +255,21 @@ export function isProxy(value: unknown): boolean {
   return !!value && typeof value === "object" && !!(value as Record<symbol, unknown>)[RAW];
 }
 
+/** The items of an iterable for rendering a list: an observable array is tracked once, as a whole. */
+export function itemsOf<T>(items: Iterable<T>): T[] {
+  const raw = toRaw(items);
+  if (raw !== items && Array.isArray(raw)) {
+    track(raw, ITERATE);
+    const out = new Array<T>(raw.length);
+    for (let i = 0; i < raw.length; i++) {
+      const v = raw[i];
+      out[i] = v !== null && typeof v === "object" ? wrap(v) : v;
+    }
+    return out;
+  }
+  return Array.isArray(items) ? items.slice() : [...items];
+}
+
 /** The observable version of a value: a deep proxy for plain data, the value itself otherwise. */
 export function wrap<T>(value: T): T {
   if (!value || typeof value !== "object" || isProxy(value) || !isPlainData(value)) return value;
@@ -235,8 +296,7 @@ for (const method of ["push", "pop", "shift", "unshift", "splice", "sort", "reve
 for (const method of ["includes", "indexOf", "lastIndexOf"] as const) {
   arrayMethods[method] = function (this: unknown[], ...args: unknown[]) {
     const raw = toRaw(this);
-    track(raw, "length");
-    for (let i = 0; i < raw.length; i++) track(raw, String(i));
+    track(raw, ITERATE);
     const fn = Array.prototype[method] as (...a: unknown[]) => unknown;
     const result = fn.apply(raw, args);
     if (result === -1 || result === false) return fn.apply(raw, args.map(toRaw));
@@ -250,8 +310,9 @@ const objectHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
     if (Array.isArray(target) && Object.hasOwn(arrayMethods, key)) return arrayMethods[key as string];
     const value = Reflect.get(target, key, receiver);
     if (typeof key === "symbol") return value;
-    track(target, key);
-    return wrap(value);
+    // Any change to an array's items triggers ITERATE, so one dependency covers every index.
+    track(target, Array.isArray(target) && isIndex(key) ? ITERATE : key);
+    return value !== null && typeof value === "object" ? wrap(value) : value;
   },
   set(target, key, value, receiver) {
     const raw = toRaw(value);
@@ -424,18 +485,20 @@ export function observeInstance<T extends object>(instance: T): T {
     const desc = Object.getOwnPropertyDescriptor(instance, key);
     if (!desc || !("value" in desc) || !desc.configurable) continue;
     let value = toRaw(desc.value);
+    // The field's observers live here, created on the first tracked read.
+    let dep: Dep | undefined;
     Object.defineProperty(instance, key, {
       enumerable: desc.enumerable,
       configurable: true,
       get() {
-        track(instance, key);
-        return wrap(value);
+        if (active) trackDep((dep ??= new Set()));
+        return value !== null && typeof value === "object" ? wrap(value) : value;
       },
       set(next: unknown) {
         const raw = toRaw(next);
         if (Object.is(raw, value)) return;
         value = raw;
-        trigger(instance, key);
+        if (dep) triggerDep(dep);
       },
     });
   }
