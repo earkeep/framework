@@ -2,10 +2,18 @@ import { describe, it, expect, afterAll } from "vitest";
 import { execFile } from "node:child_process";
 import { cpSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { cleanup, framework, writeFile, writeProject } from "./helpers.ts";
 
 const run = promisify(execFile);
+
+/** The node_modules that holds vite: the package's own when it is developed
+ * on its own, the workspace root's when a monorepo holds it (npm hoists). */
+const modules = (() => {
+  const vite = fileURLToPath(import.meta.resolve("vite"));
+  return vite.slice(0, vite.lastIndexOf("/node_modules/") + "/node_modules".length);
+})();
 const bin = join(import.meta.dirname, "../../bin/earkeep.js");
 afterAll(cleanup);
 
@@ -14,7 +22,7 @@ function project() {
   const root = writeProject({});
   cpSync(join(import.meta.dirname, "../app/src"), join(root, "src"), { recursive: true });
   cpSync(join(import.meta.dirname, "../app/index.html"), join(root, "index.html"));
-  symlinkSync(join(import.meta.dirname, "../../node_modules"), join(root, "node_modules"));
+  symlinkSync(modules, join(root, "node_modules"));
   writeFile(root, "vite.config.ts", `
 import { defineConfig } from "vite";
 import earkeep from ${JSON.stringify(`${framework}vite/index.ts`)};
