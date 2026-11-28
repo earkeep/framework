@@ -126,6 +126,7 @@
     <a href="#templates">Templates</a>
     <a href="#helpers">Template helpers</a>
     <a href="#reactivity">Reactivity</a>
+    <a href="#performance">Performance</a>
     <a href="#injection">Injection</a>
     <a href="#gallery">Gallery and stories</a>
     <a href="#canvas">The canvas</a>
@@ -1030,6 +1031,30 @@ const todos = new TodoModel(fakeApi);
 const stop = watch(() =&gt; todos.items.length, (n) =&gt; console.log(n));
 todos.add("Buy milk");   <span class="c">// logs 1</span>
 stop();</code></pre>
+
+<h2 id="performance">Performance</h2>
+<p>The <code>bench/</code> folder runs the duration benchmarks of <a href="https://github.com/krausest/js-framework-benchmark">js-framework-benchmark</a> against Earkeep and other frameworks on one machine, with the same keyed table app in each, the official warmups and CPU throttling, and durations from the click to the end of rendering in a Chrome trace. Median milliseconds of 10 samples, Chrome on an Apple laptop:</p>
+<table>
+  <tr><th>Benchmark</th><th>Solid 1.9</th><th>Svelte 5</th><th>Vue 3.5</th><th>Lit 3.3</th><th>React 19</th><th>Earkeep</th></tr>
+  <tr><td>create rows <span class="c">(1,000 rows)</span></td><td>22.7</td><td>22.4</td><td>22.9</td><td>27.5</td><td>25.4</td><td>24.4</td></tr>
+  <tr><td>replace all rows <span class="c">(1,000 rows)</span></td><td>18.9</td><td>20.4</td><td>21.7</td><td>53.9</td><td>25.0</td><td>21.7</td></tr>
+  <tr><td>partial update <span class="c">(every 10th row, 4x slower CPU)</span></td><td>10.7</td><td>12.0</td><td>12.2</td><td>11.1</td><td>14.0</td><td>11.1</td></tr>
+  <tr><td>select row <span class="c">(4x slower CPU)</span></td><td>2.9</td><td>5.1</td><td>3.6</td><td>3.4</td><td>4.7</td><td>3.2</td></tr>
+  <tr><td>swap rows <span class="c">(4x slower CPU)</span></td><td>11.7</td><td>13.0</td><td>12.8</td><td>12.4</td><td>76.4</td><td>12.7</td></tr>
+  <tr><td>remove row <span class="c">(2x slower CPU)</span></td><td>12.1</td><td>12.7</td><td>13.6</td><td>12.8</td><td>13.4</td><td>12.5</td></tr>
+  <tr><td>create many rows <span class="c">(10,000 rows)</span></td><td>173.1</td><td>177.2</td><td>184.5</td><td>216.6</td><td>285.0</td><td>188.4</td></tr>
+  <tr><td>append rows <span class="c">(1,000 to 1,000)</span></td><td>18.2</td><td>19.4</td><td>19.5</td><td>20.3</td><td>21.2</td><td>20.2</td></tr>
+  <tr><td>clear rows <span class="c">(1,000 rows, 4x slower CPU)</span></td><td>9.1</td><td>10.9</td><td>11.3</td><td>192.4</td><td>14.3</td><td>9.4</td></tr>
+  <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.06</td><td>1.21</td><td>1.20</td><td>1.84</td><td>1.70</td><td>1.14</td></tr>
+</table>
+<p>The Earkeep app is written the way these docs teach: a view element, a ViewModel class and a model class per row, with <code>repeat()</code>. What makes it fast:</p>
+<ul>
+  <li><b>Fine-grained updates.</b> Each dynamic part of a compiled template tracks what it reads, so selecting a row updates two class attributes and editing a label updates one text node, without calling <code>render()</code>.</li>
+  <li><b>Lists keep their items.</b> <code>repeat()</code> renders each item in its own reactive scope and moves only the items that are out of order, so a swap moves two rows and renders none.</li>
+  <li><b>Light DOM.</b> Templates are cloned from prepared markup, a part that fills an element needs no comment markers, and indentation inside tables is left out.</li>
+  <li><b>Cheap tracking.</b> Dependencies that did not change are kept between runs, arrays count as one dependency, array methods notify once, and <code>readonly</code> fields holding primitives are not tracked at all.</li>
+</ul>
+<p>The numbers compare frameworks with each other on one machine; they are not comparable with the official results table. See <code>bench/README.md</code> to run them.</p>
 
 <h2 id="injection">Injection</h2>
 <p>View elements never import a container. When one connects, it dispatches a synchronous, bubbling, composed <code>InjectEvent</code> with its token. The nearest container above it (or its own) that holds the token handles the event and sets the instance.</p>
