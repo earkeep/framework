@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { override } from "@earkeep/framework";
+import { containerOf, override } from "@earkeep/framework";
 import { value } from "@earkeep/framework/di";
 import { createContainer, flush } from "@earkeep/framework/testing";
 import { TestRoot } from "../src/support/TestRoot";
@@ -138,6 +138,17 @@ describe("nested containers", () => {
     const editor = mount<HTMLElement & { docId: string }>("x-work-editor", (el) => (el.docId = "d1"), tab);
     return { app, tab, editor };
   }
+
+  it("hands out the container an element owns while it runs, and none after", async () => {
+    const { tab } = tree();
+    const container = containerOf(tab);
+    expect(container).toBeDefined();
+    expect(containerOf(document.createElement("div"))).toBeUndefined();
+    tab.remove();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(containerOf(tab)).toBeUndefined();
+  });
 
   it("cascades injections up through any depth of containers", () => {
     const { editor } = tree();

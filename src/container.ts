@@ -451,6 +451,13 @@ export class ContainerImpl implements Container {
 }
 
 /** Attach a container to an element: it answers injections from inside it and starts at once. */
+/** The container an element owns (a view element's `static container`), while it runs. For code outside the
+ * framework that has to reach it, such as an app answering its older views from it while they move over. */
+export function containerOf(element: Element): Container | undefined {
+  for (const container of live) if (container.element === element) return container;
+  return undefined;
+}
+
 export function attachContainer(element: HTMLElement, module: ContainerModule | undefined, props: object, overrides?: Binding[]): ContainerImpl {
   const container = new ContainerImpl({ module, props, element, overrides });
   const onInject = (e: Event) => {

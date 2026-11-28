@@ -294,6 +294,10 @@ export interface Ref&lt;E extends Element&gt; { readonly value: E | null }</code
 <pre><code><span class="c">/** Replace bindings for everything inside `root`. Used by the gallery and tests. */</span>
 export function override(root: Element, bindings: Binding[]): Dispose;</code></pre>
 
+<h4 id="api-container-of"><code>containerOf</code></h4>
+<p>The container an element owns (its <code>static container</code>) while it runs, for code outside the framework that has to reach it, such as an app answering its older views while they move over.</p>
+<pre><code>export function containerOf(element: Element): Container | undefined;</code></pre>
+
 <h3>@earkeep/framework/di</h3>
 <p>Types used in constructors, plus <code>value</code> for stories and tests. The Vite plugin reads their type arguments at build time.</p>
 
