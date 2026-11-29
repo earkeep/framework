@@ -8,16 +8,13 @@ export interface RenderedHostViewModel {
   seen: string[];
 }
 
+/** `rendered` is handed the ViewModel `render` was. */
 export class RenderedHost extends ViewElement<RenderedHostViewModel> {
-  #vm: RenderedHostViewModel | null = null;
-
   render(vm: RenderedHostViewModel) {
-    this.#vm = vm;
     return html`<p>${vm.text}</p>`;
   }
 
-  rendered() {
-    const vm = this.#vm!;
+  rendered(vm: RenderedHostViewModel) {
     vm.seen.push(`${this.querySelector("p")?.textContent}${vm.aside}`);
   }
 }

@@ -1,6 +1,6 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
 import { render as renderTemplate, renderedRange, SLOT_HOST, unrender, whenRefsSet, type Template } from "./template.ts";
-import { COMMIT, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { COMMIT, RENDERED, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
 import { isServerRender } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
@@ -228,9 +228,18 @@ abstract class BaseElement extends HTMLElement {
 
   /** Called after each render has committed, the DOM up to date, tracking
    * nothing: for what must measure or touch the DOM once drawn (place a
-   * popover, keep a row in sight, take the focus). What it needs from the
-   * ViewModel, `render` reads, so a change to it renders again. */
-  protected rendered?(): void;
+   * popover, keep a row in sight, take the focus). It is handed what
+   * `render` was. What it needs from the ViewModel, `render` reads, so a
+   * change to it renders again. */
+  protected rendered?(...args: never[]): void;
+
+  /** What `rendered()` is handed: the ViewModel and props, or the props. */
+  protected abstract renderedArgs(): unknown[] | null;
+
+  [RENDERED]() {
+    const args = this.renderedArgs();
+    if (args) (this.rendered as ((...a: unknown[]) => void) | undefined)?.(...args);
+  }
 }
 
 const connections = new WeakMap<object, number>();
@@ -294,6 +303,14 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
   protected renderTemplate(): Template {
     return this.render(this.#vm!, this[PROPS] as P);
   }
+
+  /** Called after each render has committed, with the ViewModel and props
+   * `render` was handed (see `BaseElement.rendered`). */
+  protected rendered?(vm: VM, props: P): void;
+
+  protected renderedArgs(): unknown[] | null {
+    return this.#vm ? [this.#vm, this[PROPS]] : null;
+  }
 }
 
 /** A component that renders only its props, like a native control. */
@@ -311,6 +328,14 @@ export abstract class UIElement<P extends object = {}> extends BaseElement {
 
   protected renderTemplate(): Template {
     return this.render(this[PROPS] as P);
+  }
+
+  /** Called after each render has committed, with the props `render` was
+   * handed (see `BaseElement.rendered`). */
+  protected rendered?(props: P): void;
+
+  protected renderedArgs(): unknown[] {
+    return [this[PROPS]];
   }
 }
 

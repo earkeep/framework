@@ -26,7 +26,10 @@ export function scheduleFlush(part: Flushable) {
 /** What an element does as its render commits, before `rendered()`: fill its slots (slots.ts). */
 export const COMMIT = Symbol.for("earkeep.commit");
 
-type Drawn = { rendered?(): void; [COMMIT]?(): void };
+/** How an element calls its `rendered()`: with what its `render` was handed. */
+export const RENDERED = Symbol.for("earkeep.rendered");
+
+type Drawn = { rendered?(): void; [COMMIT]?(): void; [RENDERED]?(): void };
 
 /** Hosts drawn in the run under way, whose `rendered()` comes once it is done. */
 const drawn = new Set<Drawn>();
@@ -46,7 +49,8 @@ function callRendered(host: Drawn) {
   const previous = pauseTracking();
   try {
     host[COMMIT]?.();
-    host.rendered?.();
+    if (host[RENDERED]) host[RENDERED]();
+    else host.rendered?.();
   } catch (error) {
     reportError(error);
   } finally {

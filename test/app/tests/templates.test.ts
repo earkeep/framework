@@ -555,7 +555,7 @@ describe("re-rendering", () => {
     expect(text(el, "p")).toBe("y");
   });
 
-  it("calls rendered() once each render has committed, the DOM up to date, tracking nothing", () => {
+  it("calls rendered(vm) once each render has committed, the DOM up to date, tracking nothing", () => {
     const vm = { text: "a", aside: "!", seen: [] as string[] };
     render(RenderedHost, vm);
     expect(vm.seen).toEqual(["a!"]);
