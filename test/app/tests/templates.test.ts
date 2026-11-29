@@ -3,7 +3,11 @@ import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, s
 import { render, flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
 import { RenderedHost } from "../src/templates/RenderedHost";
-import { captureErrors, text } from "./helpers";
+import { captureErrors, mount, settle, text } from "./helpers";
+import { RefConnected } from "../src/templates/RefConnected";
+import { SvgShapes } from "../src/templates/SvgShapes";
+void SvgShapes;
+void RefConnected;
 
 /** Render a template that reads from `state`; mutating `state` re-renders. */
 function show<S extends object>(state: S, template: (s: S) => Template) {
@@ -579,5 +583,25 @@ describe("re-rendering", () => {
     vm.a = 2;
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a ref's callback once its element is in the page, a template deeper too", async () => {
+    const el = mount<RefConnected & HTMLElement>("x-ref-connected");
+    await settle();
+    el.open = true;
+    await settle();
+    expect(el.seen).toEqual([true, true]);
+  });
+
+  it("draws SVG content as SVG elements, and draws it again when it changes", async () => {
+    const el = mount<SvgShapes & HTMLElement>("x-svg-shapes", (e) => (e.shapes = `<rect width="5" height="5"></rect>`));
+    await settle();
+    const rect = el.querySelector("svg > rect");
+    expect(rect?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(el.querySelectorAll("svg svg")).toHaveLength(0);
+    el.shapes = `<circle r="2"></circle>`;
+    await settle();
+    expect(el.querySelector("svg > rect")).toBeNull();
+    expect(el.querySelector("svg > circle")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
   });
 });

@@ -118,11 +118,22 @@ export function styleMap(styles: Record<string, string | number | null | undefin
 }
 
 export class UnsafeHTMLResult {
-  constructor(readonly markup: string) {}
+  constructor(
+    readonly markup: string,
+    /** SVG content (shapes inside an `<svg>`), not HTML. */
+    readonly svg = false,
+  ) {}
 }
 
 export function unsafeHTML(markup: string): Template {
   return new UnsafeHTMLResult(markup) as unknown as Template;
+}
+
+/** Markup that is SVG content, for a part inside an `<svg>`: parsed as SVG,
+ * so its shapes are SVG elements (HTML parsing would make them unknown
+ * HTML elements, drawn as nothing). The markup is trusted, as unsafeHTML's. */
+export function unsafeSVG(markup: string): Template {
+  return new UnsafeHTMLResult(markup, true) as unknown as Template;
 }
 
 export interface Ref<E extends Element = Element> {
@@ -442,7 +453,10 @@ class AttrPart implements Observer {
         const previous = this.last === UNSET ? undefined : this.last;
         if (previous !== value) {
           setRef(previous, null);
-          setRef(value, this.el);
+          // Inside a part being set, the element may still be in a fragment
+          // not yet inserted: its callback runs once the outermost set is done.
+          if (refDepth > 0) pendingRefs.push(value, this.el);
+          else setRef(value, this.el);
         }
         this.last = value;
         return;
@@ -739,6 +753,15 @@ class ChildPart implements Part {
 
   /** `own`: the value comes from this part's thunk re-running on its own, not from its template re-rendering. */
   set(value: unknown, own = false) {
+    refDepth++;
+    try {
+      this.setNow(value, own);
+    } finally {
+      if (--refDepth === 0 && pendingRefs.length) flushRefs();
+    }
+  }
+
+  private setNow(value: unknown, own: boolean) {
     if (SERVER_RENDER && this.hydrating) {
       this.hydrating = false;
       try {
@@ -780,8 +803,17 @@ class ChildPart implements Part {
       if (this.content.kind === "html" && this.content.markup === value.markup) return;
       this.clear();
       const t = document.createElement("template");
-      t.innerHTML = value.markup;
-      this.insert(t.content);
+      if (value.svg) {
+        t.innerHTML = `<svg>${value.markup}</svg>`;
+        const svg = t.content.firstChild!;
+        this.insert(svg);
+        // Its children, not the wrapper: the part sits inside an <svg> already.
+        while (svg.firstChild) svg.parentNode!.insertBefore(svg.firstChild, svg);
+        svg.parentNode!.removeChild(svg);
+      } else {
+        t.innerHTML = value.markup;
+        this.insert(t.content);
+      }
       this.content = { kind: "html", markup: value.markup };
     } else if (value instanceof Node) {
       if (this.content.kind === "node" && this.content.node === value) return;
@@ -1302,6 +1334,17 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
   matchChildren([...template.childNodes], live);
 
   return out;
+}
+
+// Refs, once their elements are where the set puts them: a callback ref can
+// then measure its element or open a dialog. Pairs of ref and element.
+let refDepth = 0;
+let pendingRefs: unknown[] = [];
+
+function flushRefs() {
+  const list = pendingRefs;
+  pendingRefs = [];
+  for (let i = 0; i < list.length; i += 2) setRef(list[i], list[i + 1] as Element);
 }
 
 // Rendering into a container.

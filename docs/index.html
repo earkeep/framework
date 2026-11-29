@@ -306,6 +306,7 @@ export function choose&lt;K extends PropertyKey&gt;(value: K, cases: Partial&lt;
 export function classMap(classes: Record&lt;string, unknown&gt;): string;
 export function styleMap(styles: Record&lt;string, string | number | null | undefined&gt;): string;
 export function unsafeHTML(markup: string): Template;
+export function unsafeSVG(markup: string): Template;
 export function spread(attributes: Record&lt;string, string | number | boolean | null | undefined&gt;): (el: Element | null) =&gt; void;</code></pre>
 
 <h4 id="api-ref"><code>createRef</code></h4>
@@ -1026,7 +1027,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
   <tr><td><code>?attr=${bool}</code></td><td>Toggles a boolean attribute</td></tr>
   <tr><td><code>@event=${fn}</code></td><td>Handles an event. <code>this</code> is the view element and <code>e.currentTarget</code> the element with the handler. Bubbling events (click, input, change, submit, key and pointer presses) are dispatched from one listener on the document or the shadow root, as in React and Solid, so a native listener on an ancestor runs before them; other events get a listener on the element.</td></tr>
   <tr><td><code>@document:event=${fn}</code><br><code>@window:event=${fn}</code></td><td>Handles an event on the element's document or window (a key pressed anywhere, the window resized, a press outside a menu) for as long as the part is drawn: the listener goes when its template does, a branch switching or the element leaving the page, and stays while the element is only moved. In place of a listener added in <code>connectedCallback</code> and taken off in <code>disconnectedCallback</code>. Put it on the element that is drawn while it should listen (an open menu's panel), so it listens only then.</td></tr>
-  <tr><td><code>ref=${r}</code></td><td>Gives code access to the element (see <a href="#refs">Refs</a>). <code>ref</code> is reserved and never written to the DOM.</td></tr>
+  <tr><td><code>ref=${r}</code></td><td>Gives code access to the element (see <a href="#refs">Refs</a>). <code>ref</code> is reserved and never written to the DOM. A callback ref runs once its element is where the template puts it, so it can measure the element or open a dialog.</td></tr>
 </table>
 <p>Indentation that cannot show is left out of the DOM: whitespace-only text with a line break at the start and end of a template, and between the rows and cells of a table or the options of a <code>&lt;select&gt;</code>. Whitespace elsewhere is kept, since between inline elements it renders as a space.</p>
 
@@ -1096,6 +1097,10 @@ ${vm.error ? html`&lt;p class="error"&gt;${vm.error}&lt;/p&gt;` : null}</code></
 <h3><code>unsafeHTML(markup)</code></h3>
 <p>Inserts markup that is already safe, such as markdown that was rendered and sanitized. The name is deliberate: everything else is escaped.</p>
 <pre><code>&lt;div class="description"&gt;${unsafeHTML(vm.descriptionHtml)}&lt;/div&gt;</code></pre>
+
+<h3><code>unsafeSVG(markup)</code></h3>
+<p>The same for SVG content, in a part inside an <code>&lt;svg&gt;</code>: the markup is parsed as SVG, so its shapes are SVG elements (as HTML they would be unknown elements, drawn as nothing).</p>
+<pre><code>&lt;svg viewBox=${box}&gt;${unsafeSVG(vm.chartShapes)}&lt;/svg&gt;</code></pre>
 
 <h3><code>spread(attributes)</code></h3>
 <p>Writes the attributes of a record, for when a template cannot name them in advance, such as the <code>data-*</code> a caller hands on to the element a helper of yours draws. It is a ref: each render's record replaces the last one's, so an attribute it no longer names comes off. <code>true</code> writes a bare attribute, and <code>false</code>, <code>null</code> or <code>undefined</code> leave it out:</p>

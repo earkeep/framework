@@ -7,7 +7,7 @@ export { assignedNodes, given } from "./slots.ts";
 export { watch, effect, selector, batch } from "./reactivity.ts";
 export { flushNow as renderNow } from "./scheduler.ts";
 export type { Dispose } from "./reactivity.ts";
-export { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef } from "./template.ts";
+export { html, css, repeat, choose, classMap, styleMap, unsafeHTML, unsafeSVG, createRef } from "./template.ts";
 export type { Template, Ref } from "./template.ts";
 export { spread } from "./spread.ts";
 export type { SpreadAttributes } from "./spread.ts";
