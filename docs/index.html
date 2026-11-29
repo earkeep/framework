@@ -330,6 +330,10 @@ provide(view, DocEditor, doc);</code></pre>
 <p>What is assigned to a light-DOM slot (its handle, taken with a ref), in order. See <a href="#slots">Slots</a>.</p>
 <pre><code>export function assignedNodes(slot: HTMLSlotElement): Node[];</code></pre>
 
+<h4 id="api-given"><code>given</code></h4>
+<p>What an element was given for its slot <code>name</code> (the default slot without one), leaving out comments and blank text. Read it in <code>render()</code> to draw a part only when something is given for it. See <a href="#slots">Slots</a>.</p>
+<pre><code>export function given(host: Element, name?: string): Node[];</code></pre>
+
 <h4 id="api-container-of"><code>containerOf</code></h4>
 <p>The container an element owns (its <code>static container</code>) while it runs, for code outside the framework that has to reach it, such as an app answering its older views while they move over.</p>
 <pre><code>export function containerOf(element: Element): Container | undefined;</code></pre>
@@ -661,7 +665,9 @@ html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-c
   <li><b>Nodes move, never copy.</b> A parent template's parts among the given content keep updating where the slots put them, and a slot drawn again (its condition true again) gets the same nodes back.</li>
   <li><b>A slot belongs to the element whose template drew it.</b> An element may pass its own <code>&lt;slot&gt;</code> on among another element's children (re-projection): it fills its slot, and its markers and content then go, together, where the other element's slots put them.</li>
   <li><b><code>slotchange</code></b> is dispatched on a slot's handle when what is assigned to it changes, and <a href="#api-assigned-nodes"><code>assignedNodes(slot)</code></a> answers what is, standing in for the native method, which answers only in a shadow root.</li>
+  <li><b>A part drawn only when given.</b> <a href="#api-given"><code>given(this, "name")</code></a> in <code>render()</code> says what the element was given for a slot, so a wrapper around a slot (a card's head, a row of buttons) is drawn only when there is something to wrap. A focused control a slot moves keeps the focus, and a slot filled again moves only what is out of place.</li>
   <li>An element whose templates draw no <code>&lt;slot&gt;</code> leaves its children as they are, after its rendered content.</li>
+  <li>A parent template's part straight among a custom element's children keeps its markers (never owning all of them), and the element never takes it for a server's drawing.</li>
   <li>The slot a child goes to is read from its own <code>slot</code> attribute, so content whose slot a part decides should be one element carrying the attribute, with the part inside it.</li>
   <li>Not yet covered by tests: a server render and the hydration of an element with slotted content. An element whose children are its server-rendered drawing takes no given content.</li>
 </ul>

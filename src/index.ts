@@ -3,7 +3,7 @@ export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, Compone
 export type { ContainerModule } from "./container.ts";
 export { override, containerOf } from "./container.ts";
 export { provide } from "./provide.ts";
-export { assignedNodes } from "./slots.ts";
+export { assignedNodes, given } from "./slots.ts";
 export { watch, effect, selector, batch } from "./reactivity.ts";
 export { flushNow as renderNow } from "./scheduler.ts";
 export type { Dispose } from "./reactivity.ts";

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { assignedNodes } from "@earkeep/framework";
+import { assignedNodes, given } from "@earkeep/framework";
 import { SlotCard } from "../src/slots/SlotCard";
 import { SlotParent } from "../src/slots/SlotParent";
 import { SlotRelay } from "../src/slots/SlotRelay";
@@ -112,6 +112,42 @@ describe("slots in light DOM", () => {
     sw.which = "a";
     await settle();
     expect([...sw.querySelectorAll(".body > p")].map((p) => p.className)).toEqual(["a"]);
+  });
+
+  it("keeps the focus on a given control it moves into its slot", async () => {
+    const el = document.createElement("x-slot-card");
+    const input = document.createElement("input");
+    el.append(input);
+    document.body.append(el);
+    input.focus();
+    await settle();
+    expect(el.querySelector(".body > input")).toBe(input);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("keeps the focus where it was when it fills a slot again", async () => {
+    const el = card("");
+    const input = document.createElement("input");
+    el.append(input);
+    await settle();
+    input.focus();
+    // Something more is given: the slot is filled again, the input moved with the rest.
+    el.append(document.createElement("p"));
+    await settle();
+    expect(el.querySelector(".body > input + p")).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("says what an element was given for a slot, before it renders and after", async () => {
+    const el = document.createElement("x-slot-card");
+    el.innerHTML = `<b slot="title">T</b>\n  <p>one</p><!--note-->`;
+    expect(given(el, "title").map((n) => n.textContent)).toEqual(["T"]);
+    expect(given(el).map((n) => n.textContent)).toEqual(["one"]);
+    document.body.append(el);
+    await settle();
+    expect(given(el, "title").map((n) => n.textContent)).toEqual(["T"]);
+    expect(given(el).map((n) => n.textContent)).toEqual(["one"]);
+    expect(given(el, "nowhere")).toEqual([]);
   });
 
   it("passes an element's own slot on into another's (re-projection)", async () => {

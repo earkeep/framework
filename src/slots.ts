@@ -46,6 +46,20 @@ export function assignedNodes(slot: HTMLSlotElement): Node[] {
   return [...(assigned.get(slot) ?? [])];
 }
 
+/** What `host` was given for its slot `name` (the default slot without
+ * one), in order: its children of that `slot`, leaving out comments and
+ * blank text. Read it in `render()` to draw a part only when something is
+ * given for it: before the first render it is the host's children, after
+ * it what they were. */
+export function given(host: Element, name = ""): Node[] {
+  const nodes = slotsOf.get(host)?.nodes ?? [...host.childNodes];
+  return nodes.filter((n) => {
+    if (n.nodeType === 8 || (n.nodeType === 3 && !n.textContent?.trim())) return false;
+    if (n instanceof HTMLSlotElement && placed.has(n)) return (n.getAttribute("slot") ?? "") === name;
+    return (n instanceof Element ? (n.getAttribute("slot") ?? "") : "") === name;
+  });
+}
+
 /** The nodes from `start` to `end`, both included. */
 function rangeNodes(p: Placed): Node[] {
   const out: Node[] = [];
@@ -156,9 +170,16 @@ export class LightSlots {
     this.nodes = out;
   }
 
-  /** Assign the given content to the slots as they are now drawn. */
+  /** Assign the given content to the slots as they are now drawn. A control
+   * that had the focus keeps it, though moving it took it away. */
   fill(): void {
     if (!this.#filled && !this.host.querySelector("slot")) return;
+    const focused = document.activeElement;
+    this.#fill();
+    if (focused instanceof HTMLElement && focused !== document.activeElement && focused.isConnected && this.host.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  #fill(): void {
     if (this.#filled) this.#reread();
     const slots = this.#ownSlots();
     if (!this.#filled) {
@@ -194,9 +215,12 @@ export class LightSlots {
           slot.append(...shown);
           p.fallback = false;
         }
-        const wanted = nodes.flatMap(expand);
-        const now = rangeNodes(p).slice(1, -1);
-        if (now.length !== wanted.length || now.some((n, i) => n !== wanted[i])) for (const n of wanted) parent.insertBefore(n, p.end);
+        // Only what is out of place moves: a node already where it goes stays.
+        let at: Node | null = p.start.nextSibling;
+        for (const n of nodes.flatMap(expand)) {
+          if (n === at) at = at.nextSibling;
+          else parent.insertBefore(n, at ?? p.end);
+        }
       } else if (!p.fallback) {
         // Nothing assigned: its fallback between the markers.
         for (const n of [...slot.childNodes]) parent.insertBefore(n, p.end);
