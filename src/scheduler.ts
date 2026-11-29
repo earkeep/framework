@@ -1,3 +1,4 @@
+import { pauseTracking, resumeTracking } from "./reactivity.ts";
 /** Re-renders are batched in a microtask. */
 
 /** Something that updates itself and keeps its own flag against being queued twice. */
@@ -22,7 +23,55 @@ export function scheduleFlush(part: Flushable) {
   if (!scheduled) scheduled = Promise.resolve().then(run);
 }
 
+/** Hosts drawn in the run under way, whose `rendered()` comes once it is done. */
+const drawn = new Set<{ rendered?(): void }>();
+let running = false;
+
+/** A host's template committed (a whole render, or one part of it): its
+ * `rendered()` runs once the run under way is done, or now outside one. */
+export function noteRendered(host: unknown) {
+  const h = host as { rendered?(): void } | null;
+  if (!h || typeof h.rendered !== "function") return;
+  if (running) drawn.add(h);
+  else callRendered(h);
+}
+
+function callRendered(host: { rendered?(): void }) {
+  const previous = pauseTracking();
+  try {
+    host.rendered?.();
+  } catch (error) {
+    reportError(error);
+  } finally {
+    resumeTracking(previous);
+  }
+}
+
 function run() {
+  running = true;
+  try {
+    drain();
+  } finally {
+    running = false;
+  }
+  // Last, so each sees the whole run's DOM; what they change runs again.
+  while (drawn.size) {
+    const hosts = [...drawn];
+    drawn.clear();
+    for (const host of hosts) callRendered(host);
+    if (queue.length) {
+      running = true;
+      try {
+        drain();
+      } finally {
+        running = false;
+      }
+    }
+  }
+  scheduled = null;
+}
+
+function drain() {
   while (queue.length) {
     const jobs = queue;
     queue = [];
@@ -37,7 +86,6 @@ function run() {
       }
     }
   }
-  scheduled = null;
 }
 
 /**

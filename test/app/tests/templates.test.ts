@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, selector, renderNow, type Template } from "@earkeep/framework";
 import { render, flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
+import { RenderedHost } from "../src/templates/RenderedHost";
 import { captureErrors, text } from "./helpers";
 
 /** Render a template that reads from `state`; mutating `state` re-renders. */
@@ -545,6 +546,18 @@ describe("re-rendering", () => {
     vm.a = "y";
     renderNow();
     expect(text(el, "p")).toBe("y");
+  });
+
+  it("calls rendered() once each render has committed, the DOM up to date, tracking nothing", () => {
+    const vm = { text: "a", aside: "!", seen: [] as string[] };
+    render(RenderedHost, vm);
+    expect(vm.seen).toEqual(["a!"]);
+    vm.text = "b";
+    renderNow();
+    expect(vm.seen).toEqual(["a!", "b!"]);
+    vm.aside = "?";
+    renderNow();
+    expect(vm.seen).toEqual(["a!", "b!"]);
   });
 
   it("renders mock methods with `this` bound to the observable mock", async () => {

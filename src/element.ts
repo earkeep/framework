@@ -1,6 +1,6 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
 import { render as renderTemplate, unrender, type Template } from "./template.ts";
-import { reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
 
@@ -207,8 +207,15 @@ abstract class BaseElement extends HTMLElement {
       // tree this element is in.
       this.#options ??= { host: this, delegate: root instanceof ShadowRoot ? root : this.getRootNode() };
       untracked(() => renderTemplate(result, root, this.#options!));
+      noteRendered(this);
     });
   };
+
+  /** Called after each render has committed, the DOM up to date, tracking
+   * nothing: for what must measure or touch the DOM once drawn (place a
+   * popover, keep a row in sight, take the focus). What it needs from the
+   * ViewModel, `render` reads, so a change to it renders again. */
+  protected rendered?(): void;
 }
 
 const connections = new WeakMap<object, number>();

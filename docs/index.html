@@ -212,6 +212,8 @@ vite.config.ts</code></pre>
   static container?: ContainerModule;
 
   abstract render(vm: VM, props: P): Template;
+  <span class="c">/** After each render has committed, a whole one or one part of it, once the updates under way are done. */</span>
+  protected rendered?(): void;
 }
 
 <span class="c">/** A module whose exports are provider functions. The plugin replaces it with the generated container. */</span>
@@ -225,6 +227,18 @@ export type ContainerModule = { readonly [provider: string]: (...deps: never[]) 
   static tag?: string;
 
   abstract render(props: P): Template;
+  protected rendered?(): void;
+}</code></pre>
+
+<h4 id="api-rendered"><code>rendered</code></h4>
+<p>Called once the element's DOM is drawn: after its first render, and after each update of it, a whole render or a part of the template on its own, once all the updates under way are done. It tracks nothing, so it is the place for what measures or touches the DOM: placing a popover by its button, keeping a row in sight, giving a field the focus as it appears. What it needs from the ViewModel, <code>render</code> reads, so that a change to it draws again and calls <code>rendered</code> after. What it changes in observable state runs before the browser paints.</p>
+<pre><code>render(vm: MenuViewModel) {
+  this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
+  return html`&lt;div class="menu" ref=${this.#menu}&gt;…&lt;/div&gt;`;
+}
+
+rendered() {
+  if (this.#open) place(this.#menu.value!, this.#button);
 }</code></pre>
 
 <h4 id="api-props"><code>Props</code></h4>

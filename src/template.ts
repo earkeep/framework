@@ -9,7 +9,7 @@ export interface Template {
 
 import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
-import { flushNow, scheduleFlush } from "./scheduler.ts";
+import { flushNow, noteRendered, scheduleFlush } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
@@ -467,7 +467,9 @@ class AttrPart implements Observer {
   }
 
   flush() {
-    if (this.dirty && this.src) this.refresh();
+    if (!this.dirty || !this.src) return;
+    this.refresh();
+    noteRendered(this.options.host);
   }
 
   private refresh() {
@@ -653,7 +655,9 @@ class ChildPart implements Part {
 
   flush() {
     // A thunk that re-ran on its own keeps the items of a list it returns (see setKeyed).
-    if (this.dirty && this.source) this.refresh(this.source === evalThunk);
+    if (!this.dirty || !this.source) return;
+    this.refresh(this.source === evalThunk);
+    noteRendered(this.options.host);
   }
 
   private refresh(own: boolean) {
