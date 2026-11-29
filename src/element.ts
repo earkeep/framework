@@ -3,6 +3,7 @@ import { render as renderTemplate, unrender, type Template } from "./template.ts
 import { noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
+import { SERVER_RENDER, HOT } from "./flags.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
 
@@ -114,7 +115,7 @@ abstract class BaseElement extends HTMLElement {
     }
     this.#connected = true;
     this.#teardown = null;
-    live.add(this);
+    if (HOT) live.add(this);
     try {
       withCurrentElement(this, () => {
         untracked(() => this.setup());
@@ -188,7 +189,7 @@ abstract class BaseElement extends HTMLElement {
       }
       if (ctor.styles?.length) root.adoptedStyleSheets = [...ctor.styles];
       // The renderer serializes closed shadow roots too.
-      if (init.mode === "closed" && isServerRender()) Object.defineProperty(this, Symbol.for("earkeep.shadowRoot"), { value: root });
+      if (SERVER_RENDER && init.mode === "closed" && isServerRender()) Object.defineProperty(this, Symbol.for("earkeep.shadowRoot"), { value: root });
       this.#shadowRoot = root;
     }
     return this.#shadowRoot;

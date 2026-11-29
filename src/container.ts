@@ -1,6 +1,7 @@
 import { observeMock, reactive, withScope, type Dispose } from "./reactivity.ts";
 import { flushRenders, reportError } from "./scheduler.ts";
 import { isServerRender, serverState, writeState, PendingTaskEvent } from "./ssr.ts";
+import { SERVER_RENDER } from "./flags.ts";
 
 export type Token<T = unknown> = string & { readonly __type?: T };
 
@@ -348,7 +349,7 @@ export class ContainerImpl implements Container {
     info.token = token;
     this.built.push(info);
     const restore = (instance as { restore?(state: unknown): void }).restore;
-    const state = serverState();
+    const state = SERVER_RENDER ? serverState() : null;
     if (restore && state && token in state) restore.call(instance, state[token]);
     if (this.starting) this.startOne(info);
   }
@@ -485,6 +486,10 @@ export function attachContainer(element: HTMLElement, module: ContainerModule | 
     return stop();
   };
   const started = container.start();
+  if (!SERVER_RENDER) {
+    started.catch((e) => reportError(e, element));
+    return container;
+  }
   const complete = started
     .catch((e) => reportError(e, element))
     .then(() => flushRenders())

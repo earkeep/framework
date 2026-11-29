@@ -31,7 +31,7 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
 };
 
-async function buildProject(files: Files, options: { mode?: string; minify?: boolean; external?: string[] } = {}) {
+async function buildProject(files: Files, options: { mode?: string; minify?: boolean; external?: string[]; serverRender?: boolean; ssr?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "earkeep-build-"));
   dirs.push(root);
   for (const [path, content] of Object.entries({ ...base, ...files })) {
@@ -50,7 +50,7 @@ async function buildProject(files: Files, options: { mode?: string; minify?: boo
         { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
       ],
     },
-    plugins: [earkeep({ external: options.external })],
+    plugins: [earkeep({ external: options.external, serverRender: options.serverRender, ssr: options.ssr })],
     build: { write: false, minify: options.minify ?? false },
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
@@ -100,6 +100,37 @@ export class HelloAppViewModel implements ViewModel {
     };
     expect((await buildProject(files, { mode: "e2e" })).code).toContain("E2E-GREETING");
     expect((await buildProject(files)).code).not.toContain("E2E-GREETING");
+  });
+});
+
+describe("a client build leaves out what it does not use", () => {
+  it("the template scanner, when every template is compiled", async () => {
+    const { code } = await buildProject({}, { minify: true });
+    expect(code).not.toContain("are not supported");
+  });
+
+  it("hot updates", async () => {
+    const { code } = await buildProject({}, { minify: true });
+    // The keys hot updates swap classes under.
+    expect(code).not.toMatch(/`(element|class):\$\{/);
+  });
+
+  it("but keeps server rendering by default", async () => {
+    const { code } = await buildProject({}, { minify: true });
+    expect(code).toContain("earkeep-state");
+    expect(code).toContain("expected nothing");
+  });
+
+  it("and leaves it out with serverRender: false", async () => {
+    const { code } = await buildProject({}, { minify: true, serverRender: false });
+    expect(code).not.toContain("earkeep-state");
+    expect(code).not.toContain("data-earkeep-render");
+    expect(code).not.toContain("expected nothing");
+    expect(code).not.toContain("pending-task");
+  });
+
+  it("serverRender: false with ssr: true is a configuration error", async () => {
+    await expect(buildProject({}, { serverRender: false, ssr: true })).rejects.toThrow(/serverRender[\s\S]*ssr/);
   });
 });
 

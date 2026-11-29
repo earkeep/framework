@@ -12,7 +12,7 @@ The duration benchmarks of [js-framework-benchmark](https://github.com/krausest/
 | React | 19 | the official hooks entry (`useReducer`, `memo` rows) |
 | Earkeep | this repo | a view element, a ViewModel class and a `Row` model class, as the docs teach |
 
-Every app renders the same keyed table with the same data generator (`shared/data.js`) and stylesheet (`shared/bench.css`).
+Every app renders the same keyed table with the same data generator (`shared/data.js`) and stylesheet (`shared/bench.css`). None of them is rendered on the server, so Earkeep is built with `serverRender: false`, which leaves hydration out as the others do.
 
 ## Running
 

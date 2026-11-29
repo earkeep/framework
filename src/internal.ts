@@ -3,6 +3,7 @@ import { computeGetters, observeInstance } from "./reactivity.ts";
 import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
 export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
 import { registerRecipes, TOKEN, type ContainerModule, type Recipe } from "./container.ts";
+import { HOT } from "./flags.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
 /** Names of readonly fields, the class's and its bases'. */
@@ -65,7 +66,7 @@ export function __ekObservable<C extends AnyClass>(ctor: C, token?: string, read
   setReadonly(ctor, readonly, fields);
   if (token) Object.defineProperty(ctor, TOKEN, { value: token });
   computeGetters(ctor.prototype);
-  return token ? hotSwap(`class:${token}`, ctor) : ctor;
+  return HOT && token ? hotSwap(`class:${token}`, ctor) : ctor;
 }
 
 /** At the end of every instrumented constructor. The most derived instrumented class does the work. */
@@ -81,7 +82,7 @@ export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, 
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
   setReadonly(ctor, readonly, fields);
   defineComponent(ctor as never, meta);
-  return hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor);
+  return HOT ? hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor) : ctor;
 }
 
 export interface StoriesEntry {

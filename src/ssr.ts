@@ -1,17 +1,19 @@
 /** Server-side rendering support: where code runs, state handover and the pending-task protocol. */
 
+import { SERVER_RENDER } from "./flags.ts";
+
 export const STATE_ID = "earkeep-state";
 
 /** True while the page is being rendered on the server. The renderer marks the document before scripts run. */
 export function isServerRender(): boolean {
-  return typeof document !== "undefined" && document.documentElement?.getAttribute("data-earkeep-render") === "server";
+  return SERVER_RENDER && typeof document !== "undefined" && document.documentElement?.getAttribute("data-earkeep-render") === "server";
 }
 
 const parsed = new WeakMap<Element, { text: string; state: Record<string, unknown> }>();
 
 /** State written by the server render, keyed by token. */
 export function serverState(): Record<string, unknown> | null {
-  if (typeof document === "undefined" || isServerRender()) return null;
+  if (!SERVER_RENDER || typeof document === "undefined" || isServerRender()) return null;
   const script = document.getElementById(STATE_ID);
   if (!script) return null;
   const text = script.textContent ?? "";

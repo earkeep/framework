@@ -11,6 +11,7 @@ import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { flushNow, noteRendered, scheduleFlush } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
+import { SERVER_RENDER } from "./flags.ts";
 
 /** A template the Vite plugin scanned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Scanned {
@@ -23,13 +24,19 @@ export interface CompiledTemplate extends Scanned {
 
 export class TemplateResult {
   constructor(
-    readonly strings: TemplateStringsArray | CompiledTemplate,
+    readonly strings: CompiledTemplate,
     readonly values: readonly unknown[],
   ) {}
 }
 
+/** Templates the Vite plugin did not compile, scanned on first use. Only `html` reaches the scanner,
+ * so a build where every template is compiled leaves it out. */
+const scanned = new WeakMap<TemplateStringsArray, CompiledTemplate>();
+
 export function html(strings: TemplateStringsArray, ...values: unknown[]): Template {
-  return new TemplateResult(strings, values) as unknown as Template;
+  let template = scanned.get(strings);
+  if (!template) scanned.set(strings, (template = { ...scan(strings), __compiled: true }));
+  return new TemplateResult(template, values) as unknown as Template;
 }
 
 export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSStyleSheet {
@@ -132,14 +139,12 @@ interface Prepared {
   paths: number[][];
 }
 
-const prepared = new WeakMap<object, Prepared>();
-
 /** Called by code the Vite plugin generates for an `html` template. */
 export function compiled(html: string, names: string[], kinds: Scanned["kinds"], lazy?: number[]): CompiledTemplate {
   return { html, names, kinds, lazy, __compiled: true };
 }
 
-const lazyOf = (result: TemplateResult) => (result.strings as CompiledTemplate).lazy;
+const lazyOf = (result: TemplateResult) => result.strings.lazy;
 
 /** Development builds check more; Vite replaces this with false in production. */
 // @ts-ignore: import.meta.env is Vite's; outside Vite it is undefined and checks stay on.
@@ -153,24 +158,17 @@ export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Tem
 /** Compiled templates by content: after a hot update, unchanged templates keep their DOM. */
 const byContent = new Map<string, Prepared>();
 
-function prepare(key: TemplateStringsArray | CompiledTemplate): Prepared {
-  if ((key as CompiledTemplate).prepared) return (key as CompiledTemplate).prepared!;
-  let p = prepared.get(key);
-  if (p) return p;
-  if ("__compiled" in key) {
-    const content = `${key.html}\0${key.names.join(",")}\0${key.kinds.join(",")}`;
-    p = byContent.get(content);
-    if (!p) byContent.set(content, (p = prepareNew(key)));
-    key.prepared = p;
-    return p;
-  }
-  p = prepareNew(key);
-  prepared.set(key, p);
+function prepare(key: CompiledTemplate): Prepared {
+  if (key.prepared) return key.prepared;
+  const content = `${key.html}\0${key.names.join(",")}\0${key.kinds.join(",")}`;
+  let p = byContent.get(content);
+  if (!p) byContent.set(content, (p = prepareNew(key)));
+  key.prepared = p;
   return p;
 }
 
-function prepareNew(key: TemplateStringsArray | CompiledTemplate): Prepared {
-  const { html: out, names, kinds } = "__compiled" in key ? key : scan(key);
+function prepareNew(key: CompiledTemplate): Prepared {
+  const { html: out, names, kinds } = key;
 
   const template = document.createElement("template");
   template.innerHTML = out;
@@ -694,7 +692,7 @@ class ChildPart implements Part {
   constructor(
     public start: Comment | null,
     public end: Comment | null,
-    private options: RenderOptions,
+    readonly options: RenderOptions,
     host: Node | null = null,
   ) {
     this.host = host;
@@ -721,10 +719,10 @@ class ChildPart implements Part {
 
   /** `own`: the value comes from this part's thunk re-running on its own, not from its template re-rendering. */
   set(value: unknown, own = false) {
-    if (this.hydrating) {
+    if (SERVER_RENDER && this.hydrating) {
       this.hydrating = false;
       try {
-        if (this.hydrate(value)) return;
+        if (hydrate(this, value)) return;
       } catch (e) {
         if (!(e instanceof Mismatch)) throw e;
         warnMismatch(this.start ?? this.host!, e.message);
@@ -855,7 +853,7 @@ class ChildPart implements Part {
     stopObserver(this);
   }
 
-  private insert(node: Node) {
+  insert(node: Node) {
     this.parent.insertBefore(node, this.end);
   }
 
@@ -998,7 +996,7 @@ class ChildPart implements Part {
     const parent = this.parent;
     const fragment = document.createDocumentFragment();
     // A server render keeps markers around every item, for hydration to find them.
-    const markers = isServerRender();
+    const markers = SERVER_RENDER && isServerRender();
     for (let i = from; i <= to; i++) {
       const part = new ChildPart(null, null, this.options);
       part.renderItemInto(fragment, result.render, result.items[i], i, markers);
@@ -1082,66 +1080,66 @@ class ChildPart implements Part {
     this.stopItem();
     this.disposeContent();
   }
+}
 
-  // Hydration: adopt the nodes between the markers. Returns false if there is nothing to adopt.
-
-  private hydrate(value: unknown): boolean {
-    const nodes = this.host ? [...this.host.childNodes] : between(this.start!, this.end!);
-    if (value === null || value === undefined || value === false) {
-      if (nodes.length) throw new Mismatch(`expected nothing, found ${describe(nodes[0])}`);
-      return true;
-    }
-    if (value instanceof TemplateResult) {
-      const p = prepare(value.strings);
-      const instance = new TemplateInstance(p, this.options);
-      const live = adopt(p.template.content, nodes);
-      instance.bind(live);
-      for (const part of instance.parts) if (part instanceof ChildPart) part.hydrating = true;
-      instance.update(value.values, lazyOf(value));
-      this.content = { kind: "template", instance };
-      return true;
-    }
-    if (value instanceof RepeatResult || (typeof value !== "string" && typeof (value as Iterable<unknown>)?.[Symbol.iterator] === "function" && !(value instanceof Node) && !(value instanceof UnsafeHTMLResult))) {
-      const groups = childGroups(nodes);
-      const parts = groups.map(([s, e]) => {
-        const part = new ChildPart(s, e, this.options);
-        part.hydrating = true;
-        return part;
-      });
-      if (value instanceof RepeatResult) {
-        if (parts.length !== value.keys.length) throw new Mismatch(`expected ${value.keys.length} items, found ${parts.length}`);
-        this.content = { kind: "keyed", keys: [], parts: [] };
-        parts.forEach((part, i) => part.renderItem(value.render, value.items[i], i));
-        this.content = { kind: "keyed", keys: value.keys, parts };
-      } else {
-        const items = [...(value as Iterable<unknown>)];
-        if (parts.length !== items.length) throw new Mismatch(`expected ${items.length} items, found ${parts.length}`);
-        parts.forEach((part, i) => part.set(items[i]));
-        this.content = { kind: "list", parts };
-      }
-      return true;
-    }
-    if (value instanceof UnsafeHTMLResult || value instanceof Node) return false;
-    const text = String(value);
-    if (nodes.length === 1 && nodes[0].nodeType === 3) {
-      const node = nodes[0] as Text;
-      if (node.data !== text) {
-        warnMismatch(node, `expected text "${text}", found "${node.data}"`);
-        node.data = text;
-      }
-      this.content = TEXT;
-      this.textNode = node;
-      return true;
-    }
-    if (nodes.length === 0 && text === "") {
-      const node = document.createTextNode("");
-      this.insert(node);
-      this.content = TEXT;
-      this.textNode = node;
-      return true;
-    }
-    throw new Mismatch(`expected text "${text}", found ${nodes.map(describe).join(", ") || "nothing"}`);
+/** Hydration: adopt the nodes between the part's markers. Returns false if there is nothing to adopt.
+ * A function rather than a method, so a build without server rendering leaves it out. */
+function hydrate(part: ChildPart, value: unknown): boolean {
+  const nodes = part.host ? [...part.host.childNodes] : between(part.start!, part.end!);
+  if (value === null || value === undefined || value === false) {
+    if (nodes.length) throw new Mismatch(`expected nothing, found ${describe(nodes[0])}`);
+    return true;
   }
+  if (value instanceof TemplateResult) {
+    const p = prepare(value.strings);
+    const instance = new TemplateInstance(p, part.options);
+    const live = adopt(p.template.content, nodes);
+    instance.bind(live);
+    for (const child of instance.parts) if (child instanceof ChildPart) child.hydrating = true;
+    instance.update(value.values, lazyOf(value));
+    part.content = { kind: "template", instance };
+    return true;
+  }
+  if (value instanceof RepeatResult || (typeof value !== "string" && typeof (value as Iterable<unknown>)?.[Symbol.iterator] === "function" && !(value instanceof Node) && !(value instanceof UnsafeHTMLResult))) {
+    const groups = childGroups(nodes);
+    const parts = groups.map(([s, e]) => {
+      const item = new ChildPart(s, e, part.options);
+      item.hydrating = true;
+      return item;
+    });
+    if (value instanceof RepeatResult) {
+      if (parts.length !== value.keys.length) throw new Mismatch(`expected ${value.keys.length} items, found ${parts.length}`);
+      part.content = { kind: "keyed", keys: [], parts: [] };
+      parts.forEach((item, i) => item.renderItem(value.render, value.items[i], i));
+      part.content = { kind: "keyed", keys: value.keys, parts };
+    } else {
+      const items = [...(value as Iterable<unknown>)];
+      if (parts.length !== items.length) throw new Mismatch(`expected ${items.length} items, found ${parts.length}`);
+      parts.forEach((item, i) => item.set(items[i]));
+      part.content = { kind: "list", parts };
+    }
+    return true;
+  }
+  if (value instanceof UnsafeHTMLResult || value instanceof Node) return false;
+  const text = String(value);
+  if (nodes.length === 1 && nodes[0].nodeType === 3) {
+    const node = nodes[0] as Text;
+    if (node.data !== text) {
+      warnMismatch(node, `expected text "${text}", found "${node.data}"`);
+      node.data = text;
+    }
+    part.content = TEXT;
+    part.textNode = node;
+    return true;
+  }
+  if (nodes.length === 0 && text === "") {
+    const node = document.createTextNode("");
+    part.insert(node);
+    part.content = TEXT;
+    part.textNode = node;
+    return true;
+  }
+  throw new Mismatch(`expected text "${text}", found ${nodes.map(describe).join(", ") || "nothing"}`);
 }
 
 class Mismatch extends Error {}
@@ -1323,7 +1321,7 @@ export function render(value: unknown, container: Element | ShadowRoot | Documen
   if (!part) {
     const first = container.firstChild;
     const last = container.lastChild;
-    if (first && last && first !== last && first.nodeType === 8 && (first as Comment).data === START && last.nodeType === 8 && (last as Comment).data === END) {
+    if (SERVER_RENDER && first && last && first !== last && first.nodeType === 8 && (first as Comment).data === START && last.nodeType === 8 && (last as Comment).data === END) {
       part = new ChildPart(first as Comment, last as Comment, options);
       part.hydrating = true;
     } else {

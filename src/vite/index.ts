@@ -16,6 +16,10 @@ export interface EarkeepOptions {
   tagPrefix?: string;
   /** Render pages through Lightpanda (or Chrome) in the dev server, default false. */
   ssr?: boolean | { browser?: "lightpanda" | "chrome"; lightpanda?: string; allowHosts?: string[]; timeout?: number };
+  /** Whether the app is ever rendered on the server (\`earkeep prerender\`, the server renderer),
+   * default true. With false the build leaves out hydration, state handover and the pending-task
+   * events, and \`isServerRender()\` is always false. */
+  serverRender?: boolean;
   /** Scan \`html\` templates at build time instead of in the browser, default true. */
   compileTemplates?: boolean;
   /** View-model interfaces that an ancestor provides as the page runs (an
@@ -70,8 +74,15 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     /** For the earkeep command. */
     api: { gallery },
 
-    config() {
+    config(_, env) {
+      const serverRender = options.serverRender ?? true;
+      if (!serverRender && options.ssr) throw new Error("earkeep: serverRender: false leaves server rendering out, so ssr cannot be on as well.");
       return {
+        // Read by the framework's sources; outside Vite every feature stays on.
+        define: {
+          "import.meta.env.EARKEEP_SERVER_RENDER": JSON.stringify(serverRender),
+          "import.meta.env.EARKEEP_HOT": JSON.stringify(env.command === "serve"),
+        },
         test: { setupFiles: [fileURLToPath(new URL("../testing-setup.ts", import.meta.url))] },
       } as Record<string, unknown>;
     },

@@ -17,7 +17,8 @@ const apps = {
   solid: [solid()],
   lit: [],
   svelte: [svelte()],
-  earkeep: [earkeep()],
+  // Client-only, like every other app here.
+  earkeep: [earkeep({ serverRender: false })],
 };
 const only = process.argv.slice(2);
 for (const [name, plugins] of Object.entries(apps)) {
