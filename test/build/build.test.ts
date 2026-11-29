@@ -112,6 +112,10 @@ describe("wiring errors are build errors", () => {
     await expect(buildProject({ "src/HelloAppViewModel.ts": "" }, { external: ["HelloAppViewModel"] })).resolves.toBeDefined();
   });
 
+  it("nor one under an external prefix", async () => {
+    await expect(buildProject({ "src/HelloAppViewModel.ts": "" }, { external: ["Hello*"] })).resolves.toBeDefined();
+  });
+
   it("an interface with two implementations and no provider, listing them", async () => {
     await expect(buildProject({
       "src/OtherViewModel.ts": `

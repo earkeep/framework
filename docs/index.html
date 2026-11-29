@@ -422,7 +422,8 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   <span class="c">/** Render pages in the dev server too, default false. */</span>
   ssr?: boolean | { browser?: "lightpanda" | "chrome"; allowHosts?: string[]; timeout?: number };
   compileTemplates?: boolean;       <span class="c">// scan html templates at build time, default true</span>
-  <span class="c">/** View-model interfaces an ancestor provides as the page runs, so the build wants no implementation. */</span>
+  <span class="c">/** View-model interfaces an ancestor provides as the page runs, so the build wants no implementation:
+   * by name, by token, or by a token prefix ending in "*". */</span>
   external?: string[];
   gallery?: false | {
     route?: string;                 <span class="c">// default "/__gallery"</span>

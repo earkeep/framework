@@ -20,8 +20,8 @@ export interface EarkeepOptions {
   compileTemplates?: boolean;
   /** View-model interfaces that an ancestor provides as the page runs (an
    * override, or a bridge to code outside the framework), so a build does not
-   * need an implementation of its own. Named as the interface is, or as its
-   * full token. */
+   * need an implementation of its own. Named as the interface is, as its
+   * full token, or by a prefix of tokens ending in "*" ("packages/*"). */
   external?: string[];
   gallery?:
     | false
