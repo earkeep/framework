@@ -329,7 +329,9 @@ class AttrPart implements Observer {
   }
   private listener: ((e: Event) => void) | null = null;
   private handler: unknown;
-  private kind: "attr" | "prop" | "bool" | "event" | "ref";
+  /** Where a `@document:`/`@window:` listener is, to take it off. */
+  private globalTarget: EventTarget | null = null;
+  private kind: "attr" | "prop" | "bool" | "event" | "global" | "ref";
   private key: string;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
@@ -345,7 +347,7 @@ class AttrPart implements Observer {
     const prefix = name[0];
     if (prefix === ".") (this.kind = "prop"), (this.key = name.slice(1));
     else if (prefix === "?") (this.kind = "bool"), (this.key = name.slice(1));
-    else if (prefix === "@") (this.kind = "event"), (this.key = name.slice(1));
+    else if (prefix === "@") (this.kind = /^@(document|window):/.test(name) ? "global" : "event"), (this.key = name.slice(1));
     else if (name === "ref") (this.kind = "ref"), (this.key = name);
     else (this.kind = "attr"), (this.key = name);
   }
@@ -415,6 +417,25 @@ class AttrPart implements Observer {
             }
           };
           this.el.addEventListener(this.key, this.listener);
+        }
+        return;
+      case "global":
+        // `@document:keydown`, `@window:resize`: on the element's document or
+        // window for as long as the part is drawn (dispose takes it off).
+        this.handler = value;
+        if (!this.listener && value) {
+          const [on, type] = this.key.split(":");
+          const doc = this.el.ownerDocument;
+          const target = on === "window" ? doc.defaultView : doc;
+          this.listener = (e: Event) => {
+            try {
+              this.handle(e);
+            } finally {
+              flushNow();
+            }
+          };
+          target?.addEventListener(type, this.listener);
+          this.globalTarget = target;
         }
         return;
       case "ref": {
@@ -496,6 +517,9 @@ class AttrPart implements Observer {
     this.unbind();
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
     // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
+    // One on the document or the window outlives that DOM, so it goes.
+    if (this.globalTarget && this.listener) this.globalTarget.removeEventListener(this.key.split(":")[1], this.listener);
+    this.globalTarget = null;
     this.handler = null;
   }
 }
