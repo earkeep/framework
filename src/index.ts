@@ -2,6 +2,7 @@ export { ViewElement, UIElement } from "./element.ts";
 export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass } from "./element.ts";
 export type { ContainerModule } from "./container.ts";
 export { override, containerOf } from "./container.ts";
+export { provide } from "./provide.ts";
 export { watch, effect, selector, batch } from "./reactivity.ts";
 export { flushNow as renderNow } from "./scheduler.ts";
 export type { Dispose } from "./reactivity.ts";

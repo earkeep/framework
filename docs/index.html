@@ -317,6 +317,15 @@ export interface Ref&lt;E extends Element&gt; { readonly value: E | null }</code
 <pre><code><span class="c">/** Replace bindings for everything inside `root`. Used by the gallery and tests. */</span>
 export function override(root: Element, bindings: Binding[]): Dispose;</code></pre>
 
+<h4 id="api-provide"><code>provide</code></h4>
+<p>A view model given to the view elements of one class inside an element, rather than built by a container: the editor of the file a pane shows, the review of the page a tab holds, a panel's own view of a session. Whoever made the pane knows which one it is; no container could. With a function, it is asked each time such an element asks. An element answered here no longer asks the containers above.</p>
+<pre><code><span class="c">/** Answer every `element` inside `host` (and `host` itself) with `vm`. */</span>
+export function provide&lt;VM extends object&gt;(host: Element, element: ViewElementClass&lt;VM&gt;, vm: VM | (() =&gt; VM)): Dispose;
+
+<span class="c">// An editor that answers itself, before it is put in the page:</span>
+const view = document.createElement("ek-doc-editor") as DocEditor;
+provide(view, DocEditor, doc);</code></pre>
+
 <h4 id="api-container-of"><code>containerOf</code></h4>
 <p>The container an element owns (its <code>static container</code>) while it runs, for code outside the framework that has to reach it, such as an app answering its older views while they move over.</p>
 <pre><code>export function containerOf(element: Element): Container | undefined;</code></pre>
