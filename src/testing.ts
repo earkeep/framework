@@ -9,6 +9,13 @@ import type { StoriesModule, Story, UIStory } from "./gallery.ts";
 
 export { mountStory };
 
+/** A plain object made observable in place: a mock the test or story
+ * changes itself, with the view following. (A mock handed to `render` is
+ * made observable already.) */
+export function mock<T extends object>(value: T): T {
+  return observeMock(value);
+}
+
 /** Wait for pending re-renders. */
 export async function flush(): Promise<void> {
   await Promise.resolve();
