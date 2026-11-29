@@ -19,8 +19,10 @@ describe("slots in light DOM", () => {
   it("puts each child in its slot: by name, else the default one", async () => {
     const el = card(`<b slot="title">Hello</b><p class="given">World</p>`);
     await settle();
-    expect(el.querySelector(".title slot[name=title] > b")?.textContent).toBe("Hello");
-    expect(el.querySelector(".body slot:not([name]) > p.given")?.textContent).toBe("World");
+    expect(el.querySelector(".title > b")?.textContent).toBe("Hello");
+    expect(el.querySelector(".body > p.given")?.textContent).toBe("World");
+    // No slot element is left between a container and its content.
+    expect(el.querySelector("slot")).toBeNull();
     // What a slot is given replaces its fallback.
     expect(el.querySelector(".empty")).toBeNull();
     expect(el.querySelector(".title")?.textContent).toBe("Hello");
@@ -35,7 +37,7 @@ describe("slots in light DOM", () => {
     later.className = "later";
     el.append(later);
     await settle();
-    expect(el.querySelector(".body slot > p.later")).toBe(later);
+    expect(el.querySelector(".body > p.later")).toBe(later);
     expect(el.querySelector(".empty")).toBeNull();
   });
 
@@ -43,7 +45,7 @@ describe("slots in light DOM", () => {
     const el = card(`<i slot="nowhere">gone</i><p>kept</p>`);
     await settle();
     expect(el.querySelector("i")).toBeNull();
-    expect(el.querySelector(".body p")?.textContent).toBe("kept");
+    expect(el.querySelector(".body > p")?.textContent).toBe("kept");
   });
 
   it("keeps a parent template's parts updating among the slotted content", async () => {
@@ -52,15 +54,15 @@ describe("slots in light DOM", () => {
       el.body = "One";
     });
     await settle();
-    const title = parent.querySelector(".title slot > .t");
+    const title = parent.querySelector(".title > .t");
     expect(title?.textContent).toBe("First");
-    expect(parent.querySelector(".body slot > .b")?.textContent).toBe("One");
+    expect(parent.querySelector(".body > .b")?.textContent).toBe("One");
     parent.title = "Second";
     parent.body = "Two";
     await settle();
-    expect(parent.querySelector(".title slot > .t")).toBe(title);
+    expect(parent.querySelector(".title > .t")).toBe(title);
     expect(title?.textContent).toBe("Second");
-    expect(parent.querySelector(".body slot > .b")?.textContent).toBe("Two");
+    expect(parent.querySelector(".body > .b")?.textContent).toBe("Two");
   });
 
   it("puts the same nodes back when a slot is drawn again", async () => {
@@ -72,22 +74,23 @@ describe("slots in light DOM", () => {
     expect(el.querySelector(".given")).toBeNull();
     el.open = true;
     await settle();
-    expect(el.querySelector(".body slot > .given")).toBe(given);
+    expect(el.querySelector(".body > .given")).toBe(given);
   });
 
   it("says what a slot holds, and tells when it changes", async () => {
-    const el = card(`<b slot="title">T</b>`);
+    const el = card(`<b slot="title">T</b>`) as SlotCard & HTMLElement;
     await settle();
-    const slot = el.querySelector<HTMLSlotElement>("slot:not([name])")!;
+    const slot = el.body.value!;
+    expect(slot.isConnected).toBe(false);
     expect(assignedNodes(slot)).toEqual([]);
     const changes: string[] = [];
-    el.addEventListener("slotchange", (e) => changes.push((e.target as HTMLSlotElement).name || "default"));
+    slot.addEventListener("slotchange", () => changes.push("default"));
     const p = document.createElement("p");
     el.append(p);
     await settle();
     expect(assignedNodes(slot)).toEqual([p]);
     expect(changes).toEqual(["default"]);
-    expect(assignedNodes(el.querySelector<HTMLSlotElement>("slot[name=title]")!).map((n) => n.textContent)).toEqual(["T"]);
+
   });
 
   it("passes an element's own slot on into another's (re-projection)", async () => {
@@ -95,8 +98,8 @@ describe("slots in light DOM", () => {
       el.innerHTML = `<p class="given">Passed on</p>`;
     });
     await settle();
-    // The relay's slot holds what it was given, and sits in the card's body.
-    expect(relay.querySelector("x-slot-card .body slot > slot > p.given")?.textContent).toBe("Passed on");
-    expect(relay.querySelector("x-slot-card .title slot > b")?.textContent).toBe("Relayed");
+    // What the relay was given, through its own slot, in the card's body.
+    expect(relay.querySelector("x-slot-card .body > p.given")?.textContent).toBe("Passed on");
+    expect(relay.querySelector("x-slot-card .title > b")?.textContent).toBe("Relayed");
   });
 });

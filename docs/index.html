@@ -327,7 +327,7 @@ const view = document.createElement("ek-doc-editor") as DocEditor;
 provide(view, DocEditor, doc);</code></pre>
 
 <h4 id="api-assigned-nodes"><code>assignedNodes</code></h4>
-<p>What is assigned to a light-DOM slot, in order. See <a href="#slots">Slots</a>.</p>
+<p>What is assigned to a light-DOM slot (its handle, taken with a ref), in order. See <a href="#slots">Slots</a>.</p>
 <pre><code>export function assignedNodes(slot: HTMLSlotElement): Node[];</code></pre>
 
 <h4 id="api-container-of"><code>containerOf</code></h4>
@@ -644,7 +644,8 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
 <p>View elements render into <b>light DOM</b> by default: the output becomes the element's children. Global CSS, forms and accessibility tooling work as usual. Scope styles with the tag name, for example <code>x-todo-list ul { … }</code> or <code>@scope (x-todo-list)</code>. Light DOM has no native <code>&lt;slot&gt;</code>, so the framework simulates one: see <a href="#slots">Slots</a>.</p>
 
 <h3 id="slots">Slots</h3>
-<p>An element's template puts <code>&lt;slot&gt;</code> and <code>&lt;slot name="…"&gt;</code> where the content it is given goes, as a shadow root's template would, in light DOM too. The children it is given (written in markup, drawn by a parent's template, or appended later) are assigned as a shadow root assigns them: one with <code>slot="name"</code> to the first slot of that name, any other to the first slot without a name. The framework moves each assigned node into its slot; the slot element stays, <code>display: contents</code> by the browser's own style, so it lays out as if it were not there. A slot given nothing shows its own children, its fallback. A child no slot takes is held out of the page.</p>
+<p>An element's template puts <code>&lt;slot&gt;</code> and <code>&lt;slot name="…"&gt;</code> where the content it is given goes, as a shadow root's template would, in light DOM too. The children it is given (written in markup, drawn by a parent's template, or appended later) are assigned as a shadow root assigns them: one with <code>slot="name"</code> to the first slot of that name, any other to the first slot without a name. A slot given nothing shows its own children, its fallback. A child no slot takes is held out of the page.</p>
+<p>Light DOM has no flattened tree, so a slot leaves no element behind: a <code>&lt;slot&gt;</code> left in the page would come between its container and the content, and <code>.body &gt; p</code> would stop matching. The framework replaces each drawn slot with two comment markers and puts what it shows (the assigned nodes, or its fallback) between them, as the container's own children. The slot element is kept out of the page as the slot's handle: take it with a <a href="#refs">ref</a> to listen for its <code>slotchange</code> or to ask <a href="#api-assigned-nodes"><code>assignedNodes(slot)</code></a>.</p>
 <pre><code>class Card extends UIElement&lt;{ open?: boolean }&gt; {
   render({ open = true }) {
     return html`&lt;section class="card"&gt;
@@ -658,8 +659,8 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
 html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-card&gt;`</code></pre>
 <ul>
   <li><b>Nodes move, never copy.</b> A parent template's parts among the given content keep updating where the slots put them, and a slot drawn again (its condition true again) gets the same nodes back.</li>
-  <li><b>A slot belongs to the element whose template drew it.</b> An element may pass its own <code>&lt;slot&gt;</code> on among another element's children (re-projection): it fills its slot, which then goes where the other element's slots put it.</li>
-  <li><b><code>slotchange</code></b> is dispatched on a slot when what is assigned to it changes, and <a href="#api-assigned-nodes"><code>assignedNodes(slot)</code></a> answers what is, standing in for the native method, which answers only in a shadow root.</li>
+  <li><b>A slot belongs to the element whose template drew it.</b> An element may pass its own <code>&lt;slot&gt;</code> on among another element's children (re-projection): it fills its slot, and its markers and content then go, together, where the other element's slots put them.</li>
+  <li><b><code>slotchange</code></b> is dispatched on a slot's handle when what is assigned to it changes, and <a href="#api-assigned-nodes"><code>assignedNodes(slot)</code></a> answers what is, standing in for the native method, which answers only in a shadow root.</li>
   <li>An element whose templates draw no <code>&lt;slot&gt;</code> leaves its children as they are, after its rendered content.</li>
   <li>The slot a child goes to is read from its own <code>slot</code> attribute, so content whose slot a part decides should be one element carrying the attribute, with the part inside it.</li>
   <li>Not yet covered by tests: a server render and the hydration of an element with slotted content. An element whose children are its server-rendered drawing takes no given content.</li>

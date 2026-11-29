@@ -3,18 +3,23 @@
 // children it is given (by markup, by a parent's template, or appended
 // later) are assigned as a shadow root assigns them: one with `slot="name"`
 // to the first slot of that name, any other to the first slot without a
-// name. The framework moves each assigned node into its slot, the slot
-// element staying (`display: contents` by the browser's own style); a slot
-// with nothing assigned shows its own children, its fallback; a child no
-// slot takes is held out of the page. Nodes are moved, never copied, so a
+// name. A slot given nothing shows its own children, its fallback; a child
+// no slot takes is held out of the page. Nodes are moved, never copied, so a
 // parent template's parts among them go on updating where they now are.
 //
-// A slot belongs to the element whose template drew it: a slot an element
+// Light DOM has no flattened tree, so a `<slot>` left in the page would come
+// between its container and the content, and every `container > child`
+// rule would stop matching. So the slot leaves no element behind: it is
+// replaced by two comment markers, and what it shows (the assigned nodes, or
+// its fallback) goes between them, the container's own children. The slot
+// element is kept out of the page as the slot's handle: it holds the
+// fallback while that is not shown, `slotchange` is dispatched on it (listen
+// on it through a ref), and `assignedNodes(slot)` answers for it.
+//
+// A slot belongs to the element whose template drew it: one an element
 // passes on among another's children (re-projection) is filled by the
-// element that drew it, then goes where the other's slots put it.
-// `slotchange` is dispatched on a slot when what is assigned to it changes,
-// and `assignedNodes(slot)` stands in for the native method, which answers
-// only in a shadow root.
+// element that drew it, and its markers and content then go, together,
+// where the other's slots put them.
 //
 // An element with no `<slot>` in its templates leaves its children as they
 // are, as before slots: after its rendered content.
@@ -22,9 +27,16 @@
 import { renderedRange } from "./template.ts";
 import { END, START } from "./scan.ts";
 
+/** Where a slot shows what it does, once it is placed: between two markers. */
+interface Placed {
+  start: Comment;
+  end: Comment;
+  /** Showing its fallback (else what is assigned). */
+  fallback: boolean;
+}
+
 const assigned = new WeakMap<HTMLSlotElement, Node[]>();
-/** A slot's fallback, held out while something is assigned to it. */
-const fallbacks = new WeakMap<HTMLSlotElement, Node[]>();
+const placed = new WeakMap<HTMLSlotElement, Placed>();
 const slotsOf = new WeakMap<Element, LightSlots>();
 
 /** What is assigned to `slot`, in order: an element's children, as
@@ -33,10 +45,37 @@ export function assignedNodes(slot: HTMLSlotElement): Node[] {
   return [...(assigned.get(slot) ?? [])];
 }
 
+/** The nodes from `start` to `end`, both included. */
+function rangeNodes(p: Placed): Node[] {
+  const out: Node[] = [];
+  for (let n: Node | null = p.start; n; n = n.nextSibling) {
+    out.push(n);
+    if (n === p.end) break;
+  }
+  return out;
+}
+
+/** Whether `node` is in the range, or inside a node of it. */
+function inRange(p: Placed, node: Node): boolean {
+  if (node === p.start || node === p.end || !p.start.parentNode) return node === p.start || node === p.end;
+  const after = p.start.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const before = node.compareDocumentPosition(p.end) & Node.DOCUMENT_POSITION_FOLLOWING;
+  return !!after && !!before;
+}
+
+/** A given node as it is in the page: a slot passed on (re-projection), once
+ * placed, is its markers and what is between them. */
+function expand(node: Node): Node[] {
+  const p = node instanceof HTMLSlotElement ? placed.get(node) : undefined;
+  return p ? rangeNodes(p) : [node];
+}
+
 /** The nodes an element was given, and the slots they go into. */
 export class LightSlots {
   /** The element's own children, in order: its content to assign. */
   readonly nodes: Node[];
+  /** The slots its templates drew, placed. */
+  #slots = new Set<HTMLSlotElement>();
   #observer: MutationObserver | null = null;
   #filled = false;
 
@@ -52,7 +91,11 @@ export class LightSlots {
 
   /** Whether `node` is among this element's given content, rather than its own drawing. */
   holds(node: Node): boolean {
-    if (this.nodes.some((n) => n === node || n.contains(node))) return true;
+    for (const n of this.nodes) {
+      if (n === node || n.contains(node)) return true;
+      const p = n instanceof HTMLSlotElement ? placed.get(n) : undefined;
+      if (p && inRange(p, node)) return true;
+    }
     // A child added outside the element's rendered content, not yet assigned.
     const range = renderedRange(this.host);
     if (!range) return false;
@@ -62,16 +105,29 @@ export class LightSlots {
     return !(range[0].compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING && child.compareDocumentPosition(range[1]) & Node.DOCUMENT_POSITION_FOLLOWING);
   }
 
-  /** The slots the element's own templates drew: not one inside its given
-   * content (another's, passed on to it), nor one another element drew. */
+  /** The slots the element's templates drew: those placed whose markers are
+   * still in its drawing, and those just drawn, which are placed now. */
   #ownSlots(): HTMLSlotElement[] {
-    return [...this.host.querySelectorAll("slot")].filter((slot) => ownerOf(slot) === this.host);
+    for (const slot of this.#slots) {
+      const p = placed.get(slot);
+      if (!p || !this.host.contains(p.start)) this.#slots.delete(slot);
+    }
+    for (const slot of this.host.querySelectorAll("slot")) {
+      if (ownerOf(slot) !== this.host) continue;
+      const start = document.createComment("slot");
+      const end = document.createComment("/slot");
+      slot.replaceWith(start, end);
+      placed.set(slot, { start, end, fallback: false });
+      this.#slots.add(slot);
+    }
+    // In the order they are drawn: the first of a name takes its children.
+    return [...this.#slots].sort((a, b) => (placed.get(a)!.start.compareDocumentPosition(placed.get(b)!.start) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   }
 
   /** Assign the given content to the slots as they are now drawn. */
   fill(): void {
+    if (!this.#filled && !this.host.querySelector("slot")) return;
     const slots = this.#ownSlots();
-    if (!slots.length && !this.#filled) return;
     if (!this.#filled) {
       this.#filled = true;
       this.#watch();
@@ -88,33 +144,33 @@ export class LightSlots {
         let list = groups.get(slot);
         if (!list) groups.set(slot, (list = []));
         list.push(node);
-      } else if (node.parentNode) {
+      } else {
         // No slot takes it: out of the page, as a shadow root renders it not.
-        node.parentNode.removeChild(node);
+        for (const n of expand(node)) n.parentNode?.removeChild(n);
       }
     }
     for (const slot of slots) {
+      const p = placed.get(slot)!;
       const nodes = groups.get(slot) ?? [];
       const before = assigned.get(slot) ?? [];
+      const parent = p.end.parentNode!;
       if (nodes.length) {
-        if (!fallbacks.has(slot)) {
-          const fallback = [...slot.childNodes].filter((n) => !nodes.includes(n));
-          for (const n of fallback) slot.removeChild(n);
-          fallbacks.set(slot, fallback);
+        // The fallback back into its slot element, out of the page.
+        if (p.fallback) {
+          const shown = rangeNodes(p).slice(1, -1);
+          slot.append(...shown);
+          p.fallback = false;
         }
-        // In order, each moved only when it is not where it goes.
-        nodes.forEach((node, i) => {
-          if (slot.childNodes[i] !== node) slot.insertBefore(node, slot.childNodes[i] ?? null);
-        });
-      } else {
-        const fallback = fallbacks.get(slot);
-        if (fallback) {
-          fallbacks.delete(slot);
-          slot.append(...fallback);
-        }
+        const wanted = nodes.flatMap(expand);
+        const now = rangeNodes(p).slice(1, -1);
+        if (now.length !== wanted.length || now.some((n, i) => n !== wanted[i])) for (const n of wanted) parent.insertBefore(n, p.end);
+      } else if (!p.fallback) {
+        // Nothing assigned: its fallback between the markers.
+        for (const n of [...slot.childNodes]) parent.insertBefore(n, p.end);
+        p.fallback = true;
       }
       assigned.set(slot, nodes);
-      if (before.length !== nodes.length || before.some((n, i) => n !== nodes[i])) slot.dispatchEvent(new Event("slotchange", { bubbles: true }));
+      if (before.length !== nodes.length || before.some((n, i) => n !== nodes[i])) slot.dispatchEvent(new Event("slotchange"));
     }
   }
 
