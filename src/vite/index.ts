@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError } from "../scan.ts";
+import { planMarkup } from "./plan.ts";
 import { readFileSync, existsSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
@@ -20,7 +21,7 @@ export interface EarkeepOptions {
    * default true. With false the build leaves out hydration, state handover and the pending-task
    * events, and \`isServerRender()\` is always false. */
   serverRender?: boolean;
-  /** Scan \`html\` templates at build time instead of in the browser, default true. */
+  /** Prepare \`html\` templates at build time instead of in the browser, default true. */
   compileTemplates?: boolean;
   /** View-model interfaces that an ancestor provides as the page runs (an
    * override, or a bridge to code outside the framework), so a build does not
@@ -441,7 +442,7 @@ function readsNothing(e: ts.Expression): boolean {
   );
 }
 
-/** `html` tagged templates → `__ekHtml(__ekT0, [values])`, with the markup scanned now instead of at runtime. */
+/** `html` tagged templates → `__ekHtml(__ekT0, [values])`, with the markup scanned and planned now instead of at runtime. */
 function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>): string | undefined {
   const local = new Set<string>();
   for (const st of source.statements) {
@@ -460,9 +461,9 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       const strings = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.text] : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
       const raw = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.rawText] : [tpl.head.rawText, ...tpl.templateSpans.map((s) => s.literal.rawText)];
       if (raw.some((r) => r === undefined) || strings.some((s) => s === undefined)) return void ts.forEachChild(node, visit);
-      let scanned;
+      let planned;
       try {
-        scanned = scan(strings);
+        planned = planMarkup(scan(strings));
       } catch (e) {
         if (!(e instanceof ScanError)) throw e;
         const { line, character } = source.getLineAndCharacterOfPosition(node.getStart());
@@ -472,7 +473,7 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       const name = `__ekT${hoisted.length}`;
       const expressions = ts.isNoSubstitutionTemplateLiteral(tpl) ? [] : tpl.templateSpans.map((span) => span.expression);
       const lazy = expressions.map((e) => (readsNothing(e) ? 0 : 1));
-      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(scanned.html)}, ${JSON.stringify(scanned.names)}, ${JSON.stringify(scanned.kinds)}${lazy.some(Boolean) ? `, ${JSON.stringify(lazy)}` : ""});`);
+      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${lazy.some(Boolean) ? `, ${JSON.stringify(lazy)}` : ""});`);
       helpers.add("__ekCompiled");
       helpers.add("__ekHtml");
       const start = node.getStart();

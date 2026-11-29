@@ -109,6 +109,12 @@ describe("a client build leaves out what it does not use", () => {
     expect(code).not.toContain("are not supported");
   });
 
+  it("the template planner, when every template is compiled", async () => {
+    const { code } = await buildProject({}, { minify: true });
+    // The elements whose indentation the planner drops.
+    expect(code).not.toContain("datalist");
+  });
+
   it("hot updates", async () => {
     const { code } = await buildProject({}, { minify: true });
     // The keys hot updates swap classes under.
@@ -277,9 +283,10 @@ export class Clock extends UIElement<{ label: string }> {
 });
 
 describe("templates are compiled at build time", () => {
-  it("ships scanned markup with markers instead of the template source", async () => {
+  it("ships planned markup instead of the template source", async () => {
     const { code } = await buildProject({});
-    expect(code).toContain("<p><!--[--><!--]--></p>");
+    // The text fills the <p>, so it needs no markers.
+    expect(code).toContain('compiled("<p></p>"');
     expect(code).not.toMatch(/html`<p>/);
   });
 
@@ -296,8 +303,11 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
   }
 }`,
     });
-    expect(code).toContain('<ul class$ek$=\\"list __ek__\\">');
-    expect(code).toContain("<li data-n$ek$=__ek__><!--[--><!--]--></li>");
+    expect(code).toContain('compiled("<ul></ul>"');
+    expect(code).toContain('compiled("<li></li>"');
+    // Bindings are in the parts, not in the markup.
+    expect(code).not.toContain("$ek$");
+    expect(code).not.toContain("__ek__");
   });
 
   it("a binding in element position is a build error with its location", async () => {

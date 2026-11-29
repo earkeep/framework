@@ -7,14 +7,15 @@ export interface Template {
   readonly __template: unique symbol;
 }
 
-import { ATTR_SUFFIX, END, MARKER, START, scan, type Scanned } from "./scan.ts";
+import { END, START, scan } from "./scan.ts";
+import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { flushNow, noteRendered, scheduleFlush } from "./scheduler.ts";
 import { isServerRender } from "./ssr.ts";
-import { SERVER_RENDER } from "./flags.ts";
+import { HOT, SERVER_RENDER } from "./flags.ts";
 
-/** A template the Vite plugin scanned at build time, in place of the static strings. */
-export interface CompiledTemplate extends Scanned {
+/** A template the Vite plugin planned at build time, in place of the static strings. */
+export interface CompiledTemplate extends Plan {
   readonly __compiled: true;
   /** For each value, 1 when the compiler passed it as a thunk to evaluate in the part's own reactive scope. */
   lazy?: readonly number[];
@@ -29,14 +30,33 @@ export class TemplateResult {
   ) {}
 }
 
-/** Templates the Vite plugin did not compile, scanned on first use. Only `html` reaches the scanner,
- * so a build where every template is compiled leaves it out. */
-const scanned = new WeakMap<TemplateStringsArray, CompiledTemplate>();
+/** Templates the Vite plugin did not compile, planned on first use. Only `html` reaches the scanner and
+ * the planner, so a build where every template is compiled leaves both out. */
+const planned = new WeakMap<TemplateStringsArray, CompiledTemplate>();
 
 export function html(strings: TemplateStringsArray, ...values: unknown[]): Template {
-  let template = scanned.get(strings);
-  if (!template) scanned.set(strings, (template = { ...scan(strings), __compiled: true }));
+  let template = planned.get(strings);
+  if (!template) planned.set(strings, (template = { ...planStrings(strings), __compiled: true }));
   return new TemplateResult(template, values) as unknown as Template;
+}
+
+const domTree: Omit<Tree<Node>, "serialize"> = {
+  nodeType: (n) => n.nodeType,
+  data: (n) => (n as CharacterData).data,
+  localName: (n) => (n as Element).localName,
+  children: (n) => [...n.childNodes],
+  content: (n) => (n as Element).localName === "template" ? (n as HTMLTemplateElement).content ?? null : null,
+  attributes: (n) => [...(n as Element).attributes],
+  removeAttribute: (n, name) => (n as Element).removeAttribute(name),
+  removeChild: (parent, child) => void parent.removeChild(child),
+};
+
+/** What the Vite plugin does at build time, on the page's own parser. */
+export function planStrings(strings: readonly string[]): Plan {
+  const scanned = scan(strings);
+  const template = document.createElement("template");
+  template.innerHTML = scanned.html;
+  return plan({ ...domTree, serialize: () => template.innerHTML }, template.content, scanned);
 }
 
 export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSStyleSheet {
@@ -125,10 +145,6 @@ type PartSpec =
 interface Prepared {
   template: HTMLTemplateElement;
   specs: PartSpec[];
-  /** For each spec, how many values it takes. */
-  counts: number[];
-  /** Indices of values that are not bound to anything (inside comments). */
-  ignored: Set<number>;
   /** For each spec, the index of its first value. */
   offsets: number[];
   /** What create() clones: the template with an empty text node in every child part, ready for text. */
@@ -140,8 +156,8 @@ interface Prepared {
 }
 
 /** Called by code the Vite plugin generates for an `html` template. */
-export function compiled(html: string, names: string[], kinds: Scanned["kinds"], lazy?: number[]): CompiledTemplate {
-  return { html, names, kinds, lazy, __compiled: true };
+export function compiled(html: string, parts: PartPlan[], single: 0 | 1, lazy?: number[]): CompiledTemplate {
+  return { html, parts, single, lazy, __compiled: true };
 }
 
 const lazyOf = (result: TemplateResult) => result.strings.lazy;
@@ -160,7 +176,8 @@ const byContent = new Map<string, Prepared>();
 
 function prepare(key: CompiledTemplate): Prepared {
   if (key.prepared) return key.prepared;
-  const content = `${key.html}\0${key.names.join(",")}\0${key.kinds.join(",")}`;
+  if (!HOT) return (key.prepared = prepareNew(key));
+  const content = `${key.html}\0${JSON.stringify(key.parts)}`;
   let p = byContent.get(content);
   if (!p) byContent.set(content, (p = prepareNew(key)));
   key.prepared = p;
@@ -168,82 +185,36 @@ function prepare(key: CompiledTemplate): Prepared {
 }
 
 function prepareNew(key: CompiledTemplate): Prepared {
-  const { html: out, names, kinds } = key;
-
   const template = document.createElement("template");
-  template.innerHTML = out;
-  condenseWhitespace(template.content);
-  // A part that is all an element holds (`<td>${x}</td>`) needs no markers: the element bounds it.
-  const sole = new Set<Element>();
-  const markers: Comment[] = [];
-  walk(template.content, (node) => {
-    if (node.nodeType === 8 && (node as Comment).data === START) markers.push(node as Comment);
-  });
-  for (const start of markers) {
-    const parent = start.parentNode;
-    const end = start.nextSibling;
-    if (parent && parent.nodeType === 1 && parent.childNodes.length === 2 && end?.nodeType === 8 && (end as Comment).data === END) {
-      start.remove();
-      end.remove();
-      sole.add(parent as Element);
-    }
-  }
-  const specs: PartSpec[] = [];
-  let nameIndex = 0;
-  walk(template.content, (node, index) => {
-    if (node.nodeType === 1) {
-      const el = node as Element;
-      for (const attr of [...el.attributes]) {
-        if (!attr.name.endsWith(ATTR_SUFFIX.toLowerCase())) continue;
-        el.removeAttribute(attr.name);
-        specs.push({ type: "attr", index, name: names[nameIndex++], statics: attr.value.split(MARKER) });
-      }
-      // Its content comes after its attributes, in value order too.
-      if (sole.has(el)) specs.push({ type: "child", index, sole: true });
-    } else if ((node as Comment).data === START) {
-      specs.push({ type: "child", index });
-    }
-  });
-  const ignored = new Set<number>();
-  kinds.forEach((k, i) => k === "ignored" && ignored.add(i));
-  const counts = specs.map((s) => (s.type === "attr" ? s.statics.length - 1 : 1));
-  const offsets: number[] = [];
-  let v = 0;
-  for (let i = 0; i < specs.length; i++) {
-    while (ignored.has(v)) v++;
-    offsets.push(v);
-    v += counts[i];
-  }
+  template.innerHTML = key.html;
   // Owned by the page's document, so instances are plain clones, with no adoption from the template's document.
   const clone = document.importNode(template.content, true);
-  const nodes: Node[] = [];
-  walk(clone, (n) => nodes.push(n));
-  for (const spec of specs) {
-    if (spec.type !== "child") continue;
-    // A part that fills its element gets its text from textContent instead (see setText).
-    if (!spec.sole) nodes[spec.index].parentNode!.insertBefore(document.createTextNode(""), nodes[spec.index].nextSibling);
-  }
-  // A template with one root element is cloned as that element; paths then start below it.
-  const single = clone.childNodes.length === 1 && clone.firstChild!.nodeType === 1 ? (clone.firstChild as Element) : null;
+  const single = key.single ? (clone.firstChild as Element) : null;
   const root: Node = single ?? clone;
-  const paths = specs.map((spec) => {
-    const path: number[] = [];
-    for (let n: Node = nodes[spec.index]; n !== root; n = n.parentNode!) {
-      let i = 0;
-      for (let c = n.previousSibling; c; c = c.previousSibling) i++;
-      path.unshift(i);
+  const specs: PartSpec[] = [];
+  const offsets: number[] = [];
+  const paths: number[][] = [];
+  for (const [index, offset, path, a, statics] of key.parts) {
+    specs.push(statics ? { type: "attr", index, name: a as string, statics } : a ? { type: "child", index, sole: true } : { type: "child", index });
+    offsets.push(offset);
+    paths.push(path);
+    if (a || statics) {
+      if (DEV && nodeAt(root, path)?.nodeType !== 1) throw new Error(`Template part ${index} is not on an element: ${key.html}`);
+      continue;
     }
-    return path;
-  });
-  return { template, specs, counts, ignored, offsets, clone, single, paths };
+    // A child part gets an empty text node after its start marker, ready for text. Parts come in document
+    // order, so the text nodes before this one are in place, as the path counts them.
+    const marker = nodeAt(root, path);
+    if (DEV && (marker?.nodeType !== 8 || (marker as Comment).data !== START)) throw new Error(`Template part ${index} is not on a marker: ${key.html}`);
+    marker!.parentNode!.insertBefore(document.createTextNode(""), marker!.nextSibling);
+  }
+  return { template, specs, offsets, clone, single, paths };
 }
 
-/** Visit elements and comments in document order, with a running index. */
-function walk(root: Node, visit: (node: Node, index: number) => void) {
-  const walker = document.createTreeWalker(root, 0x1 | 0x80);
-  let index = 0;
-  let node: Node | null;
-  while ((node = walker.nextNode())) visit(node, index++);
+function nodeAt(root: Node, path: readonly number[]): Node | null {
+  let node: Node | null = root;
+  for (const i of path) node = node?.childNodes[i] ?? null;
+  return node;
 }
 
 // Parts.
@@ -1161,30 +1132,6 @@ function describe(node: Node): string {
   if (node.nodeType === 1) return `<${(node as Element).localName}>`;
   if (node.nodeType === 3) return `text "${(node as Text).data}"`;
   return `comment "${(node as Comment).data}"`;
-}
-
-/** Elements whose whitespace-only text never renders. */
-const NO_TEXT = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "datalist", "head", "html"]);
-
-/**
- * Drop the indentation of a template that cannot render: whitespace-only text with a line break at the
- * start and end of the template, and between the children of table rows, tables and selects. Elsewhere
- * whitespace stays, since between inline elements it renders as a space.
- */
-function condenseWhitespace(root: Node) {
-  const indentation = (n: Node | null) => n?.nodeType === 3 && (n as Text).data.includes("\n") && !(n as Text).data.trim();
-  if (indentation(root.firstChild)) root.removeChild(root.firstChild!);
-  if (indentation(root.lastChild)) root.removeChild(root.lastChild!);
-  const visit = (parent: Node) => {
-    const drop = parent.nodeType === 1 && NO_TEXT.has((parent as Element).localName);
-    for (let n = parent.firstChild; n; ) {
-      const next = n.nextSibling;
-      if (drop && indentation(n)) parent.removeChild(n);
-      else if (n.nodeType === 1) visit(n.nodeName === "TEMPLATE" ? (n as HTMLTemplateElement).content : n);
-      n = next;
-    }
-  };
-  visit(root);
 }
 
 function anyLazy(lazy: readonly number[], offset: number, count: number): boolean {

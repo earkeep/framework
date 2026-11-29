@@ -20,6 +20,7 @@
     "dev": "vite test/app"
   },
   "dependencies": {
+    "parse5": "^8.1.0",
     "typescript": "5.9.3",
     "playwright-core": "^1.65.1"
   },
