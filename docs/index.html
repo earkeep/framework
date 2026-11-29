@@ -446,6 +446,8 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   ssr?: boolean | { browser?: "lightpanda" | "chrome"; allowHosts?: string[]; timeout?: number };
   <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration out of the build. */</span>
   serverRender?: boolean;
+  <span class="c">/** Load each element's module when a template first holds it, default false. */</span>
+  lazyElements?: boolean;
   compileTemplates?: boolean;       <span class="c">// prepare html templates at build time, default true</span>
   <span class="c">/** View-model interfaces an ancestor provides as the page runs, so the build wants no implementation:
    * by name, by token, or by a token prefix ending in "*". */</span>
@@ -1333,6 +1335,14 @@ Done items should be struck through and greyed out.</code></pre>
 <h3 id="client-only">Client-only apps</h3>
 <p>An app that is never rendered on the server can say so with <code>earkeep({ serverRender: false })</code>. The build then leaves out hydration, the state handover and the pending-task events, about a tenth of the framework, and <code>isServerRender()</code> is always false. Such a build must not be prerendered or served through the renderer: it would render the page again next to the server's markup instead of adopting it. <code>ssr: true</code> together with <code>serverRender: false</code> is a configuration error.</p>
 <p>Two other things stay out of every build without a setting: hot updates, which only the dev server uses, and template preparation, as long as every <code>html</code> template is in the files the plugin compiles (<code>include</code>). The plugin parses each template with parse5, the parser a browser follows, and ships clean markup with the place of every binding in it, so the browser only clones it. A template elsewhere, in a package from <code>node_modules</code> for example, is prepared in the browser on first use and brings that code along.</p>
+
+<h3 id="lazy-elements">Lazy elements</h3>
+<p>Templates name elements by tag, so the registry imports every element and every class the containers build, and everything lands in the chunk the page loads first, whatever the app imports lazily. With <code>earkeep({ lazyElements: true })</code> the registry imports only the root element. Each compiled template loads the modules of the elements it holds the first time it is used; an element's module loads its ViewModel's class, and each class the classes it depends on, so the bundler splits the app along what it shows.</p>
+<ul>
+  <li><b>An element renders a moment later</b> the first time, while its module loads, and then upgrades in place. Code that reaches into a child right after rendering, such as calling a method through a ref in <code>rendered()</code>, may find it not upgraded yet.</li>
+  <li><b>Code that makes an element by tag imports its module</b> (<code>await import("./SettingsView")</code>), as with any custom element: nothing else would load it.</li>
+  <li><b>A server render waits</b> for the modules it starts loading, as for any pending task.</li>
+</ul>
 
 <h3>Things to keep in mind</h3>
 <ul>

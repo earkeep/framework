@@ -10,8 +10,8 @@ export interface Template {
 import { END, START, scan } from "./scan.ts";
 import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
-import { flushNow, noteRendered, scheduleFlush } from "./scheduler.ts";
-import { isServerRender } from "./ssr.ts";
+import { flushNow, flushRenders, noteRendered, reportError, scheduleFlush } from "./scheduler.ts";
+import { isServerRender, PendingTaskEvent } from "./ssr.ts";
 import { HOT, SERVER_RENDER } from "./flags.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
@@ -21,6 +21,8 @@ export interface CompiledTemplate extends Plan {
   lazy?: readonly number[];
   /** Filled on first use. */
   prepared?: Prepared;
+  /** With lazy elements: a loader for each element the template holds, run on first use. */
+  elements?: Record<string, () => Promise<unknown>>;
 }
 
 export class TemplateResult {
@@ -156,8 +158,21 @@ interface Prepared {
 }
 
 /** Called by code the Vite plugin generates for an `html` template. */
-export function compiled(html: string, parts: PartPlan[], single: 0 | 1, lazy?: number[]): CompiledTemplate {
-  return { html, parts, single, lazy, __compiled: true };
+export function compiled(html: string, parts: PartPlan[], single: 0 | 1, lazy?: number[], elements?: Record<string, () => Promise<unknown>>): CompiledTemplate {
+  return { html, parts, single, lazy, elements, __compiled: true };
+}
+
+const requested = new Set<string>();
+
+/** Load the modules of the elements a template holds that are not defined yet. They render empty until their
+ * module defines them, then upgrade in place. A server render waits for them. */
+function loadElements(elements: Record<string, () => Promise<unknown>>) {
+  for (const tag in elements) {
+    if (requested.has(tag) || customElements.get(tag)) continue;
+    requested.add(tag);
+    const loaded = elements[tag]().catch((error) => reportError(error, null));
+    if (SERVER_RENDER && isServerRender()) document.dispatchEvent(new PendingTaskEvent(loaded.then(() => flushRenders())));
+  }
 }
 
 const lazyOf = (result: TemplateResult) => result.strings.lazy;
@@ -176,6 +191,7 @@ const byContent = new Map<string, Prepared>();
 
 function prepare(key: CompiledTemplate): Prepared {
   if (key.prepared) return key.prepared;
+  if (key.elements) loadElements(key.elements);
   if (!HOT) return (key.prepared = prepareNew(key));
   const content = `${key.html}\0${JSON.stringify(key.parts)}`;
   let p = byContent.get(content);

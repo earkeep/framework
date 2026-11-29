@@ -49,6 +49,10 @@ export const TOKEN = Symbol("earkeep.token");
 /** By container module: the classes it builds when it is not the root. */
 const buildsByModule = new Map<string, Set<string>>();
 
+export function registerMaker(token: string, make: Make) {
+  makers.set(token, make);
+}
+
 export function registerMakers(make: Record<string, Make>, elementScoped: string[], aliasMap: Record<string, string>, builds: Record<string, string[]>) {
   for (const [token, fn] of Object.entries(make)) makers.set(token, fn);
   for (const [file, list] of Object.entries(builds)) buildsByModule.set(file, new Set(list));

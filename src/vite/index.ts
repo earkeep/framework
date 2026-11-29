@@ -21,6 +21,9 @@ export interface EarkeepOptions {
    * default true. With false the build leaves out hydration, state handover and the pending-task
    * events, and \`isServerRender()\` is always false. */
   serverRender?: boolean;
+  /** Load each element's module when a template first holds it, instead of every element up front, so the
+   * app's chunks follow what it shows. An element renders empty until its module has loaded. Default false. */
+  lazyElements?: boolean;
   /** Prepare \`html\` templates at build time instead of in the browser, default true. */
   compileTemplates?: boolean;
   /** View-model interfaces that an ancestor provides as the page runs (an
@@ -180,7 +183,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         const a = get().analysis();
         signature = wiringSignature(a, (f) => get().fileKey(f));
         if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
-        return registryModule(a, (f) => get().fileKey(f));
+        return registryModule(a, (f) => get().fileKey(f), options.lazyElements ? lazyPlan(a) : null);
       }
       if (id === RESOLVED_STORIES) return storiesModule(get().analysis(), config.command === "serve");
       if (id === RESOLVED_GALLERY && gallery) {
@@ -210,7 +213,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!inSources && !usesValue) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(resolve(file), classShapes(file, code));
-      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction });
+      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction, lazy: options.lazyElements ? lazyPlan(p.analysis()) : null });
       if (result.error) this.error(result.error);
       return result.code === code ? null : { code: result.code, map: null };
     },
@@ -300,7 +303,44 @@ function buildsBelow(a: Analysis, providerTokens: Set<string>): string[] {
   return out;
 }
 
-function registryModule(a: Analysis, fileKey: (file: string) => string): string {
+/** With lazy elements: which elements and classes something loads on its own, so the registry need not. */
+interface LazyPlan {
+  /** Component files by tag. */
+  tagFiles: Map<string, string>;
+  /** Classes whose modules what depends on them imports: the ViewModels of elements, what those depend on, and
+   * what containers need. */
+  loaded: Set<string>;
+}
+
+const lazyPlans = new WeakMap<Analysis, LazyPlan>();
+
+function lazyPlan(a: Analysis): LazyPlan {
+  let plan = lazyPlans.get(a);
+  if (plan) return plan;
+  const loaded = new Set<string>();
+  const load = (token: string) => {
+    const cls = a.aliases.get(token) ?? token;
+    const recipe = a.recipes.get(cls);
+    if (!recipe || loaded.has(cls)) return;
+    loaded.add(cls);
+    for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
+  };
+  for (const c of a.components) if (c.vmToken) load(c.vmToken);
+  for (const c of a.containers.values()) {
+    for (const pr of c.providers) for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
+    c.eager.forEach(load);
+  }
+  plan = { tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])), loaded };
+  lazyPlans.set(a, plan);
+  return plan;
+}
+
+/** The module that defines the class a token is built as, when the containers build it. */
+function classFile(a: Analysis, token: string): string | undefined {
+  return a.recipes.get(a.aliases.get(token) ?? token)?.cls.file;
+}
+
+function registryModule(a: Analysis, fileKey: (file: string) => string, lazy: LazyPlan | null = null): string {
   const lines = [`import { __ekRegistry } from ${JSON.stringify(INTERNAL)};`];
   const names = new Map<ClassInfo, string>();
   const importClass = (cls: ClassInfo) => {
@@ -312,10 +352,15 @@ function registryModule(a: Analysis, fileKey: (file: string) => string): string 
     }
     return name;
   };
-  const components = a.components.filter((c) => c.cls.exported).map((c) => importClass(c.cls));
+  // With lazy elements, only the root: templates load the elements they hold, and code that makes an element
+  // imports its module, which defines it.
+  const components = a.components
+    .filter((c) => c.cls.exported && (!lazy || c === a.root))
+    .map((c) => importClass(c.cls));
   // A class with a parameter nothing can inject is never built automatically (a provider builds it).
   const buildable = [...a.recipes.values()].filter((r) => !r.deps.some((d) => d.kind === "unresolved"));
-  const make = buildable.map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
+  // With lazy elements, a class registers itself from its module, which what depends on it loads.
+  const make = buildable.filter((r) => !lazy?.loaded.has(r.cls.token)).map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
   const perElement = buildable.filter((r) => r.deps.some((d) => d.kind === "props")).map((r) => r.cls.token);
   let root = "null";
   if (a.root) {
@@ -492,7 +537,7 @@ function readsNothing(e: ts.Expression): boolean {
 }
 
 /** `html` tagged templates → `__ekHtml(__ekT0, [values])`, with the markup scanned and planned now instead of at runtime. */
-function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>): string | undefined {
+function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, lazy: LazyPlan | null): string | undefined {
   const local = new Set<string>();
   for (const st of source.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "@earkeep/framework") continue;
@@ -521,8 +566,15 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       }
       const name = `__ekT${hoisted.length}`;
       const expressions = ts.isNoSubstitutionTemplateLiteral(tpl) ? [] : tpl.templateSpans.map((span) => span.expression);
-      const lazy = expressions.map((e) => (readsNothing(e) ? 0 : 1));
-      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${lazy.some(Boolean) ? `, ${JSON.stringify(lazy)}` : ""});`);
+      const thunks = expressions.map((e) => (readsNothing(e) ? 0 : 1));
+      // With lazy elements: a loader for each element of another module the template holds.
+      const loaders = lazy
+        ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
+            .filter((tag) => lazy.tagFiles.has(tag) && resolve(lazy.tagFiles.get(tag)!) !== resolve(file))
+            .map((tag) => `${JSON.stringify(tag)}: () => import(${JSON.stringify(lazy.tagFiles.get(tag))})`)
+        : [];
+      const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
+      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : thunks.some(Boolean) ? `, ${lazyArg}` : ""});`);
       helpers.add("__ekCompiled");
       helpers.add("__ekHtml");
       const start = node.getStart();
@@ -533,7 +585,7 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
         tpl.templateSpans.forEach((span, i) => {
           const last = i === tpl.templateSpans.length - 1;
           edits.push({ pos: span.expression.end, end: span.literal.end, text: last ? "])" : ", " });
-          if (lazy[i]) {
+          if (thunks[i]) {
             // A thunk: the part evaluates it in its own reactive scope.
             edits.push({ pos: span.expression.getStart(), text: "() => (" });
             edits.push({ pos: span.expression.end, text: ")" });
@@ -550,13 +602,22 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
   return error;
 }
 
-function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean, options: { compileTemplates: boolean; hot: boolean }): { code: string; error?: string } {
+function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean, options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null }): { code: string; error?: string } {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const edits: Edit[] = [];
   const helpers = new Set<string>();
   const instrumented = new Set<string>();
   const program = p.program();
   const typed = program.getSourceFile(resolve(file));
+
+  /** With lazy elements: load the module of the class a token is built as. */
+  const imported = new Set<string>();
+  const importClassOf = (token: string) => {
+    const target = classFile(a, token);
+    if (!target || resolve(target) === resolve(file) || imported.has(target)) return;
+    imported.add(target);
+    edits.push({ pos: 0, text: `import ${JSON.stringify(target)};\n` });
+  };
 
   if (inSources) {
     const visit = (node: ts.Node) => {
@@ -589,14 +650,27 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
         helpers.add("__ekComponent");
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
         edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)}${readonlyArg});` });
+        // With lazy elements, an element loads its ViewModel's class: nothing else imports it.
+        if (options.lazy && component.vmToken) importClassOf(component.vmToken);
       } else if (!isComponent) {
         helpers.add("__ekObservable");
         edits.push({ pos: node.end, text: `\n${name} = __ekObservable(${name}, ${JSON.stringify(info.token)}${readonlyArg});` });
+        const recipe = a.recipes.get(info.token);
+        if (options.lazy?.loaded.has(info.token) && recipe) {
+          // The class says how to build it, and loads the classes it depends on, as the registry did.
+          helpers.add("__ekMake");
+          edits.push({ pos: node.end, text: `\n__ekMake(${JSON.stringify(info.token)}, (c, p) => new ${name}(${depsCode(recipe.deps, "p")}));` });
+          for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
+        }
       }
     };
     visit(source);
 
     const container = a.containers.get(resolve(file));
+    if (container && options.lazy) {
+      for (const pr of container.providers) for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
+      container.eager.forEach(importClassOf);
+    }
     if (container) {
       if (container.layerFile) edits.push({ pos: 0, text: `import * as __ekLayer from ${JSON.stringify(container.layerFile)};\n` });
       // Each provider is called through its module, so an export under another name works too.
@@ -632,7 +706,7 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
     return false;
   }
 
-  if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers);
+  if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers, options.lazy);
   if (inSources && options.hot && !a.containers.has(resolve(file)) && hotSwappable(source, instrumented)) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });
   }

@@ -2,7 +2,7 @@
 import { computeGetters, observeInstance } from "./reactivity.ts";
 import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
 export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
-import { registerMakers, TOKEN, type ContainerModule, type Make } from "./container.ts";
+import { registerMaker, registerMakers, TOKEN, type ContainerModule, type Make } from "./container.ts";
 import { HOT } from "./flags.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
@@ -82,7 +82,27 @@ export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, 
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
   setReadonly(ctor, readonly, fields);
   defineComponent(ctor as never, meta);
-  return HOT ? hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor) : ctor;
+  const use = HOT ? hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor) : ctor;
+  define(use as unknown as CustomElementConstructor);
+  return use;
+}
+
+/** After a class the containers may build, in its own module: how to build it. Only with lazy elements, where
+ * the registry does not import every class; the module is loaded by what depends on it. */
+export function __ekMake(token: string, make: Make) {
+  registerMaker(token, make);
+}
+
+/** Elements loaded before the registry ran, defined once it has. */
+const pending: CustomElementConstructor[] = [];
+let ready = false;
+
+/** Define an element as soon as the registry has run: an element defined in the page connects at once, and asks
+ * for its ViewModel, which needs the wiring the registry holds. */
+function define(ctor: CustomElementConstructor) {
+  if (!ready) return void pending.push(ctor);
+  const tag = metaOf(ctor)?.tag;
+  if (tag && !customElements.get(tag)) customElements.define(tag, ctor);
 }
 
 export interface StoriesEntry {
@@ -109,10 +129,9 @@ export function __ekRegistry(input: {
 }) {
   registerMakers(input.make, input.perElement, input.aliases, input.builds);
   registry.root = input.root;
-  for (const component of input.components) {
-    const tag = metaOf(component)?.tag;
-    if (tag && !customElements.get(tag)) customElements.define(tag, component);
-  }
+  ready = true;
+  // The components the registry imported defined themselves as their modules ran, waiting for this.
+  for (const component of [...input.components, ...pending.splice(0)]) define(component);
 }
 
 const storiesListeners = new Set<() => void>();
