@@ -1,6 +1,7 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
-import { render as renderTemplate, unrender, type Template } from "./template.ts";
-import { noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { render as renderTemplate, renderedRange, SLOT_HOST, unrender, type Template } from "./template.ts";
+import { COMMIT, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { LightSlots } from "./slots.ts";
 import { isServerRender } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
@@ -139,6 +140,7 @@ abstract class BaseElement extends HTMLElement {
       this.#connected = false;
       live.delete(this);
       stopObserver(this.#observer);
+      this.#slots?.stop();
       if (this.#shadowRoot || !(this.constructor as typeof BaseElement).shadow) unrender(this.renderRoot);
       this.#options = null;
       this.teardown();
@@ -207,10 +209,20 @@ abstract class BaseElement extends HTMLElement {
       // Events are delegated to the root the template's elements live in: this element's shadow root, or the
       // tree this element is in.
       this.#options ??= { host: this, delegate: root instanceof ShadowRoot ? root : this.getRootNode() };
+      // Light DOM: the children it was given before its first render are its
+      // content for its `<slot>`s (slots.ts).
+      if (root === this && !this.#slots && !renderedRange(this)) this.#slots = new LightSlots(this);
       untracked(() => renderTemplate(result, root, this.#options!));
       noteRendered(this);
     });
   };
+
+  #slots: LightSlots | null = null;
+
+  /** As a render commits: the given content into the `<slot>`s the templates drew (slots.ts). */
+  [COMMIT]() {
+    if ((this as { [SLOT_HOST]?: boolean })[SLOT_HOST]) this.#slots?.fill();
+  }
 
   /** Called after each render has committed, the DOM up to date, tracking
    * nothing: for what must measure or touch the DOM once drawn (place a

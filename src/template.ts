@@ -155,7 +155,12 @@ interface Prepared {
   single: Element | null;
   /** For each spec, child indexes from the root (`single` or `clone`) to its node. */
   paths: number[][];
+  /** The template holds a `<slot>`: its host's children go into it (slots.ts). */
+  slots: boolean;
 }
+
+/** Set on a host whose templates hold a `<slot>`, which its element then fills (slots.ts). */
+export const SLOT_HOST = Symbol.for("earkeep.slotHost");
 
 /** Called by code the Vite plugin generates for an `html` template. */
 export function compiled(html: string, parts: PartPlan[], single: 0 | 1, lazy?: number[], elements?: Record<string, () => Promise<unknown>>): CompiledTemplate {
@@ -224,7 +229,7 @@ function prepareNew(key: CompiledTemplate): Prepared {
     if (DEV && (marker?.nodeType !== 8 || (marker as Comment).data !== START)) throw new Error(`Template part ${index} is not on a marker: ${key.html}`);
     marker!.parentNode!.insertBefore(document.createTextNode(""), marker!.nextSibling);
   }
-  return { template, specs, offsets, clone, single, paths };
+  return { template, specs, offsets, clone, single, paths, slots: !!template.content.querySelector("slot") };
 }
 
 function nodeAt(root: Node, path: readonly number[]): Node | null {
@@ -522,7 +527,8 @@ class TemplateInstance {
 
   /** Clone the template; returns the node to insert (the root element, or a fragment). */
   create(): Node {
-    const { specs, paths, single, clone } = this.prepared;
+    const { specs, paths, single, clone, slots } = this.prepared;
+    if (slots && this.options.host) (this.options.host as { [SLOT_HOST]?: boolean })[SLOT_HOST] = true;
     const root = (single ?? clone).cloneNode(true);
     // Walk to each part's node, continuing from the previous part's path.
     const stack = walkStack;
@@ -1297,6 +1303,12 @@ export function render(value: unknown, container: Element | ShadowRoot | Documen
     roots.set(container, part);
   }
   part.set(value);
+}
+
+/** The markers around what was rendered into `container`, if anything was. */
+export function renderedRange(container: Node): [Comment, Comment] | null {
+  const part = roots.get(container);
+  return part?.start && part.end ? [part.start, part.end] : null;
 }
 
 /** Dispose refs of what was rendered into `container`. */

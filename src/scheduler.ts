@@ -23,22 +23,29 @@ export function scheduleFlush(part: Flushable) {
   if (!scheduled) scheduled = Promise.resolve().then(run);
 }
 
+/** What an element does as its render commits, before `rendered()`: fill its slots (slots.ts). */
+export const COMMIT = Symbol.for("earkeep.commit");
+
+type Drawn = { rendered?(): void; [COMMIT]?(): void };
+
 /** Hosts drawn in the run under way, whose `rendered()` comes once it is done. */
-const drawn = new Set<{ rendered?(): void }>();
+const drawn = new Set<Drawn>();
 let running = false;
 
 /** A host's template committed (a whole render, or one part of it): its
  * `rendered()` runs once the run under way is done, or now outside one. */
+
 export function noteRendered(host: unknown) {
-  const h = host as { rendered?(): void } | null;
-  if (!h || typeof h.rendered !== "function") return;
+  const h = host as Drawn | null;
+  if (!h || (typeof h.rendered !== "function" && typeof h[COMMIT] !== "function")) return;
   if (running) drawn.add(h);
   else callRendered(h);
 }
 
-function callRendered(host: { rendered?(): void }) {
+function callRendered(host: Drawn) {
   const previous = pauseTracking();
   try {
+    host[COMMIT]?.();
     host.rendered?.();
   } catch (error) {
     reportError(error);
