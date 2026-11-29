@@ -269,12 +269,23 @@ export class ContainerImpl implements Container, Deps {
     return result;
   }
 
+  /** The elements whose asking is being answered, innermost last: what a
+   * class taking `Props` reached through a dependency is built for. */
+  private requesters: (HTMLElement | null)[] = [];
+
   private get(token: string, requester: HTMLElement | null): unknown {
     if (this.stopped) throw new Error("This container has stopped");
     const provider = this.providers.get(token);
     if (provider) {
       if (this.instances.has(token)) return this.instances.get(token);
-      const [result, deps] = this.collect(`provider for ${nameOf(token)}`, () => provider(this));
+      this.requesters.push(requester);
+      let built: [unknown, unknown[]];
+      try {
+        built = this.collect(`provider for ${nameOf(token)}`, () => provider(this));
+      } finally {
+        this.requesters.pop();
+      }
+      const [result, deps] = built;
       const instance = observeMock(result);
       this.instances.set(token, instance);
       if (instance && typeof instance === "object") this.track(instance as object, token, deps);
@@ -283,7 +294,13 @@ export class ContainerImpl implements Container, Deps {
     const cls = classOf(token);
     const scoped = perElement.has(cls);
     if (!scoped && this.instances.has(cls)) return this.instances.get(cls);
-    const instance = this.construct(cls, requester ? propsOf(requester) : reactive({}));
+    this.requesters.push(requester);
+    let instance: object;
+    try {
+      instance = this.construct(cls, requester ? propsOf(requester) : reactive({}));
+    } finally {
+      this.requesters.pop();
+    }
     if (!scoped) {
       this.instances.set(cls, instance);
       this.track(instance, cls, builtInfo.get(instance)?.deps ?? []);
@@ -315,7 +332,9 @@ export class ContainerImpl implements Container, Deps {
   }
 
   dep(token: string): unknown {
-    const value = this.require(token, null, this.by);
+    // Asked for while answering an element: built for that element too, so a
+    // class taking Props behind a provider gets its props.
+    const value = this.require(token, this.requesters[this.requesters.length - 1] ?? null, this.by);
     this.frames[this.frames.length - 1]?.push(value);
     return value;
   }

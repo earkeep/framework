@@ -243,4 +243,13 @@ describe("override", () => {
     expect(container.resolve(EditorSelection)?.editing).toBeNull();
     await container.stop();
   });
+
+  it("gives a class taking Props, built as a provider's dependency, the props of the element that asked", async () => {
+    const el = mount<HTMLElement & { label: string }>("x-props-root", (e) => (e.label = "given"));
+    await settle();
+    expect(el.querySelector(".label")?.textContent).toBe("given");
+    el.label = "changed";
+    await settle();
+    expect(el.querySelector(".label")?.textContent).toBe("changed");
+  });
 });
