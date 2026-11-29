@@ -568,28 +568,33 @@ export class UndoModel {
 }</code></pre>
 
 <h3>Compilation</h3>
-<p>The Vite plugin reads the code with the TypeScript compiler: it finds the implementations of every interface, and the constructor parameter types of every class and the ViewModel type of every view element. It writes what it found as data, so the browser never needs type information. A linked container module gets a description of its providers and of the models to start with it:</p>
+<p>The Vite plugin reads the code with the TypeScript compiler: it finds the implementations of every interface, and the constructor parameter types of every class and the ViewModel type of every view element. It writes what it found as code, so the browser never needs type information and never interprets a description of the wiring. A linked container module gets a call for each of its providers and the models to start with it:</p>
 <p class="file">appended to src/TodoApp.container.ts</p>
 <pre><code>export const __ekContainer = {
   file: "TodoApp.container",
   providers: [
-    { name: "config", token: "config#Config", deps: [] },
-    { name: "todoApi", token: "todos/TodoModel#TodoApi", deps: [{ kind: "token", token: "todos/HttpTodoApi" }] },
+    { token: "config#Config", make: (c, m) =&gt; m["config"]() },
+    { token: "todos/TodoModel#TodoApi", make: (c, m) =&gt; m["todoApi"](c.dep("todos/HttpTodoApi")) },
   ],
   <span class="c">// startable models the elements of this container need, started with it</span>
   eager: ["todos/TodoModel"],
 };</code></pre>
-<p>A generated registry module, added to <code>index.html</code>, defines every element and lists how to build every class:</p>
+<p>A generated registry module, added to <code>index.html</code>, defines every element and says how to build every class the containers may build on their own:</p>
 <p class="file">virtual:earkeep/registry (simplified)</p>
 <pre><code>__ekRegistry({
   components: [TodoApp, TodoList, TodoItem, …],
-  recipes: [
-    { token: "todos/TodoModel", ctor: TodoModel, deps: [{ kind: "token", token: "todos/TodoModel#TodoApi" }] },
-    { token: "todos/TodoItemViewModel", ctor: TodoItemViewModel, deps: [{ kind: "props" }, { kind: "token", token: "todos/TodoModel" }] },
-  ],
+  make: {
+    "todos/TodoModel": (c, p) =&gt; new TodoModel(c.dep("todos/TodoModel#TodoApi")),
+    "todos/TodoItemViewModel": (c, p) =&gt; new TodoItemViewModel(p, c.dep("todos/TodoModel")),
+  },
+  <span class="c">// built once per element that asks, because they take its props</span>
+  perElement: ["todos/TodoItemViewModel"],
   aliases: { "todos/TodoList#TodoListViewModel": "todos/TodoListViewModel" },
+  <span class="c">// by nested container: the classes it builds, those that need one of its providers</span>
+  builds: {},
   root: { tag: "x-todo-app", module: rootContainer },
 });</code></pre>
+<p>A class with a parameter nothing can inject (a <code>string</code>, say) is left out: only a provider builds it, and the registry does not import it, so it can stay in a chunk the app loads later.</p>
 <p>At runtime a container builds each instance the first time it is asked for, in the container that owns its dependencies.</p>
 <p>Wiring problems are build errors, shown both in the dev server overlay and by <code>vite build</code>:</p>
 <ul>

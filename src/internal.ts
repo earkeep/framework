@@ -2,7 +2,7 @@
 import { computeGetters, observeInstance } from "./reactivity.ts";
 import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
 export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
-import { registerRecipes, TOKEN, type ContainerModule, type Recipe } from "./container.ts";
+import { registerMakers, TOKEN, type ContainerModule, type Make } from "./container.ts";
 import { HOT } from "./flags.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
@@ -98,14 +98,16 @@ interface RegistryState {
 
 export const registry: RegistryState = { root: null, stories: null };
 
-/** The generated registry: recipes for every class, then every custom element is defined. */
+/** The generated registry: how to build every class, then every custom element is defined. */
 export function __ekRegistry(input: {
   components: CustomElementConstructor[];
-  recipes: Recipe[];
+  make: Record<string, Make>;
+  perElement: string[];
+  builds: Record<string, string[]>;
   aliases: Record<string, string>;
   root: { tag: string; module: ContainerModule | undefined } | null;
 }) {
-  registerRecipes(input.recipes, input.aliases);
+  registerMakers(input.make, input.perElement, input.aliases, input.builds);
   registry.root = input.root;
   for (const component of input.components) {
     const tag = metaOf(component)?.tag;

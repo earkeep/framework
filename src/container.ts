@@ -8,32 +8,25 @@ export type Token<T = unknown> = string & { readonly __type?: T };
 /** A module whose exports are provider functions. The plugin replaces it with the generated container. */
 export type ContainerModule = { readonly [provider: string]: (...deps: never[]) => unknown };
 
-export type DepSpec =
-  | { kind: "token"; token: string }
-  | { kind: "props" }
-  | { kind: "lazy"; token: string }
-  | { kind: "factory"; token: string }
-  | { kind: "unresolved"; text: string };
-
-export interface Recipe {
-  token: string;
-  ctor: new (...args: unknown[]) => object;
-  deps: DepSpec[];
+/** What generated code asks the container for while it builds an instance. */
+export interface Deps {
+  /** A dependency of the instance being built. */
+  dep(token: string): unknown;
+  lazy(token: string): { get(): unknown };
+  factory(token: string): { create(props: object): object };
+  /** The container's props, for a provider that takes `Props`. */
+  readonly props: object;
 }
 
-interface ProviderMeta {
-  name: string;
-  token: string;
-  deps: DepSpec[];
-  layer?: boolean;
-}
+/** Builds an instance of a class, written by the plugin: `(c, p) => new TodoList(c.dep("…"), p)`. */
+export type Make = (c: Deps, props: object) => object;
 
 /** Written by the plugin into every linked container module. */
 export interface ContainerMeta {
-  providers: ProviderMeta[];
+  /** Each provider, as a call of the module's function with its dependencies. */
+  providers: { token: string; make(c: Deps, module: Record<string, (...args: unknown[]) => unknown>): unknown }[];
   /** Startable classes that may live in this container, built and started eagerly. */
   eager: string[];
-  layer?: Record<string, unknown>;
   file: string;
 }
 
@@ -47,15 +40,20 @@ export interface Binding<T = unknown> {
 
 // Registry, filled in by the generated registry module.
 
-const recipes = new Map<string, Recipe>();
+const makers = new Map<string, Make>();
+/** Classes built once per element that asks, because they take its props. */
+const perElement = new Set<string>();
 const aliases = new Map<string, string>();
-const needsCache = new Map<string, Set<string>>();
 export const TOKEN = Symbol("earkeep.token");
 
-export function registerRecipes(list: Recipe[], aliasMap: Record<string, string>) {
-  for (const r of list) recipes.set(r.token, r);
+/** By container module: the classes it builds when it is not the root. */
+const buildsByModule = new Map<string, Set<string>>();
+
+export function registerMakers(make: Record<string, Make>, elementScoped: string[], aliasMap: Record<string, string>, builds: Record<string, string[]>) {
+  for (const [token, fn] of Object.entries(make)) makers.set(token, fn);
+  for (const [file, list] of Object.entries(builds)) buildsByModule.set(file, new Set(list));
+  for (const token of elementScoped) perElement.add(token);
   for (const [k, v] of Object.entries(aliasMap)) aliases.set(k, v);
-  needsCache.clear();
 }
 
 export function tokenOf(target: unknown): string | undefined {
@@ -63,24 +61,10 @@ export function tokenOf(target: unknown): string | undefined {
   return (target as Record<symbol, string> | undefined)?.[TOKEN];
 }
 
-const recipeFor = (token: string) => recipes.get(aliases.get(token) ?? token);
-/** A class with a parameter nothing can inject is never built automatically (a provider builds it). */
-const buildable = (recipe: Recipe | undefined) => !!recipe && !recipe.deps.some((d) => d.kind === "unresolved");
-
-/** Every token `token` depends on, transitively, through auto-bound classes. */
-function needs(token: string): Set<string> {
-  let set = needsCache.get(token);
-  if (set) return set;
-  set = new Set([token]);
-  needsCache.set(token, set);
-  const alias = aliases.get(token);
-  if (alias) for (const t of needs(alias)) set.add(t);
-  const recipe = recipes.get(token);
-  for (const dep of recipe?.deps ?? []) {
-    if (dep.kind === "token" || dep.kind === "lazy" || dep.kind === "factory") for (const t of needs(dep.token)) set.add(t);
-  }
-  return set;
-}
+/** The class a token is built as: itself, or the one class implementing the interface. */
+const classOf = (token: string) => aliases.get(token) ?? token;
+/** A short name for messages. */
+const nameOf = (token: string) => token.slice(token.lastIndexOf("#") + 1);
 
 // Events.
 
@@ -205,8 +189,12 @@ export interface ContainerOptions {
   element?: Element;
 }
 
-export class ContainerImpl implements Container {
-  private providers = new Map<string, { fn: (...args: unknown[]) => unknown; deps: DepSpec[] }>();
+export class ContainerImpl implements Container, Deps {
+  private providers = new Map<string, (c: Deps) => unknown>();
+  /** The dependencies of each instance being built, innermost last, for start order. */
+  private frames: unknown[][] = [];
+  /** Who is being built, innermost last, for messages. */
+  private building: string[] = [];
   private instances = new Map<string, unknown>();
   private built: Built[] = [];
   private overrides: Map<string, Binding>;
@@ -227,10 +215,8 @@ export class ContainerImpl implements Container {
     const meta = (options.module as unknown as { __ekContainer?: ContainerMeta } | undefined)?.__ekContainer;
     this.meta = meta;
     if (options.module && !meta) throw new Error("This container module was not processed by the Earkeep Vite plugin");
-    for (const p of meta?.providers ?? []) {
-      const source = (p.layer ? meta!.layer : options.module) as Record<string, (...args: unknown[]) => unknown>;
-      this.providers.set(p.token, { fn: source[p.name], deps: p.deps });
-    }
+    const module = options.module as unknown as Record<string, (...args: unknown[]) => unknown>;
+    for (const p of meta?.providers ?? []) this.providers.set(p.token, (c) => p.make(c, module));
     if (options.element) {
       const probe = probeFrom(options.element);
       for (const [token, binding] of probe.overrides) if (!this.overrides.has(token)) this.overrides.set(token, binding);
@@ -254,10 +240,9 @@ export class ContainerImpl implements Container {
   /** Whether this container builds `token` rather than leaving it to the containers above. */
   private builds(token: string): boolean {
     if (this.providers.has(token)) return true;
-    if (!buildable(recipeFor(token))) return false;
-    if (this.isRoot) return true;
-    for (const t of needs(aliases.get(token) ?? token)) if (this.providers.has(t)) return true;
-    return false;
+    const cls = classOf(token);
+    // Not the root: only classes that need one of its providers, through the classes they depend on.
+    return makers.has(cls) && (this.isRoot || !!buildsByModule.get(this.meta?.file ?? "")?.has(cls));
   }
 
   /** Answer `token` here, or NOT_FOUND to let it go on to the containers above. */
@@ -285,58 +270,71 @@ export class ContainerImpl implements Container {
     const provider = this.providers.get(token);
     if (provider) {
       if (this.instances.has(token)) return this.instances.get(token);
-      const args = provider.deps.map((d) => this.dep(d, null, `provider for ${token}`));
-      const instance = observeMock(provider.fn(...args));
+      const [result, deps] = this.collect(`provider for ${nameOf(token)}`, () => provider(this));
+      const instance = observeMock(result);
       this.instances.set(token, instance);
-      if (instance && typeof instance === "object") this.track(instance as object, token, args);
+      if (instance && typeof instance === "object") this.track(instance as object, token, deps);
       return instance;
     }
-    const classToken = aliases.get(token) ?? token;
-    const recipe = recipes.get(classToken)!;
-    const perElement = recipe.deps.some((d) => d.kind === "props");
-    if (!perElement && this.instances.has(classToken)) return this.instances.get(classToken);
-    const instance = this.construct(recipe, requester ? propsOf(requester) : reactive({}));
-    if (!perElement) {
-      this.instances.set(classToken, instance);
-      this.track(instance, classToken, builtInfo.get(instance)?.deps ?? []);
+    const cls = classOf(token);
+    const scoped = perElement.has(cls);
+    if (!scoped && this.instances.has(cls)) return this.instances.get(cls);
+    const instance = this.construct(cls, requester ? propsOf(requester) : reactive({}));
+    if (!scoped) {
+      this.instances.set(cls, instance);
+      this.track(instance, cls, builtInfo.get(instance)?.deps ?? []);
     }
     return instance;
   }
 
-  private construct(recipe: Recipe, props: object): object {
-    const args = recipe.deps.map((d) => this.dep(d, props, recipe.ctor.name));
-    const instance = new recipe.ctor(...args);
-    builtInfo.set(instance, { instance, token: recipe.token, deps: args.filter((a): a is object => !!a && typeof a === "object" && builtInfo.has(a)), started: false, scope: [] });
+  private construct(cls: string, props: object): object {
+    const [instance, deps] = this.collect(nameOf(cls), () => makers.get(cls)!(this, props));
+    builtInfo.set(instance, { instance, token: cls, deps: deps.filter((a): a is object => !!a && typeof a === "object" && builtInfo.has(a)), started: false, scope: [] });
     return instance;
   }
 
-  private dep(spec: DepSpec, props: object | null, by: string): unknown {
-    switch (spec.kind) {
-      case "props":
-        return props ?? this.props;
-      case "token":
-        return this.require(spec.token, null, by);
-      case "lazy": {
-        let cached: unknown;
-        let done = false;
-        return {
-          get: () => {
-            if (!done) {
-              cached = this.require(spec.token, null, by);
-              done = true;
-            }
-            return cached;
-          },
-        };
-      }
-      case "factory": {
-        const recipe = recipeFor(spec.token);
-        if (!recipe) throw new Error(`${by} needs Factory<${spec.token}>, which is not a class`);
-        return { create: (p: object) => this.construct(recipe, reactive({ ...p })) };
-      }
-      case "unresolved":
-        throw new Error(`${by} needs "${spec.text}", which nothing provides`);
+  /** Run `build`, noting the dependencies it asks for. */
+  private collect<T>(by: string, build: () => T): [T, unknown[]] {
+    const deps: unknown[] = [];
+    this.frames.push(deps);
+    this.building.push(by);
+    try {
+      return [build(), deps];
+    } finally {
+      this.frames.pop();
+      this.building.pop();
     }
+  }
+
+  private get by() {
+    return this.building[this.building.length - 1] ?? "";
+  }
+
+  dep(token: string): unknown {
+    const value = this.require(token, null, this.by);
+    this.frames[this.frames.length - 1]?.push(value);
+    return value;
+  }
+
+  lazy(token: string): { get(): unknown } {
+    const by = this.by;
+    let cached: unknown;
+    let done = false;
+    return {
+      get: () => {
+        if (!done) {
+          cached = this.require(token, null, by);
+          done = true;
+        }
+        return cached;
+      },
+    };
+  }
+
+  factory(token: string): { create(props: object): object } {
+    const cls = classOf(token);
+    if (!makers.has(cls)) throw new Error(`${this.by} needs Factory<${nameOf(token)}>, which is not a class`);
+    return { create: (p: object) => this.construct(cls, reactive({ ...p })) };
   }
 
   /** Remember an instance this container built, restore its server state and start it if the container runs. */

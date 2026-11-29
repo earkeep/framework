@@ -178,9 +178,9 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     load(id) {
       if (id === RESOLVED_REGISTRY) {
         const a = get().analysis();
-        signature = wiringSignature(a);
+        signature = wiringSignature(a, (f) => get().fileKey(f));
         if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
-        return registryModule(a);
+        return registryModule(a, (f) => get().fileKey(f));
       }
       if (id === RESOLVED_STORIES) return storiesModule(get().analysis(), config.command === "serve");
       if (id === RESOLVED_GALLERY && gallery) {
@@ -228,7 +228,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!file.endsWith(".ts") || !project.includes(file)) return;
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
-      const next = wiringSignature(a);
+      const next = wiringSignature(a, (f) => project!.fileKey(f));
       const before = shapes.get(file);
       const after = classShapes(file, await ctx.read());
       const structural = next !== signature || (before !== undefined && before !== after) || a.containers.has(file);
@@ -256,7 +256,51 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
 const deps = (list: DepSpec[]) => JSON.stringify(list.map((d) => (d.kind === "props" ? { kind: "props" } : d)));
 
-function registryModule(a: Analysis): string {
+/** The arguments of a constructor or provider call, each asked of the container `c`. */
+function depsCode(list: DepSpec[], props: string): string {
+  return list
+    .map((d) => {
+      switch (d.kind) {
+        case "props":
+          return props;
+        case "token":
+          return `c.dep(${JSON.stringify(d.token)})`;
+        case "lazy":
+          return `c.lazy(${JSON.stringify(d.token)})`;
+        case "factory":
+          return `c.factory(${JSON.stringify(d.token)})`;
+        case "unresolved":
+          throw new Error(`unresolved dependency ${d.text} has no code`);
+      }
+    })
+    .join(", ");
+}
+
+/** Classes `container` builds below the root: those that need one of its providers, through the classes they
+ * depend on (an interface counts as the one class implementing it). */
+function buildsBelow(a: Analysis, providerTokens: Set<string>): string[] {
+  const memo = new Map<string, Set<string>>();
+  const needs = (token: string): Set<string> => {
+    let set = memo.get(token);
+    if (set) return set;
+    set = new Set([token]);
+    memo.set(token, set);
+    const alias = a.aliases.get(token);
+    if (alias) for (const t of needs(alias)) set.add(t);
+    for (const dep of a.recipes.get(token)?.deps ?? []) {
+      if (dep.kind === "token" || dep.kind === "lazy" || dep.kind === "factory") for (const t of needs(dep.token)) set.add(t);
+    }
+    return set;
+  };
+  const out: string[] = [];
+  for (const r of a.recipes.values()) {
+    if (r.deps.some((d) => d.kind === "unresolved")) continue;
+    if ([...needs(r.cls.token)].some((t) => providerTokens.has(t))) out.push(r.cls.token);
+  }
+  return out;
+}
+
+function registryModule(a: Analysis, fileKey: (file: string) => string): string {
   const lines = [`import { __ekRegistry } from ${JSON.stringify(INTERNAL)};`];
   const names = new Map<ClassInfo, string>();
   const importClass = (cls: ClassInfo) => {
@@ -269,7 +313,10 @@ function registryModule(a: Analysis): string {
     return name;
   };
   const components = a.components.filter((c) => c.cls.exported).map((c) => importClass(c.cls));
-  const recipes = [...a.recipes.values()].map((r) => `{ token: ${JSON.stringify(r.cls.token)}, ctor: ${importClass(r.cls)}, deps: ${deps(r.deps)} }`);
+  // A class with a parameter nothing can inject is never built automatically (a provider builds it).
+  const buildable = [...a.recipes.values()].filter((r) => !r.deps.some((d) => d.kind === "unresolved"));
+  const make = buildable.map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
+  const perElement = buildable.filter((r) => r.deps.some((d) => d.kind === "props")).map((r) => r.cls.token);
   let root = "null";
   if (a.root) {
     if (a.root.containerFile) lines.push(`import * as root from ${JSON.stringify(a.root.containerFile)};`);
@@ -278,7 +325,9 @@ function registryModule(a: Analysis): string {
   lines.push(
     `__ekRegistry({`,
     `  components: [${components.join(", ")}],`,
-    `  recipes: [\n    ${recipes.join(",\n    ")}\n  ],`,
+    `  make: {\n    ${make.join(",\n    ")}\n  },`,
+    `  perElement: ${JSON.stringify(perElement)},`,
+    `  builds: ${JSON.stringify(Object.fromEntries([...a.containers].map(([file, c]) => [fileKey(file), buildsBelow(a, new Set(c.providers.map((pr) => pr.token)))]).filter(([, list]) => list.length)))},`,
     `  aliases: ${JSON.stringify(Object.fromEntries(a.aliases))},`,
     `  root: ${root},`,
     `});`,
@@ -287,10 +336,10 @@ function registryModule(a: Analysis): string {
 }
 
 /** Everything generated code depends on: the registry, the containers, the component metadata. */
-function wiringSignature(a: Analysis): string {
+function wiringSignature(a: Analysis, fileKey: (file: string) => string): string {
   return JSON.stringify({
     errors: a.errors,
-    registry: registryModule(a),
+    registry: registryModule(a, fileKey),
     containers: [...a.containers].map(([file, c]) => [file, c.providers.map((pr) => [pr.name, pr.token, deps(pr.deps), pr.layer]), c.eager, c.layerFile]),
     components: a.components.map((c) => [c.cls.file, c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
   });
@@ -549,15 +598,14 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
 
     const container = a.containers.get(resolve(file));
     if (container) {
-      const providers = container.providers.map((pr) => ({ name: pr.name, token: pr.token, deps: JSON.parse(deps(pr.deps)), layer: pr.layer || undefined }));
-      let layer = "undefined";
-      if (container.layerFile) {
-        edits.push({ pos: 0, text: `import * as __ekLayer from ${JSON.stringify(container.layerFile)};\n` });
-        layer = "__ekLayer";
-      }
+      if (container.layerFile) edits.push({ pos: 0, text: `import * as __ekLayer from ${JSON.stringify(container.layerFile)};\n` });
+      // Each provider is called through its module, so an export under another name works too.
+      const providers = container.providers.map(
+        (pr) => `{ token: ${JSON.stringify(pr.token)}, make: (c, m) => ${pr.layer ? "__ekLayer" : "m"}[${JSON.stringify(pr.name)}](${depsCode(pr.deps, "c.props")}) }`,
+      );
       edits.push({
         pos: code.length,
-        text: `\nexport const __ekContainer = { file: ${JSON.stringify(p.fileKey(file))}, providers: ${JSON.stringify(providers)}, eager: ${JSON.stringify(container.eager)}, layer: ${layer} };\n`,
+        text: `\nexport const __ekContainer = { file: ${JSON.stringify(p.fileKey(file))}, providers: [${providers.join(", ")}], eager: ${JSON.stringify(container.eager)} };\n`,
       });
     }
   }
