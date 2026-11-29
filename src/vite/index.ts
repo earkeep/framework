@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
@@ -22,7 +23,7 @@ export interface EarkeepOptions {
    * events, and \`isServerRender()\` is always false. */
   serverRender?: boolean;
   /** Load each element's module when a template first holds it, instead of every element up front, so the
-   * app's chunks follow what it shows. An element renders empty until its module has loaded. Default false. */
+   * app's chunks follow what it shows. An element renders empty until its module has loaded. Default true. */
   lazyElements?: boolean;
   /** Prepare \`html\` templates at build time instead of in the browser, default true. */
   compileTemplates?: boolean;
@@ -46,6 +47,10 @@ const REGISTRY_URL = "/@earkeep/registry";
 const RESOLVED_REGISTRY = "\0earkeep:registry";
 const RESOLVED_STORIES = "\0earkeep:stories";
 const GALLERY = "virtual:earkeep/gallery";
+/** Every element and every class the containers build, loaded at once: for tests and the gallery, which mount
+ * elements by tag. */
+const ELEMENTS = "virtual:earkeep/elements";
+const RESOLVED_ELEMENTS = "\0earkeep:elements";
 const RESOLVED_GALLERY = "\0earkeep:gallery";
 const ANNOTATIONS_API = "/__earkeep/annotations";
 const INTERNAL = "@earkeep/framework/internal";
@@ -175,6 +180,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (id === REGISTRY || id === REGISTRY_URL) return RESOLVED_REGISTRY;
       if (id === STORIES) return RESOLVED_STORIES;
       if (id === GALLERY) return RESOLVED_GALLERY;
+      if (id === ELEMENTS) return RESOLVED_ELEMENTS;
       return null;
     },
 
@@ -183,12 +189,18 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         const a = get().analysis();
         signature = wiringSignature(a, (f) => get().fileKey(f));
         if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
-        return registryModule(a, (f) => get().fileKey(f), options.lazyElements ? lazyPlan(a) : null);
+        return registryModule(a, (f) => get().fileKey(f), options.lazyElements !== false ? lazyPlan(a) : null);
+      }
+      if (id === RESOLVED_ELEMENTS) {
+        const a = get().analysis();
+        const files = new Set([...a.components.map((c) => c.cls.file), ...[...a.recipes.values()].map((r) => r.cls.file)]);
+        return [...files].map((f) => `import ${JSON.stringify(f)};`).join("\n");
       }
       if (id === RESOLVED_STORIES) return storiesModule(get().analysis(), config.command === "serve");
       if (id === RESOLVED_GALLERY && gallery) {
         return [
           `import "${REGISTRY}";`,
+          `import "${ELEMENTS}";`,
           `import "${STORIES}";`,
           `import { startGallery } from "@earkeep/framework/gallery-ui";`,
           `startGallery(${JSON.stringify({ route: gallery.route, picks: gallery.picks, annotations: true })});`,
@@ -213,7 +225,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!inSources && !usesValue) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(resolve(file), classShapes(file, code));
-      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction, lazy: options.lazyElements ? lazyPlan(p.analysis()) : null });
+      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction, lazy: options.lazyElements !== false ? lazyPlan(p.analysis()) : null });
       if (result.error) this.error(result.error);
       return result.code === code ? null : { code: result.code, map: null };
     },
@@ -321,7 +333,8 @@ function lazyPlan(a: Analysis): LazyPlan {
   const load = (token: string) => {
     const cls = a.aliases.get(token) ?? token;
     const recipe = a.recipes.get(cls);
-    if (!recipe || loaded.has(cls)) return;
+    // Only a provider builds a class with a parameter nothing can inject: its module imports it.
+    if (!recipe || loaded.has(cls) || recipe.deps.some((d) => d.kind === "unresolved")) return;
     loaded.add(cls);
     for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
   };
@@ -707,8 +720,17 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   }
 
   if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers, options.lazy);
-  if (inSources && options.hot && !a.containers.has(resolve(file)) && hotSwappable(source, instrumented)) {
+  const swappable = hotSwappable(source, instrumented);
+  if (inSources && options.hot && !a.containers.has(resolve(file)) && swappable) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });
+  }
+  if (inSources && options.hot && instrumented.size) {
+    // The runtime keeps the classes of a module that ran again unchanged, and reloads the page for one that changed
+    // but cannot be patched in place.
+    helpers.add("__ekModule");
+    const hash = createHash("sha1").update(code).digest("hex").slice(0, 12);
+    edits.push({ pos: 0, text: `__ekModule(${JSON.stringify(hash)}, ${swappable});\n` });
+    edits.push({ pos: code.length, text: `\n__ekModule(null);\n` });
   }
 
   if (helpers.size) edits.push({ pos: 0, text: `import { ${[...helpers].join(", ")} } from ${JSON.stringify(INTERNAL)};\n` });

@@ -26,8 +26,19 @@ function setReadonly(ctor: object, names: readonly string[] | undefined, fields?
 
 type AnyClass = abstract new (...args: never[]) => object;
 
-/** The first class seen for each token or tag. Hot updates patch it instead of replacing it. */
+/** The first class seen for each token or tag, and the source of the module it came from. Hot updates patch it
+ * instead of replacing it. */
 const canonical = new Map<string, AnyClass>();
+const sourceOf = new Map<string, string>();
+
+/** The module whose classes are being defined: set by the plugin's code around them in the dev server. */
+let current: { source: string; swappable: boolean } | null = null;
+
+/** Before a module's classes, in the dev server: a hash of its source, and whether its classes can be patched in
+ * place (they cannot when they use #private names). */
+export function __ekModule(source: string | null, swappable = true) {
+  current = source === null ? null : { source, swappable };
+}
 
 /** Copy methods, getters and statics of a re-executed class onto the one already in use. */
 function patch(target: AnyClass, source: AnyClass) {
@@ -46,9 +57,17 @@ function hotSwap<C extends AnyClass>(key: string, ctor: C): C {
   const previous = canonical.get(key);
   if (!previous) {
     canonical.set(key, ctor);
+    if (current) sourceOf.set(key, current.source);
     return ctor;
   }
   if (previous === ctor) return ctor;
+  // A module can run again without changing, when a module it imports changed: keep the class in use.
+  if (current && sourceOf.get(key) === current.source) return previous as C;
+  if (current) sourceOf.set(key, current.source);
+  if (current && !current.swappable) {
+    location.reload();
+    return previous as C;
+  }
   patch(previous, ctor);
   if (!refreshQueued) {
     refreshQueued = true;
