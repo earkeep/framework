@@ -3,10 +3,11 @@ import { assignedNodes } from "@earkeep/framework";
 import { SlotCard } from "../src/slots/SlotCard";
 import { SlotParent } from "../src/slots/SlotParent";
 import { SlotRelay } from "../src/slots/SlotRelay";
+import { SlotSwitch } from "../src/slots/SlotSwitch";
 import { mount, settle } from "./helpers";
 
 // Referenced so the modules load and define their elements.
-void [SlotCard, SlotParent, SlotRelay];
+void [SlotCard, SlotParent, SlotRelay, SlotSwitch];
 
 const card = (markup: string) =>
   mount("x-slot-card", (el) => {
@@ -90,7 +91,27 @@ describe("slots in light DOM", () => {
     await settle();
     expect(assignedNodes(slot)).toEqual([p]);
     expect(changes).toEqual(["default"]);
+  });
 
+  it("keeps what a parent's part straight in a slot shows next to it when the slot is filled again", async () => {
+    const sw = mount<SlotSwitch & HTMLElement>("x-slot-switch");
+    await settle();
+    expect(sw.querySelector(".body > p.a")).not.toBeNull();
+    sw.which = "b";
+    await settle();
+    expect(sw.querySelector(".body > p.b")).not.toBeNull();
+    expect(sw.querySelector("p.a")).toBeNull();
+    // The card draws its body again: the part's markers and what is now
+    // between them go back together.
+    sw.open = false;
+    await settle();
+    sw.open = true;
+    await settle();
+    expect(sw.querySelector(".body > p.b")).not.toBeNull();
+    expect(sw.querySelector(".empty")).toBeNull();
+    sw.which = "a";
+    await settle();
+    expect([...sw.querySelectorAll(".body > p")].map((p) => p.className)).toEqual(["a"]);
   });
 
   it("passes an element's own slot on into another's (re-projection)", async () => {

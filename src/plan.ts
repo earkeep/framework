@@ -57,11 +57,13 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
   const isMarker = (n: N | undefined, data: string) => n !== undefined && t.nodeType(n) === COMMENT && t.data(n) === data;
   condenseWhitespace(t, root);
 
-  // A part that is all an element holds needs no markers: the element bounds it.
+  // A part that is all an element holds needs no markers: the element bounds it. Not a custom element's:
+  // that draws its own content among the children it is given (its slots place them), which the part
+  // must leave alone.
   const sole = new Set<N>();
   const removeSoleMarkers = (parent: N) => {
     const children = t.children(parent);
-    if (t.nodeType(parent) === ELEMENT && children.length === 2 && isMarker(children[0], START) && isMarker(children[1], END)) {
+    if (t.nodeType(parent) === ELEMENT && !t.localName(parent).includes("-") && children.length === 2 && isMarker(children[0], START) && isMarker(children[1], END)) {
       t.removeChild(parent, children[0]);
       t.removeChild(parent, children[1]);
       sole.add(parent);

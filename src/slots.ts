@@ -24,8 +24,7 @@
 // An element with no `<slot>` in its templates leaves its children as they
 // are, as before slots: after its rendered content.
 
-import { renderedRange } from "./template.ts";
-import { END, START } from "./scan.ts";
+import { renderedRange, serverDrawn } from "./template.ts";
 
 /** Where a slot shows what it does, once it is placed: between two markers. */
 interface Placed {
@@ -37,6 +36,8 @@ interface Placed {
 
 const assigned = new WeakMap<HTMLSlotElement, Node[]>();
 const placed = new WeakMap<HTMLSlotElement, Placed>();
+/** A placed slot, by its start marker. */
+const slotAt = new WeakMap<Comment, HTMLSlotElement>();
 const slotsOf = new WeakMap<Element, LightSlots>();
 
 /** What is assigned to `slot`, in order: an element's children, as
@@ -73,7 +74,7 @@ function expand(node: Node): Node[] {
 /** The nodes an element was given, and the slots they go into. */
 export class LightSlots {
   /** The element's own children, in order: its content to assign. */
-  readonly nodes: Node[];
+  nodes: Node[];
   /** The slots its templates drew, placed. */
   #slots = new Set<HTMLSlotElement>();
   #observer: MutationObserver | null = null;
@@ -82,10 +83,7 @@ export class LightSlots {
   /** Takes `host`'s children as they are before its first render (none
    * when they are its server-rendered drawing, about to be adopted). */
   constructor(readonly host: HTMLElement) {
-    const first = host.firstChild;
-    const last = host.lastChild;
-    const serverRendered = first !== last && first?.nodeType === 8 && (first as Comment).data === START && last?.nodeType === 8 && (last as Comment).data === END;
-    this.nodes = serverRendered ? [] : [...host.childNodes];
+    this.nodes = serverDrawn(host) ? [] : [...host.childNodes];
     slotsOf.set(host, this);
   }
 
@@ -118,15 +116,50 @@ export class LightSlots {
       const end = document.createComment("/slot");
       slot.replaceWith(start, end);
       placed.set(slot, { start, end, fallback: false });
+      slotAt.set(start, slot);
       this.#slots.add(slot);
     }
     // In the order they are drawn: the first of a name takes its children.
     return [...this.#slots].sort((a, b) => (placed.get(a)!.start.compareDocumentPosition(placed.get(b)!.start) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   }
 
+  /** What each slot holds now, read off the page: a caller's part among the content has changed what is
+   * between its markers since (a node gone, another in its place), and that is what goes back when the
+   * slot is drawn again. A slot passed on in it stays that slot. */
+  #reread(): void {
+    const now = new Map<HTMLSlotElement, Node[]>();
+    for (const slot of this.#slots) {
+      const p = placed.get(slot);
+      if (!p || p.fallback) continue;
+      const nodes: Node[] = [];
+      for (let n = p.start.nextSibling; n && n !== p.end; n = n.nextSibling) {
+        const passed = n.nodeType === 8 ? slotAt.get(n as Comment) : undefined;
+        if (passed) {
+          nodes.push(passed);
+          n = placed.get(passed)!.end;
+        } else nodes.push(n);
+      }
+      now.set(slot, nodes);
+    }
+    if (!now.size) return;
+    const out: Node[] = [];
+    const done = new Set<HTMLSlotElement>();
+    for (const node of this.nodes) {
+      let into: HTMLSlotElement | undefined;
+      for (const slot of now.keys()) if (assigned.get(slot)?.includes(node)) into = slot;
+      if (!into) out.push(node);
+      else if (!done.has(into)) {
+        done.add(into);
+        out.push(...now.get(into)!);
+      }
+    }
+    this.nodes = out;
+  }
+
   /** Assign the given content to the slots as they are now drawn. */
   fill(): void {
     if (!this.#filled && !this.host.querySelector("slot")) return;
+    if (this.#filled) this.#reread();
     const slots = this.#ownSlots();
     if (!this.#filled) {
       this.#filled = true;

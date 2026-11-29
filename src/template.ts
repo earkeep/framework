@@ -552,6 +552,9 @@ class TemplateInstance {
         if (spec.sole) {
           part = new ChildPart(null, null, this.options, node);
         } else {
+          // A custom element given a part's content: what is in it is the caller's, never a server's drawing.
+          const parent = node.parentNode as Element | null;
+          if (parent?.localName?.includes("-")) givenParts.add(parent);
           const text = node.nextSibling as Text;
           part = new ChildPart(node as Comment, text.nextSibling as Comment, this.options);
           part.content = TEXT;
@@ -1281,6 +1284,18 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
 
 const roots = new WeakMap<Node, ChildPart>();
 
+/** Custom elements a client template gave a part of its own among their children. Their first render
+ * adopts nothing: a server's drawing never begins and ends with a caller's part markers. */
+const givenParts = new WeakSet<Node>();
+
+/** Whether `el`'s children start and end with markers of a server's drawing to adopt. */
+export function serverDrawn(el: Node): boolean {
+  if (!SERVER_RENDER || givenParts.has(el)) return false;
+  const first = el.firstChild;
+  const last = el.lastChild;
+  return !!first && !!last && first !== last && first.nodeType === 8 && (first as Comment).data === START && last.nodeType === 8 && (last as Comment).data === END;
+}
+
 /**
  * Render `value` into `container`. The first render adopts server-rendered children
  * (marked with comment markers) instead of creating new nodes.
@@ -1288,10 +1303,8 @@ const roots = new WeakMap<Node, ChildPart>();
 export function render(value: unknown, container: Element | ShadowRoot | DocumentFragment, options: RenderOptions) {
   let part = roots.get(container);
   if (!part) {
-    const first = container.firstChild;
-    const last = container.lastChild;
-    if (SERVER_RENDER && first && last && first !== last && first.nodeType === 8 && (first as Comment).data === START && last.nodeType === 8 && (last as Comment).data === END) {
-      part = new ChildPart(first as Comment, last as Comment, options);
+    if (serverDrawn(container)) {
+      part = new ChildPart(container.firstChild as Comment, container.lastChild as Comment, options);
       part.hydrating = true;
     } else {
       const start = document.createComment(START);
