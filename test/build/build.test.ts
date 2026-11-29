@@ -310,6 +310,25 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     expect(code).not.toContain("__ek__");
   });
 
+  it("compiles a part whose expression is itself a template reading state", async () => {
+    // The part's thunk and the inner template's own rewrite begin at one
+    // position: the inner template must still compile whole.
+    const { code } = await buildProject({
+      "src/HelloApp.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./HelloApp.container";
+export interface HelloAppViewModel { readonly text: string }
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  static container = container;
+  render(vm: HelloAppViewModel) {
+    return html\`\${html\`<b>\${vm.text}</b>\`}<i>after</i>\`;
+  }
+}`,
+    });
+    expect(code).toContain('compiled("<b></b>"');
+    expect(code).toContain("<i>after</i>");
+  });
+
   it("a binding in element position is a build error with its location", async () => {
     await expect(buildProject({
       "src/HelloApp.ts": `

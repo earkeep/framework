@@ -734,8 +734,12 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   }
 
   if (helpers.size) edits.push({ pos: 0, text: `import { ${[...helpers].join(", ")} } from ${JSON.stringify(INTERNAL)};\n` });
-  // Back to front; at the same position the edit pushed last goes first in the output.
-  const ordered = edits.map((e, i) => ({ ...e, i })).sort((x, y) => y.pos - x.pos || x.i - y.i);
+  // Back to front; at the same position a replacement first (an insertion
+  // applied before it would shift the text it replaces: a part whose
+  // expression is itself a template begins where the part's thunk goes), then
+  // the insertions, the one pushed last first in the output.
+  const replaces = (e: Edit) => (e.end !== undefined && e.end > e.pos ? 0 : 1);
+  const ordered = edits.map((e, i) => ({ ...e, i })).sort((x, y) => y.pos - x.pos || replaces(x) - replaces(y) || x.i - y.i);
   let out = code;
   for (const e of ordered) out = out.slice(0, e.pos) + e.text + out.slice(e.end ?? e.pos);
   return { code: out, error };
