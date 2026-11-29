@@ -75,6 +75,8 @@ export interface ProjectOptions {
   stories: string;
   tagPrefix: string;
   mode: string;
+  /** View-model tokens an ancestor provides at runtime, by name or full token. */
+  external?: string[];
 }
 
 const FRAMEWORK = "@earkeep/framework";
@@ -656,7 +658,8 @@ class Analyzer {
       if (d.kind === "props") return;
       visit(d.token, by);
     };
-    for (const c of a.components) if (c.vmToken) visit(c.vmToken, `<${c.tag}>`);
+    const external = new Set(this.project.config.external ?? []);
+    for (const c of a.components) if (c.vmToken && !external.has(c.vmToken) && !external.has(display(c.vmToken))) visit(c.vmToken, `<${c.tag}>`);
     for (const container of a.containers.values()) for (const p of container.providers) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
 
     // Cycles, ignoring Lazy and Factory edges.

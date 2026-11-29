@@ -18,6 +18,11 @@ export interface EarkeepOptions {
   ssr?: boolean | { browser?: "lightpanda" | "chrome"; lightpanda?: string; allowHosts?: string[]; timeout?: number };
   /** Scan \`html\` templates at build time instead of in the browser, default true. */
   compileTemplates?: boolean;
+  /** View-model interfaces that an ancestor provides as the page runs (an
+   * override, or a bridge to code outside the framework), so a build does not
+   * need an implementation of its own. Named as the interface is, or as its
+   * full token. */
+  external?: string[];
   gallery?:
     | false
     | {
@@ -56,6 +61,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       stories: options.stories ?? "src/**/*.stories.ts",
       tagPrefix: options.tagPrefix ?? "x",
       mode: config.mode,
+      external: options.external,
     }));
 
   return {

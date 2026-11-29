@@ -31,7 +31,7 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
 };
 
-async function buildProject(files: Files, options: { mode?: string; minify?: boolean } = {}) {
+async function buildProject(files: Files, options: { mode?: string; minify?: boolean; external?: string[] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "earkeep-build-"));
   dirs.push(root);
   for (const [path, content] of Object.entries({ ...base, ...files })) {
@@ -50,7 +50,7 @@ async function buildProject(files: Files, options: { mode?: string; minify?: boo
         { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
       ],
     },
-    plugins: [earkeep()],
+    plugins: [earkeep({ external: options.external })],
     build: { write: false, minify: options.minify ?? false },
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
@@ -106,6 +106,10 @@ export class HelloAppViewModel implements ViewModel {
 describe("wiring errors are build errors", () => {
   it("an interface with no implementation", async () => {
     await expect(buildProject({ "src/HelloAppViewModel.ts": "" })).rejects.toThrow(/HelloAppViewModel[\s\S]*no implementation/i);
+  });
+
+  it("but not one named external, which an ancestor provides as the page runs", async () => {
+    await expect(buildProject({ "src/HelloAppViewModel.ts": "" }, { external: ["HelloAppViewModel"] })).resolves.toBeDefined();
   });
 
   it("an interface with two implementations and no provider, listing them", async () => {
