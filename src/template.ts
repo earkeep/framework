@@ -757,7 +757,7 @@ class ChildPart implements Part {
     try {
       this.setNow(value, own);
     } finally {
-      if (--refDepth === 0 && pendingRefs.length) flushRefs();
+      if (--refDepth === 0) flushRefs();
     }
   }
 
@@ -1340,11 +1340,27 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
 // then measure its element or open a dialog. Pairs of ref and element.
 let refDepth = 0;
 let pendingRefs: unknown[] = [];
+/** What waits for the refs: an element drawn inside another's set (as it
+ * connects there) has its rendered() called once its refs are set. */
+let afterRefs: (() => void)[] = [];
 
 function flushRefs() {
-  const list = pendingRefs;
-  pendingRefs = [];
-  for (let i = 0; i < list.length; i += 2) setRef(list[i], list[i + 1] as Element);
+  if (pendingRefs.length) {
+    const list = pendingRefs;
+    pendingRefs = [];
+    for (let i = 0; i < list.length; i += 2) setRef(list[i], list[i + 1] as Element);
+  }
+  if (afterRefs.length) {
+    const list = afterRefs;
+    afterRefs = [];
+    for (const run of list) run();
+  }
+}
+
+/** Run `fn` once the refs of the parts being set are set: now, outside a set. */
+export function whenRefsSet(fn: () => void): void {
+  if (refDepth === 0) fn();
+  else afterRefs.push(fn);
 }
 
 // Rendering into a container.

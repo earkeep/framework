@@ -6,6 +6,9 @@ import { RenderedHost } from "../src/templates/RenderedHost";
 import { captureErrors, mount, settle, text } from "./helpers";
 import { RefConnected } from "../src/templates/RefConnected";
 import { SvgShapes } from "../src/templates/SvgShapes";
+import { RefInRendered } from "../src/templates/RefInRendered";
+import { RefParent } from "../src/templates/RefParent";
+void [RefInRendered, RefParent];
 void SvgShapes;
 void RefConnected;
 
@@ -603,5 +606,13 @@ describe("re-rendering", () => {
     await settle();
     expect(el.querySelector("svg > rect")).toBeNull();
     expect(el.querySelector("svg > circle")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+
+  it("has a child's refs set by the time its rendered() runs, drawn inside another's template", async () => {
+    // Drawn as the parent first connects (outside the scheduler's run).
+    const parent = mount<HTMLElement & { show: boolean }>("x-ref-parent");
+    await settle();
+    const child = parent.querySelector("x-ref-in-rendered") as RefInRendered & HTMLElement;
+    expect(child.seen[0]).toBe(true);
   });
 });

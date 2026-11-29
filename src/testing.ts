@@ -3,7 +3,7 @@ import "virtual:earkeep/registry";
 import { observeMock, reactive } from "./reactivity.ts";
 import { flushRenders } from "./scheduler.ts";
 import { metaOf, type ComponentClass, type ViewElementClass } from "./element.ts";
-import { ContainerImpl, override, type Binding, type Container, type ContainerModule } from "./container.ts";
+import { ContainerImpl, InjectEvent, NOT_FOUND, override, type Binding, type Container, type ContainerModule } from "./container.ts";
 import { mountStory } from "./stories.ts";
 import type { StoriesModule, Story, UIStory } from "./gallery.ts";
 
@@ -38,6 +38,28 @@ export function createContainer(view: ViewElementClass<any, any>, options: { pro
   const module = (view as unknown as { container?: ContainerModule }).container;
   if (!module) throw new Error(`${view.name} has no static container`);
   return new ContainerImpl({ module, props: reactive({ ...(options.props ?? {}) }), overrides: options.overrides });
+}
+
+/** Answer the view elements under `host` from `container` (one made by
+ * `createContainer`, without the DOM), as the element linking it would:
+ * a test or a story mounts views under a container it also reads models
+ * from. Returns how to stop. */
+export function serve(host: Element, container: Container): () => void {
+  const impl = container as ContainerImpl;
+  const onInject = (e: Event) => {
+    const event = e as InjectEvent;
+    try {
+      const result = impl.handle(event.token as string, event.requester as HTMLElement | null);
+      if (result === NOT_FOUND) return;
+      event.instance = result;
+      event.handled = true;
+    } catch (error) {
+      event.error = error;
+    }
+    event.stopPropagation();
+  };
+  host.addEventListener(InjectEvent.type, onInject);
+  return () => host.removeEventListener(InjectEvent.type, onInject);
 }
 
 /** One render function per story of a stories module: `const { Empty } = composeStories(stories)`. */

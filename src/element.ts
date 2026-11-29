@@ -1,5 +1,5 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
-import { render as renderTemplate, renderedRange, SLOT_HOST, unrender, type Template } from "./template.ts";
+import { render as renderTemplate, renderedRange, SLOT_HOST, unrender, whenRefsSet, type Template } from "./template.ts";
 import { COMMIT, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
 import { isServerRender } from "./ssr.ts";
@@ -213,7 +213,9 @@ abstract class BaseElement extends HTMLElement {
       // content for its `<slot>`s (slots.ts).
       if (root === this && !this.#slots && !renderedRange(this)) this.#slots = new LightSlots(this);
       untracked(() => renderTemplate(result, root, this.#options!));
-      noteRendered(this);
+      // Drawn inside another element's set (as it connects there), its refs
+      // wait for that set to finish: so does its rendered().
+      whenRefsSet(() => noteRendered(this));
     });
   };
 

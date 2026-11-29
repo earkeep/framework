@@ -442,6 +442,7 @@ export type Layout = "inline" | "fullscreen" | "page";</code></pre>
 <pre><code>export function render&lt;VM extends object, P extends object&gt;(view: ViewElementClass&lt;VM, P&gt;, vm: VM, props?: P): HTMLElement;
 <span class="c">/** The container of a view element, without the DOM. */</span>
 export function createContainer(view: ViewElementClass, options?: { props?: object; overrides?: Binding[] }): Container;
+export function serve(host: Element, container: Container): () =&gt; void;   <span class="c">// the views under host answered from it</span>
 <span class="c">/** One render function per story of a stories module: `const { Empty } = composeStories(stories)`. */</span>
 export function composeStories(module: StoriesModule): Record&lt;string, () =&gt; Promise&lt;HTMLElement&gt;&gt;;
 export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pending re-renders</span></code></pre>
@@ -1405,6 +1406,10 @@ expect(vm.draft).toBe("");</code></pre>
 const container = createContainer(TodoApp, { overrides: [value&lt;TodoApi&gt;(fakeApi)] });
 await container.start();
 expect(container.resolve(TodoModel)?.items).toHaveLength(1);</code></pre>
+<p>To mount views over that same container (a story drawing a screen whose models a test also drives), <code>serve(host, container)</code> answers the view elements under <code>host</code> from it:</p>
+<pre><code>const host = document.createElement("div");
+serve(host, container);
+host.append(document.createElement("x-todo-list"));</code></pre>
 <p>View elements can be tested with a mock ViewModel, and stories can be reused:</p>
 <pre><code>import { composeStories } from "@earkeep/framework/testing";
 import * as stories from "./TodoList.stories";

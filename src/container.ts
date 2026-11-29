@@ -72,7 +72,7 @@ const nameOf = (token: string) => token.slice(token.lastIndexOf("#") + 1);
 
 // Events.
 
-const NOT_FOUND = Symbol("not found");
+export const NOT_FOUND = Symbol("not found");
 
 export class InjectEvent<T = unknown> extends Event {
   static readonly type = "earkeep:inject" as const;

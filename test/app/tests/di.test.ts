@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { containerOf, override } from "@earkeep/framework";
 import { value } from "@earkeep/framework/di";
-import { createContainer, flush } from "@earkeep/framework/testing";
+import { createContainer, flush, serve } from "@earkeep/framework/testing";
 import { TestRoot } from "../src/support/TestRoot";
 import { TodoApp } from "../src/TodoApp";
 import { Counter } from "../src/reactivity/Counter";
@@ -46,6 +46,22 @@ describe("container", () => {
     const api = container.resolve<TodoApi>("todos/TodoModel#TodoApi" as never);
     expect(api).toBeInstanceOf(HttpTodoApi);
     expect(container.resolve(HttpTodoApi)).toBe(api);
+  });
+
+  it("answers the elements under a host from a container made without one (serve)", async () => {
+    const container = createContainer(TodoApp, { overrides: [value<TodoApi>(new FakeTodoApi())] });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const stop = serve(host, container);
+    const list = document.createElement("x-todo-list");
+    host.append(list);
+    await settle();
+    expect(containerOf(list)).toBeUndefined();
+    expect(container.resolve(TodoListViewModel)).toBeInstanceOf(TodoListViewModel);
+    // The list drew from the container's view model: its empty state or rows, no error.
+    expect(list.innerHTML).not.toBe("");
+    stop();
+    host.remove();
   });
 
   it("replaces bindings with overrides", () => {
