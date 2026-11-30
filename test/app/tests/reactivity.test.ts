@@ -40,16 +40,25 @@ describe("observable fields", () => {
   it("calls watch with the new and the previous value", () => {
     const counter = new Counter();
     const seen: [number, number][] = [];
-    watch(() => counter.count, (value, previous) => seen.push([value, previous]));
+    watch(
+      () => counter.count,
+      (value, previous) => seen.push([value, previous]),
+    );
     counter.count = 1;
     counter.add(2);
-    expect(seen).toEqual([[1, 0], [3, 1]]);
+    expect(seen).toEqual([
+      [1, 0],
+      [3, 1],
+    ]);
   });
 
   it("runs watch synchronously, as in the docs example", () => {
     const todos = new TodoModel(new FakeTodoApi());
     const logged: number[] = [];
-    const stop = watch(() => todos.items.length, (n) => logged.push(n));
+    const stop = watch(
+      () => todos.items.length,
+      (n) => logged.push(n),
+    );
     todos.add("Buy milk");
     expect(logged).toEqual([1]);
     stop();
@@ -60,7 +69,10 @@ describe("observable fields", () => {
   it("does not notify when the same value is assigned again", () => {
     const counter = new Counter();
     const seen: number[] = [];
-    watch(() => counter.count, (n) => seen.push(n));
+    watch(
+      () => counter.count,
+      (n) => seen.push(n),
+    );
     counter.count = 0;
     counter.count = 5;
     counter.count = 5;
@@ -71,7 +83,10 @@ describe("observable fields", () => {
     const counter = new Counter();
     counter.count = NaN;
     const seen: number[] = [];
-    watch(() => counter.count, (n) => seen.push(n));
+    watch(
+      () => counter.count,
+      (n) => seen.push(n),
+    );
     counter.count = NaN;
     expect(seen).toEqual([]);
   });
@@ -79,7 +94,10 @@ describe("observable fields", () => {
   it("only calls watch when the watched expression changes", () => {
     const counter = new Counter();
     const seen: boolean[] = [];
-    watch(() => counter.count > 2, (big) => seen.push(big));
+    watch(
+      () => counter.count > 2,
+      (big) => seen.push(big),
+    );
     counter.count = 1;
     counter.count = 2;
     counter.count = 3;
@@ -130,7 +148,10 @@ describe("observable fields", () => {
   it("does not track reads made inside watch callbacks", () => {
     const counter = new Counter();
     const seen: string[] = [];
-    watch(() => counter.count, (n) => seen.push(`${n}x${counter.step}`));
+    watch(
+      () => counter.count,
+      (n) => seen.push(`${n}x${counter.step}`),
+    );
     counter.step = 9;
     counter.count = 1;
     counter.step = 10;
@@ -523,9 +544,18 @@ describe("async", () => {
   });
 
   it("records an error state", async () => {
-    const loader = new Loader(source({ 1: async () => { throw new Error("offline"); } }));
+    const loader = new Loader(
+      source({
+        1: async () => {
+          throw new Error("offline");
+        },
+      }),
+    );
     const statuses: string[] = [];
-    watch(() => loader.status, (s) => statuses.push(s));
+    watch(
+      () => loader.status,
+      (s) => statuses.push(s),
+    );
     await loader.load();
     expect(statuses).toEqual(["loading", "error"]);
     expect(loader.error).toBe("offline");
@@ -534,12 +564,20 @@ describe("async", () => {
   it("appends pages in the order they resolve", async () => {
     let releaseFirst!: () => void;
     const first = new Promise<void>((r) => (releaseFirst = r));
-    const loader = new Loader(source({
-      1: async () => { await first; return ["p1"]; },
-      2: async () => ["p2a", "p2b"],
-    }));
+    const loader = new Loader(
+      source({
+        1: async () => {
+          await first;
+          return ["p1"];
+        },
+        2: async () => ["p2a", "p2b"],
+      }),
+    );
     const counts: number[] = [];
-    watch(() => loader.count, (n) => counts.push(n));
+    watch(
+      () => loader.count,
+      (n) => counts.push(n),
+    );
     const done = loader.loadPages([1, 2]);
     await until(() => loader.count === 2);
     expect(loader.data).toEqual(["p2a", "p2b"]);
@@ -568,7 +606,10 @@ describe("async", () => {
   it("starts a model asynchronously, as TodoModel does", async () => {
     const todos = new TodoModel(new FakeTodoApi([{ id: "1", title: "Buy milk", done: false }]));
     const loading: boolean[] = [];
-    watch(() => todos.loading, (l) => loading.push(l));
+    watch(
+      () => todos.loading,
+      (l) => loading.push(l),
+    );
     await todos.start(new AbortController().signal);
     expect(loading).toEqual([true, false]);
     expect(todos.items.map((t) => t.title)).toEqual(["Buy milk"]);
@@ -629,10 +670,12 @@ describe("selector", () => {
     const isCurrent = selector(() => counter.count);
     const runs = [0, 0, 0, 0];
     const shown: boolean[] = [];
-    runs.forEach((_, key) => effect(() => {
-      runs[key]++;
-      shown[key] = isCurrent(key);
-    }));
+    runs.forEach((_, key) =>
+      effect(() => {
+        runs[key]++;
+        shown[key] = isCurrent(key);
+      }),
+    );
     expect(shown).toEqual([true, false, false, false]);
     counter.increment();
     expect(shown).toEqual([false, true, false, false]);
@@ -656,7 +699,7 @@ describe("selector", () => {
     expect(runs).toBe(2);
   });
 
-    it("answers outside tracking, and forgets keys nobody follows", () => {
+  it("answers outside tracking, and forgets keys nobody follows", () => {
     const counter = new Counter();
     const isCurrent = selector(() => counter.count);
     expect(isCurrent(0)).toBe(true);
@@ -668,4 +711,3 @@ describe("selector", () => {
     expect(seen).toBe(true);
   });
 });
-

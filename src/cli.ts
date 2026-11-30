@@ -61,7 +61,9 @@ export async function main(argv: string[]): Promise<number> {
       const upstream = one(args, "upstream");
       if (!upstream) throw new Error(`earkeep render needs --upstream.\n\n${USAGE}`);
       const listen = one(args, "listen") ?? ":8080";
-      const [host, port] = listen.includes(":") ? [listen.slice(0, listen.lastIndexOf(":")) || "0.0.0.0", listen.slice(listen.lastIndexOf(":") + 1)] : ["0.0.0.0", listen];
+      const [host, port] = listen.includes(":")
+        ? [listen.slice(0, listen.lastIndexOf(":")) || "0.0.0.0", listen.slice(listen.lastIndexOf(":") + 1)]
+        : ["0.0.0.0", listen];
       const renderer = await createRenderer(rendererOptions(args));
       const server = createRenderProxy({ upstream, renderer, log });
       await new Promise<void>((r) => server.listen(Number(port), host, r));
@@ -79,7 +81,13 @@ export async function main(argv: string[]): Promise<number> {
       if (!args.positional.length) throw new Error(`earkeep prerender needs at least one route.\n\n${USAGE}`);
       const renderer = await createRenderer(rendererOptions(args));
       try {
-        const { failed } = await prerender({ routes: args.positional, out: one(args, "out") ?? "dist", upstream: one(args, "upstream"), renderer, log });
+        const { failed } = await prerender({
+          routes: args.positional,
+          out: one(args, "out") ?? "dist",
+          upstream: one(args, "upstream"),
+          renderer,
+          log,
+        });
         return failed.length ? 1 : 0;
       } finally {
         await renderer.close();
@@ -91,7 +99,13 @@ export async function main(argv: string[]): Promise<number> {
       if (!story) throw new Error(`earkeep screenshot needs <title>/<story>.\n\n${USAGE}`);
       const picks: Record<string, string> = {};
       for (const [k, v] of args.flags) if (!["out", "width", "root", "height"].includes(k)) picks[k] = v.at(-1)!;
-      const file = await screenshot({ story, picks, out: one(args, "out"), width: Number(one(args, "width") ?? 0) || undefined, root: one(args, "root") ?? process.cwd() });
+      const file = await screenshot({
+        story,
+        picks,
+        out: one(args, "out"),
+        width: Number(one(args, "width") ?? 0) || undefined,
+        root: one(args, "root") ?? process.cwd(),
+      });
       console.log(file);
       return 0;
     }

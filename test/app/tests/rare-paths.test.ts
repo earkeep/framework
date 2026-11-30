@@ -101,7 +101,13 @@ describe("element modules a template loads", () => {
   it("reports a module that fails to load, and lets a server render wait for it", async () => {
     const plan = planStrings(["<x-rare-never-defined></x-rare-never-defined>"]);
     const failing = () => Promise.reject(new Error("module missing"));
-    const errors = await reported(() => render(htmlCompiled(compiled(plan.html, plan.parts, plan.single, undefined, { "x-rare-never-defined": failing }), []), document.body.appendChild(document.createElement("div")), options));
+    const errors = await reported(() =>
+      render(
+        htmlCompiled(compiled(plan.html, plan.parts, plan.single, undefined, { "x-rare-never-defined": failing }), []),
+        document.body.appendChild(document.createElement("div")),
+        options,
+      ),
+    );
     expect(String(errors[0])).toContain("module missing");
 
     document.documentElement.setAttribute("data-earkeep-render", "server");
@@ -110,7 +116,11 @@ describe("element modules a template loads", () => {
     document.addEventListener("pending-task", onTask);
     try {
       const later = planStrings(["<x-rare-later></x-rare-later>"]);
-      render(htmlCompiled(compiled(later.html, later.parts, later.single, undefined, { "x-rare-later": () => Promise.resolve() }), []), document.body.appendChild(document.createElement("div")), options);
+      render(
+        htmlCompiled(compiled(later.html, later.parts, later.single, undefined, { "x-rare-later": () => Promise.resolve() }), []),
+        document.body.appendChild(document.createElement("div")),
+        options,
+      );
     } finally {
       document.removeEventListener("pending-task", onTask);
     }
@@ -121,8 +131,12 @@ describe("element modules a template loads", () => {
   it("checks in development that each part of a compiled template is where its plan says", () => {
     const onText = compiled("<p>text</p>", [[0, 0, [0], "class", ["", ""]]], 1);
     const noMarker = compiled("<p><i></i></p>", [[0, 0, [0]]], 1);
-    expect(() => render(htmlCompiled(onText, ["x"]), document.createElement("div"), options)).toThrow(/Template part 0 is not on an element/);
-    expect(() => render(htmlCompiled(noMarker, ["x"]), document.createElement("div"), options)).toThrow(/Template part 0 is not on a marker/);
+    expect(() => render(htmlCompiled(onText, ["x"]), document.createElement("div"), options)).toThrow(
+      /Template part 0 is not on an element/,
+    );
+    expect(() => render(htmlCompiled(noMarker, ["x"]), document.createElement("div"), options)).toThrow(
+      /Template part 0 is not on a marker/,
+    );
   });
 });
 
@@ -257,7 +271,9 @@ describe("containers, less common", () => {
 
 describe("server state", () => {
   it("reads an empty state script as no state, and writes into the script already there", () => {
-    const script = document.body.appendChild(Object.assign(document.createElement("script"), { id: "earkeep-state", type: "application/json" }));
+    const script = document.body.appendChild(
+      Object.assign(document.createElement("script"), { id: "earkeep-state", type: "application/json" }),
+    );
     expect(serverState()).toEqual({});
     writeState({ a: 1 });
     writeState({ b: 2 });

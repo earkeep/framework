@@ -29,11 +29,11 @@ export class Temperature {
   celsius = 0;
 
   get fahrenheit() {
-    return this.celsius * 9 / 5 + 32;
+    return (this.celsius * 9) / 5 + 32;
   }
 
   set fahrenheit(value: number) {
-    this.celsius = (value - 32) * 5 / 9;
+    this.celsius = ((value - 32) * 5) / 9;
   }
 }
 

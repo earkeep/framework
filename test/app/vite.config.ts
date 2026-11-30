@@ -12,20 +12,20 @@ function todoApi() {
   ];
   type Server = { middlewares: import("vite").Connect.Server };
   const serve = (server: Server) => {
-      server.middlewares.use("/api/todos", (req, res) => {
-        if (req.method === "PUT") {
-          let body = "";
-          req.on("data", (chunk) => (body += chunk));
-          req.on("end", () => {
-            todos = JSON.parse(body);
-            res.statusCode = 204;
-            res.end();
-          });
-          return;
-        }
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(todos));
-      });
+    server.middlewares.use("/api/todos", (req, res) => {
+      if (req.method === "PUT") {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          todos = JSON.parse(body);
+          res.statusCode = 204;
+          res.end();
+        });
+        return;
+      }
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(todos));
+    });
   };
   return { name: "todo-api", configureServer: serve, configurePreviewServer: serve };
 }

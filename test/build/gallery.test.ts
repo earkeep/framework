@@ -54,7 +54,11 @@ describe("the index", () => {
 describe("a canvas", () => {
   it("lays out rows from the meta, with unlisted stories in Other", async () => {
     await openCanvas("Components/Todo list");
-    const rows = await page.locator(".ek-row").evaluateAll((els) => els.map((el) => [el.getAttribute("data-row"), [...el.querySelectorAll(".ek-frame")].map((f) => f.getAttribute("data-story"))]));
+    const rows = await page
+      .locator(".ek-row")
+      .evaluateAll((els) =>
+        els.map((el) => [el.getAttribute("data-row"), [...el.querySelectorAll(".ek-frame")].map((f) => f.getAttribute("data-story"))]),
+      );
     expect(rows).toEqual([
       ["States", ["Empty", "Loading", "WithItems", "WithItemsCompact"]],
       ["Data", ["FromApi"]],
@@ -71,13 +75,19 @@ describe("a canvas", () => {
   it("puts variants next to their base in a labelled set", async () => {
     const set = page.locator(".ek-versions");
     expect(await set.locator(".ek-versions-label").textContent()).toBe("versions");
-    expect(await set.locator(".ek-frame").evaluateAll((els) => els.map((e) => e.getAttribute("data-story")))).toEqual(["WithItems", "WithItemsCompact"]);
+    expect(await set.locator(".ek-frame").evaluateAll((els) => els.map((e) => e.getAttribute("data-story")))).toEqual([
+      "WithItems",
+      "WithItemsCompact",
+    ]);
     expect(await set.locator(".ek-chip").textContent()).toBe("compact");
   });
 
   it("draws every frame with the picks as data attributes, from URL parameters", async () => {
     await openCanvas("Components/Todo list", "&theme=dark&platform=windows");
-    const picks = await page.locator(".ek-frame-body").first().evaluate((el) => ({ ...(el as HTMLElement).dataset }));
+    const picks = await page
+      .locator(".ek-frame-body")
+      .first()
+      .evaluate((el) => ({ ...(el as HTMLElement).dataset }));
     expect(picks).toMatchObject({ theme: "dark", platform: "windows" });
   });
 
@@ -148,7 +158,10 @@ describe("a single story", () => {
 
 describe("rendering inside a frame", () => {
   it("redirects viewport units and showModal() to the frame", async () => {
-    writeFile(root, "src/ui/Sheet.ts", `
+    writeFile(
+      root,
+      "src/ui/Sheet.ts",
+      `
 import { UIElement, html, css } from "@earkeep/framework";
 export class Sheet extends UIElement<{ open: boolean }> {
   static shadow = true;
@@ -156,12 +169,17 @@ export class Sheet extends UIElement<{ open: boolean }> {
   render({ open }: { open: boolean }) {
     return html\`<div class="full"></div><dialog ref=\${(el: Element | null) => el && open && queueMicrotask(() => (el as HTMLDialogElement).showModal())}>Hi</dialog>\`;
   }
-}`);
-    writeFile(root, "src/ui/Sheet.stories.ts", `
+}`,
+    );
+    writeFile(
+      root,
+      "src/ui/Sheet.stories.ts",
+      `
 import type { Meta, UIStory } from "@earkeep/framework/gallery";
 import { Sheet } from "./Sheet";
 export default { title: "Overlays/Sheet", component: Sheet } satisfies Meta<typeof Sheet>;
-export const Open: UIStory<{ open: boolean }> = { props: { open: true }, frameSize: { width: 400, height: 300 } };`);
+export const Open: UIStory<{ open: boolean }> = { props: { open: true }, frameSize: { width: 400, height: 300 } };`,
+    );
     await page.waitForTimeout(1000);
     await openCanvas("Overlays/Sheet");
     await page.waitForFunction(() => document.querySelector("x-sheet")?.shadowRoot?.querySelector("dialog")?.open);
@@ -179,13 +197,17 @@ describe("hot updates", () => {
     await openCanvas("Components/Todo list");
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/todos/TodoItem.ts", (c) => c.replace(">Edit<", ">Rename<"));
-    await page.waitForFunction(() => document.querySelector('.ek-frame[data-story="WithItems"] x-todo-item button.edit')?.textContent === "Rename");
+    await page.waitForFunction(
+      () => document.querySelector('.ek-frame[data-story="WithItems"] x-todo-item button.edit')?.textContent === "Rename",
+    );
     expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark)).toBe(1);
   });
 
   it("the canvas updates when the stories change", async () => {
     editFile(root, "src/todos/TodoList.stories.ts", (c) => c.replace('"Write docs"', '"Write better docs"'));
-    await page.waitForFunction(() => document.querySelector('.ek-frame[data-story="WithItems"]')?.textContent?.includes("Write better docs"));
+    await page.waitForFunction(() =>
+      document.querySelector('.ek-frame[data-story="WithItems"]')?.textContent?.includes("Write better docs"),
+    );
     expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark)).toBe(1);
   });
 });

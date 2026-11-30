@@ -36,10 +36,17 @@ export async function screenshot(options: ScreenshotOptions): Promise<string> {
     await page.goto(`http://127.0.0.1:${port}${route}?${params}`);
     await page.waitForFunction(storyState, null, { timeout: 30_000 });
     if ((await page.evaluate(storyState)) !== "ready") {
-      throw new Error(`Could not render ${options.story}: ${(await page.textContent("body"))!.trim()}${errors.length ? `\n${errors.join("\n")}` : ""}`);
+      throw new Error(
+        `Could not render ${options.story}: ${(await page.textContent("body"))!.trim()}${errors.length ? `\n${errors.join("\n")}` : ""}`,
+      );
     }
-    const slug = options.story.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
-    const suffix = Object.entries(options.picks).map(([k, v]) => `-${k}-${v}`).join("");
+    const slug = options.story
+      .replace(/[^a-z0-9]+/gi, "-")
+      .replace(/^-|-$/g, "")
+      .toLowerCase();
+    const suffix = Object.entries(options.picks)
+      .map(([k, v]) => `-${k}-${v}`)
+      .join("");
     const out = resolve(options.root, options.out ?? `.earkeep/screenshots/${slug}${suffix}.png`);
     mkdirSync(dirname(out), { recursive: true });
     await page.locator(".ek-alone").screenshot({ path: out });

@@ -95,10 +95,12 @@ export function itemsApi(hits: Hits): Plugin {
       hits.cookies.push(cookie);
       const session = /session=([^;]+)/.exec(cookie)?.[1] ?? "nobody";
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify([
-        { id: "1", title: `Hello ${session}`, done: false },
-        { id: "2", title: "Second", done: true },
-      ]));
+      res.end(
+        JSON.stringify([
+          { id: "1", title: `Hello ${session}`, done: false },
+          { id: "2", title: "Second", done: true },
+        ]),
+      );
     });
   };
   return { name: "items-api", configureServer: serve, configurePreviewServer: serve };

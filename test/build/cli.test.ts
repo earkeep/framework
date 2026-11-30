@@ -27,7 +27,10 @@ function project(plugins = "[earkeep()]") {
   cpSync(join(import.meta.dirname, "../app/src"), join(root, "src"), { recursive: true });
   cpSync(join(import.meta.dirname, "../app/index.html"), join(root, "index.html"));
   symlinkSync(nodeModules, join(root, "node_modules"));
-  writeFile(root, "vite.config.ts", `
+  writeFile(
+    root,
+    "vite.config.ts",
+    `
 import { defineConfig } from "vite";
 import earkeep from ${JSON.stringify(`${framework}vite/index.ts`)};
 export default defineConfig({
@@ -38,7 +41,8 @@ export default defineConfig({
     ],
   },
   plugins: ${plugins},
-});`);
+});`,
+  );
   return root;
 }
 
@@ -95,7 +99,9 @@ describe("earkeep render and prerender", () => {
   });
 
   it("rejects an unknown browser", async () => {
-    await expect(earkeep("prerender", "/", "--browser", "netscape")).rejects.toThrow(/--browser must be lightpanda or chrome, not netscape/);
+    await expect(earkeep("prerender", "/", "--browser", "netscape")).rejects.toThrow(
+      /--browser must be lightpanda or chrome, not netscape/,
+    );
   });
 });
 

@@ -53,7 +53,12 @@ export function registerMaker(token: string, make: Make) {
   makers.set(token, make);
 }
 
-export function registerMakers(make: Record<string, Make>, elementScoped: string[], aliasMap: Record<string, string>, builds: Record<string, string[]>) {
+export function registerMakers(
+  make: Record<string, Make>,
+  elementScoped: string[],
+  aliasMap: Record<string, string>,
+  builds: Record<string, string[]>,
+) {
   for (const [token, fn] of Object.entries(make)) makers.set(token, fn);
   for (const [file, list] of Object.entries(builds)) buildsByModule.set(file, new Set(list));
   for (const token of elementScoped) perElement.add(token);
@@ -312,7 +317,13 @@ export class ContainerImpl implements Container, Deps {
 
   private construct(cls: string, props: object): object {
     const [instance, deps] = this.collect(nameOf(cls), () => makers.get(cls)!(this, props));
-    builtInfo.set(instance, { instance, token: cls, deps: deps.filter((a): a is object => !!a && typeof a === "object" && builtInfo.has(a)), started: false, scope: [] });
+    builtInfo.set(instance, {
+      instance,
+      token: cls,
+      deps: deps.filter((a): a is object => !!a && typeof a === "object" && builtInfo.has(a)),
+      started: false,
+      scope: [],
+    });
     return instance;
   }
 
@@ -366,7 +377,13 @@ export class ContainerImpl implements Container, Deps {
   private track(instance: object, token: string, deps: unknown[]) {
     let info = builtInfo.get(instance);
     if (!info) {
-      info = { instance, token, deps: deps.filter((a): a is object => !!a && typeof a === "object" && builtInfo.has(a)), started: false, scope: [] };
+      info = {
+        instance,
+        token,
+        deps: deps.filter((a): a is object => !!a && typeof a === "object" && builtInfo.has(a)),
+        started: false,
+        scope: [],
+      };
       builtInfo.set(instance, info);
     }
     info.token = token;
@@ -491,7 +508,12 @@ export function containerOf(element: Element): Container | undefined {
   return undefined;
 }
 
-export function attachContainer(element: HTMLElement, module: ContainerModule | undefined, props: object, overrides?: Binding[]): ContainerImpl {
+export function attachContainer(
+  element: HTMLElement,
+  module: ContainerModule | undefined,
+  props: object,
+  overrides?: Binding[],
+): ContainerImpl {
   const container = new ContainerImpl({ module, props, element, overrides });
   const onInject = (e: Event) => {
     const event = e as InjectEvent;

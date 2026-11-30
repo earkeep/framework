@@ -22,14 +22,22 @@ export type Annotation = AnnotationInput & { id: string; created: string };
 const META = /^<!-- earkeep:annotation\n([\s\S]*?)\n-->/;
 
 export function newId(): string {
-  return randomBytes(4).toString("base64url").replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 6).padEnd(6, "0");
+  return randomBytes(4)
+    .toString("base64url")
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase()
+    .slice(0, 6)
+    .padEnd(6, "0");
 }
 
 const code = (s: string) => `\`${s.replace(/`/g, "'")}\``;
 
 /** The Markdown file: a metadata comment for the canvas, then the same in prose for an agent. */
 export function formatAnnotation(a: Annotation): string {
-  const shownAs = Object.entries(a.shownAs).map(([k, v]) => `${k}=${v}`).join(", ") || "default";
+  const shownAs =
+    Object.entries(a.shownAs)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ") || "default";
   const [inner, ...outer] = a.component;
   const lines = [
     `<!-- earkeep:annotation\n${JSON.stringify(a).replace(/-->/g, "--\\u003e")}\n-->`,

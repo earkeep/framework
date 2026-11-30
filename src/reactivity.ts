@@ -179,12 +179,13 @@ export function runTracked<T, A = undefined>(observer: Observer, fn: (arg: A) =>
         observer.dep.delete(observer);
         observer.dep = null;
       }
-    } else if (observer.deps && fresh !== observer.deps.size) for (const [dep, seen] of observer.deps) {
-      if (seen !== epoch) {
-        dep.delete(observer);
-        observer.deps.delete(dep);
+    } else if (observer.deps && fresh !== observer.deps.size)
+      for (const [dep, seen] of observer.deps) {
+        if (seen !== epoch) {
+          dep.delete(observer);
+          observer.deps.delete(dep);
+        }
       }
-    }
   }
 }
 
@@ -217,7 +218,10 @@ class Computed<T> implements Observer {
   dirty = true;
   value!: T;
 
-  constructor(private getter: () => T, private thisArg: unknown) {}
+  constructor(
+    private getter: () => T,
+    private thisArg: unknown,
+  ) {}
 
   /** Queued to settle at the end of the batch, with the value its readers last saw. */
   queued = false;
@@ -435,7 +439,8 @@ for (const method of ["push", "pop", "shift", "unshift", "splice", "sort", "reve
     batch(() => {
       const deps = targets.get(raw);
       if (deps) {
-        for (const [key, dep] of deps) if (key === ITERATE || (key === "length" && raw.length !== length) || (typeof key === "string" && isIndex(key))) triggerDep(dep);
+        for (const [key, dep] of deps)
+          if (key === ITERATE || (key === "length" && raw.length !== length) || (typeof key === "string" && isIndex(key))) triggerDep(dep);
       }
     });
     if (result === raw) return this;
@@ -670,7 +675,6 @@ export function observeInstance<T extends object>(instance: T, readonly?: Readon
   }
   return instance;
 }
-
 
 /** Make a plain object observable in place (mocks handed to the framework). */
 export function observeMock<T>(value: T): T {

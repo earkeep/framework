@@ -41,7 +41,16 @@ describe("tag names and registration", () => {
 
   it("defines every element without importing it", () => {
     // Nothing in this file imports these classes.
-    for (const tag of ["x-todo-app", "x-todo-item", "x-todo-editor", "x-todo-title-field", "x-profile-card", "x-disclosure", "x-shadow-badge", "x-test-root"]) {
+    for (const tag of [
+      "x-todo-app",
+      "x-todo-item",
+      "x-todo-editor",
+      "x-todo-title-field",
+      "x-profile-card",
+      "x-disclosure",
+      "x-shadow-badge",
+      "x-test-root",
+    ]) {
       expect(customElements.get(tag), tag).toBeDefined();
     }
   });
@@ -105,22 +114,25 @@ describe("UI elements", () => {
   });
 
   // happy-dom does not upgrade an element made before its definition.
-  it.skipIf(navigator.userAgent.includes("HappyDOM"))("keeps accessors set before the element's module loaded, in the order set", async () => {
-    // A tag of its own, defined only after the host has set it up, as an
-    // element whose module comes in late (a lazy template's) is.
-    const el = document.createElement("x-late-picker-upgraded") as HTMLElement & { options: string[]; value: string; note: string };
-    el.options = ["a", "b", "c"];
-    el.value = "b";
-    // A property the class has no setter for stays as it was set.
-    el.note = "kept";
-    document.body.append(el);
-    customElements.define("x-late-picker-upgraded", class extends LatePicker {});
-    await flush();
-    expect(el.value).toBe("b");
-    expect(text(el, ".chosen")).toBe("b");
-    expect(el.querySelectorAll("li").length).toBe(3);
-    expect(Object.hasOwn(el, "note") && el.note).toBe("kept");
-  });
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))(
+    "keeps accessors set before the element's module loaded, in the order set",
+    async () => {
+      // A tag of its own, defined only after the host has set it up, as an
+      // element whose module comes in late (a lazy template's) is.
+      const el = document.createElement("x-late-picker-upgraded") as HTMLElement & { options: string[]; value: string; note: string };
+      el.options = ["a", "b", "c"];
+      el.value = "b";
+      // A property the class has no setter for stays as it was set.
+      el.note = "kept";
+      document.body.append(el);
+      customElements.define("x-late-picker-upgraded", class extends LatePicker {});
+      await flush();
+      expect(el.value).toBe("b");
+      expect(text(el, ".chosen")).toBe("b");
+      expect(el.querySelectorAll("li").length).toBe(3);
+      expect(Object.hasOwn(el, "note") && el.note).toBe("kept");
+    },
+  );
 
   it("reports what happened with ordinary DOM events", () => {
     const removed: string[] = [];
@@ -227,7 +239,7 @@ describe("view elements", () => {
     expect(text(panel, ".count")).toBe("1");
   });
 
-    it("uses its props in render, and a ViewModel created for it from its props", async () => {
+  it("uses its props in render, and a ViewModel created for it from its props", async () => {
     const root = mountRoot();
     root.innerHTML = `<x-page-heading heading="Hello" level="2"></x-page-heading><x-page-heading heading="World"></x-page-heading>`;
     const [first, second] = root.querySelectorAll("x-page-heading");
@@ -263,7 +275,14 @@ describe("view elements", () => {
   });
 
   it("can be rendered with a mock ViewModel", async () => {
-    const vm = { count: 5, doubled: 10, increment() { this.count++; this.doubled = this.count * 2; } };
+    const vm = {
+      count: 5,
+      doubled: 10,
+      increment() {
+        this.count++;
+        this.doubled = this.count * 2;
+      },
+    };
     const el = render(CounterPanel, vm);
     expect(text(el, ".count")).toBe("5");
     el.querySelector("button")!.click();

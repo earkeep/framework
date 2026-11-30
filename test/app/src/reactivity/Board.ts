@@ -12,7 +12,10 @@ export class Board {
     owner: { name: "Ada" },
     extra: {},
   };
-  grid: number[][] = [[0, 0], [0, 0]];
+  grid: number[][] = [
+    [0, 0],
+    [0, 0],
+  ];
   #nextId = 1;
 
   get open() {

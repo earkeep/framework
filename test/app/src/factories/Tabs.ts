@@ -9,7 +9,10 @@ export interface TabStateProps {
 export class TabState {
   closed = false;
 
-  constructor(private props: Props<TabStateProps>, readonly counter: Counter) {}
+  constructor(
+    private props: Props<TabStateProps>,
+    readonly counter: Counter,
+  ) {}
 
   get title() {
     return this.props.title;

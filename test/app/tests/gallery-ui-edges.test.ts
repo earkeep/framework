@@ -19,8 +19,18 @@ describe.runIf(inBrowser)("gallery edges", () => {
     default: { title: "Edge/Shadow", component: ShadowBadge },
     Badge: { props: { text: "shadowed" } },
     Padded: { props: { text: "padded" }, play: (el: HTMLElement) => void (el.style.padding = "24px") },
-    Broken: { props: { text: "x" }, play: () => { throw new Error("broken story"); } },
-    Thrown: { props: { text: "x" }, play: () => { throw "plain failure"; } },
+    Broken: {
+      props: { text: "x" },
+      play: () => {
+        throw new Error("broken story");
+      },
+    },
+    Thrown: {
+      props: { text: "x" },
+      play: () => {
+        throw "plain failure";
+      },
+    },
     Named: {
       props: { text: "named" },
       play: (el: HTMLElement) => void Object.assign(el, { id: "named" }).style.setProperty("padding", "24px"),
@@ -53,7 +63,9 @@ describe.runIf(inBrowser)("gallery edges", () => {
       }
       return Response.json([]);
     });
-    __ekStories([{ file: "src/Edge.stories.ts", module: stories, order: ["default", "Badge", "Padded", "Broken", "Thrown", "Named", "Labelless"] }]);
+    __ekStories([
+      { file: "src/Edge.stories.ts", module: stories, order: ["default", "Badge", "Padded", "Broken", "Thrown", "Named", "Labelless"] },
+    ]);
     history.replaceState(null, "", route);
     gallery = startGallery({ route, picks: {}, annotations: true });
     await gallery.show();

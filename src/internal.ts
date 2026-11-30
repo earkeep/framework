@@ -15,7 +15,8 @@ const FIELDS = Symbol("earkeep.fields");
 function setReadonly(ctor: object, names: readonly string[] | undefined, fields?: readonly string[]) {
   const parent = Object.getPrototypeOf(ctor) as Record<symbol, unknown> | null;
   const inherited = parent?.[READONLY] as Set<string> | undefined;
-  if (names?.length || inherited) Object.defineProperty(ctor, READONLY, { value: new Set([...(inherited ?? []), ...(names ?? [])]), configurable: true });
+  if (names?.length || inherited)
+    Object.defineProperty(ctor, READONLY, { value: new Set([...(inherited ?? []), ...(names ?? [])]), configurable: true });
   // The list is complete when the base class declares no fields of its own (it is not instrumented) or
   // has a complete list. Otherwise instances are inspected one by one.
   if (fields) {
@@ -47,8 +48,10 @@ function patch(target: AnyClass, source: AnyClass) {
     [target.prototype, source.prototype, new Set<PropertyKey>(["constructor"])],
     [target, source, skipStatic],
   ] as const) {
-    for (const key of Reflect.ownKeys(to)) if (!skip.has(key) && !Reflect.getOwnPropertyDescriptor(from, key)) delete (to as Record<PropertyKey, unknown>)[key];
-    for (const key of Reflect.ownKeys(from)) if (!skip.has(key)) Object.defineProperty(to, key, Reflect.getOwnPropertyDescriptor(from, key)!);
+    for (const key of Reflect.ownKeys(to))
+      if (!skip.has(key) && !Reflect.getOwnPropertyDescriptor(from, key)) delete (to as Record<PropertyKey, unknown>)[key];
+    for (const key of Reflect.ownKeys(from))
+      if (!skip.has(key)) Object.defineProperty(to, key, Reflect.getOwnPropertyDescriptor(from, key)!);
   }
 }
 

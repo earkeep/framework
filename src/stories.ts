@@ -40,7 +40,9 @@ async function fallbacks(): Promise<Map<string, unknown>> {
     const mod = entry.module as StoriesModule;
     const token = metaOf(mod.default?.component)?.token;
     if (!token || map.has(token)) continue;
-    const first = storyNames(entry).map((n) => mod[n] as Story<object> | undefined).find((s) => s?.vm);
+    const first = storyNames(entry)
+      .map((n) => mod[n] as Story<object> | undefined)
+      .find((s) => s?.vm);
     if (first) map.set(token, first.vm);
   }
   return map;

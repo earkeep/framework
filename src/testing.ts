@@ -80,4 +80,3 @@ export function composeStories(module: StoriesModule): Record<string, () => Prom
   }
   return out;
 }
-

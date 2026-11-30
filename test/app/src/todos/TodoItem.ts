@@ -20,7 +20,11 @@ export class TodoItem extends ViewElement<TodoItemViewModel, TodoItemProps> {
         <input type="checkbox" .checked=${vm.done} @change=${() => vm.toggle()}>
         <span class="title">${vm.title}</span>
       </label>
-      ${repeat(vm.tags, (t) => t, (t) => html`<x-tag-chip .label=${t}></x-tag-chip>`)}
+      ${repeat(
+        vm.tags,
+        (t) => t,
+        (t) => html`<x-tag-chip .label=${t}></x-tag-chip>`,
+      )}
       <button class="edit" @click=${() => vm.edit()}>Edit</button>
     `;
   }

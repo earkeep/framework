@@ -94,7 +94,11 @@ describe("composeStories", () => {
 
 describe("render", () => {
   it("renders a view element with a mock and props", () => {
-    const el = render(TodoItem, { title: "Mocked", done: true, tags: ["a"], toggle() {}, edit() {} }, { todo: { id: "1", title: "ignored", done: false } });
+    const el = render(
+      TodoItem,
+      { title: "Mocked", done: true, tags: ["a"], toggle() {}, edit() {} },
+      { todo: { id: "1", title: "ignored", done: false } },
+    );
     expect(text(el, ".title")).toBe("Mocked");
     expect(el.querySelector("label")!.className).toBe("done");
     expect(el.isConnected).toBe(true);

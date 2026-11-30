@@ -24,7 +24,7 @@ export function installRenderHooks(timeout: number) {
 
   const pathOf = (el: Element | null | undefined): string => {
     const parts: string[] = [];
-    for (let n: Node | null | undefined = el; n && n.nodeType === 1; ) {
+    for (let n: Node | null | undefined = el; n && n.nodeType === 1;) {
       const e = n as Element;
       parts.unshift(e.localName + (e.id ? `#${e.id}` : ""));
       n = e.parentNode && e.parentNode.nodeType === 11 ? (e.parentNode as ShadowRoot).host : e.parentNode;
@@ -87,7 +87,16 @@ export function installRenderHooks(timeout: number) {
   define("ResizeObserver", class ResizeObserver extends NoObserver {});
   define("matchMedia", (media: string) => {
     warn("matchMedia()", "no query matches");
-    return { matches: false, media, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false };
+    return {
+      matches: false,
+      media,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    };
   });
   define("requestAnimationFrame", () => {
     warn("requestAnimationFrame()", "it never calls back");
@@ -126,7 +135,12 @@ export function installRenderHooks(timeout: number) {
     return new Promise((_, reject) => setTimeout(() => reject(new DOMException("Not allowed during a server render", "NotAllowedError"))));
   };
   if (!nav.clipboard) {
-    const clipboard = { readText: denied("navigator.clipboard"), writeText: denied("navigator.clipboard"), read: denied("navigator.clipboard"), write: denied("navigator.clipboard") };
+    const clipboard = {
+      readText: denied("navigator.clipboard"),
+      writeText: denied("navigator.clipboard"),
+      read: denied("navigator.clipboard"),
+      write: denied("navigator.clipboard"),
+    };
     Object.defineProperty(nav, "clipboard", { value: clipboard, configurable: true });
   }
   if (!nav.geolocation) {
@@ -149,7 +163,9 @@ export function installRenderHooks(timeout: number) {
       throw new TypeError("Notifications are not allowed during a server render");
     };
     Object.defineProperty(Notification, "permission", { get: () => (warn("Notification", "it is denied"), "denied") });
-    Object.defineProperty(Notification, "requestPermission", { value: () => (warn("Notification", "it is denied"), Promise.resolve("denied")) });
+    Object.defineProperty(Notification, "requestPermission", {
+      value: () => (warn("Notification", "it is denied"), Promise.resolve("denied")),
+    });
     define("Notification", Notification);
   }
 
@@ -179,7 +195,13 @@ export function installRenderHooks(timeout: number) {
 
 /** The outcome the render hooks resolve with, or a failure when they did not run. */
 export function renderOutcome(): Promise<PageOutcome> | PageOutcome {
-  return (window as unknown as { __earkeepRender?: Promise<PageOutcome> }).__earkeepRender ?? { ok: false, errors: ["The render hooks did not run"], warnings: [] };
+  return (
+    (window as unknown as { __earkeepRender?: Promise<PageOutcome> }).__earkeepRender ?? {
+      ok: false,
+      errors: ["The render hooks did not run"],
+      warnings: [],
+    }
+  );
 }
 
 /** How the gallery's single story view ended up: "ready", "error", or undefined while it renders. */

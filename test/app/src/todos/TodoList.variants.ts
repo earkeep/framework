@@ -4,6 +4,10 @@ import { TodoList, type TodoListViewModel } from "./TodoList";
 /** A proposed version of the list, shown next to its base story. */
 export class TodoListCompact extends TodoList {
   render(vm: TodoListViewModel) {
-    return html`<ol class="compact">${repeat(vm.items, (t) => t.id, (t) => html`<li>${t.title}</li>`)}</ol>`;
+    return html`<ol class="compact">${repeat(
+      vm.items,
+      (t) => t.id,
+      (t) => html`<li>${t.title}</li>`,
+    )}</ol>`;
   }
 }

@@ -17,7 +17,10 @@ vi.mock("../../src/server/renderer.ts", () => ({
   },
 }));
 vi.mock("../../src/server/proxy.ts", () => ({
-  createRenderProxy: () => ({ listen: (...args: unknown[]) => (calls.listen.push(args.slice(0, 2)), (args[2] as () => void)()), close: () => {} }),
+  createRenderProxy: () => ({
+    listen: (...args: unknown[]) => (calls.listen.push(args.slice(0, 2)), (args[2] as () => void)()),
+    close: () => {},
+  }),
 }));
 vi.mock("../../src/server/prerender.ts", () => ({
   prerender: async (options: Record<string, unknown>) => (calls.prerender.push(options), { failed: calls.failed }),
@@ -76,7 +79,12 @@ describe("earkeep prerender", () => {
 describe("earkeep screenshot and skill", () => {
   it("shoots in the current folder at the story's own width unless told otherwise", async () => {
     expect(await main(["screenshot", "UI/Chip/Default", "--theme", "dark"])).toBe(0);
-    expect(calls.screenshot[0]).toMatchObject({ story: "UI/Chip/Default", picks: { theme: "dark" }, root: process.cwd(), width: undefined });
+    expect(calls.screenshot[0]).toMatchObject({
+      story: "UI/Chip/Default",
+      picks: { theme: "dark" },
+      root: process.cwd(),
+      width: undefined,
+    });
   });
 
   it("installs the skill into .claude/skills unless told otherwise", async () => {

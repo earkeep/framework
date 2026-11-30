@@ -62,11 +62,14 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   /** For deciding between a hot update and a full reload. */
   const shapes = new Map<string, string>();
   let signature: string | null = null;
-  const gallery = options.gallery === false ? null : {
-    route: options.gallery?.route ?? "/__gallery",
-    picks: options.gallery?.picks ?? { theme: ["light", "dark"] },
-    annotations: options.gallery?.annotations ?? ".earkeep",
-  };
+  const gallery =
+    options.gallery === false
+      ? null
+      : {
+          route: options.gallery?.route ?? "/__gallery",
+          picks: options.gallery?.picks ?? { theme: ["light", "dark"] },
+          annotations: options.gallery?.annotations ?? ".earkeep",
+        };
   let store: AnnotationStore | null = null;
   const get = () =>
     (project ??= new Project(config.root, {
@@ -85,7 +88,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     config(_, env) {
       const serverRender = options.serverRender ?? true;
-      if (!serverRender && options.ssr) throw new Error("earkeep: serverRender: false leaves server rendering out, so ssr cannot be on as well.");
+      if (!serverRender && options.ssr)
+        throw new Error("earkeep: serverRender: false leaves server rendering out, so ssr cannot be on as well.");
       return {
         // Read by the framework's sources; outside Vite every feature stays on.
         define: {
@@ -101,11 +105,21 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     // the project: which classes the containers build, which a module loads.
     // The wiring's digest goes into every key, so a change elsewhere (a new
     // class, a provider) never brings back a module transformed before it.
-    configureVitest({ defineCacheKeyGenerator }: { defineCacheKeyGenerator: (generate: (input: { id: string }) => string | false) => void }) {
+    configureVitest({
+      defineCacheKeyGenerator,
+    }: {
+      defineCacheKeyGenerator: (generate: (input: { id: string }) => string | false) => void;
+    }) {
       let digest: { analysis: Analysis; value: string } | null = null;
       defineCacheKeyGenerator(() => {
         const a = get().analysis();
-        if (digest?.analysis !== a) digest = { analysis: a, value: createHash("sha1").update(wiringSignature(a, (f) => get().fileKey(f))).digest("hex") };
+        if (digest?.analysis !== a)
+          digest = {
+            analysis: a,
+            value: createHash("sha1")
+              .update(wiringSignature(a, (f) => get().fileKey(f)))
+              .digest("hex"),
+          };
         return digest.value;
       });
     },
@@ -149,7 +163,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
             if (url.pathname === ANNOTATIONS_API && req.method === "GET") return json(res, 200, store!.list());
             if (url.pathname === ANNOTATIONS_API && req.method === "POST") {
               const input = JSON.parse(await body(req)) as AnnotationInput;
-              if (typeof input?.canvas !== "string" || typeof input.story !== "string") return json(res, 400, { error: "canvas and story are required" });
+              if (typeof input?.canvas !== "string" || typeof input.story !== "string")
+                return json(res, 400, { error: "canvas and story are required" });
               return json(res, 201, store!.add(input));
             }
             if (url.pathname.startsWith(`${ANNOTATIONS_API}/`) && req.method === "DELETE") {
@@ -170,11 +185,23 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url!;
         const accept = req.headers.accept ?? "";
-        if (req.method !== "GET" || req.headers["x-earkeep-render"] || !accept.includes("text/html") || url.startsWith("/@") || url.startsWith("/__")) return next();
+        if (
+          req.method !== "GET" ||
+          req.headers["x-earkeep-render"] ||
+          !accept.includes("text/html") ||
+          url.startsWith("/@") ||
+          url.startsWith("/__")
+        )
+          return next();
         try {
           const { createRenderer } = await import("../server/renderer.ts");
           const { handle } = await import("../server/proxy.ts");
-          renderer ??= createRenderer({ browser: ssr.browser, lightpanda: ssr.lightpanda, allowHosts: ssr.allowHosts, timeout: ssr.timeout });
+          renderer ??= createRenderer({
+            browser: ssr.browser,
+            lightpanda: ssr.lightpanda,
+            allowHosts: ssr.allowHosts,
+            timeout: ssr.timeout,
+          });
           const address = server.httpServer?.address();
           const port = typeof address === "object" && address ? address.port : config.server.port;
           await handle(req, res, {
@@ -201,7 +228,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (id === RESOLVED_REGISTRY) {
         const a = get().analysis();
         signature = wiringSignature(a, (f) => get().fileKey(f));
-        if (a.errors.length) this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
+        if (a.errors.length)
+          this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
         return registryModule(a, (f) => get().fileKey(f), options.lazyElements !== false ? lazyPlan(a) : null);
       }
       if (id === RESOLVED_ELEMENTS) {
@@ -240,7 +268,11 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!inSources && !usesValue && !usesLoad) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(resolve(file), classShapes(file, code));
-      const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction, lazy: options.lazyElements !== false ? lazyPlan(p.analysis()) : null });
+      const result = transformSource(p, p.analysis(), file, code, inSources, {
+        compileTemplates: options.compileTemplates ?? true,
+        hot: config.command === "serve" && !config.isProduction,
+        lazy: options.lazyElements !== false ? lazyPlan(p.analysis()) : null,
+      });
       if (result.error) this.error(result.error);
       return result.code === code ? null : { code: result.code, map: null };
     },
@@ -402,13 +434,13 @@ function registryModule(a: Analysis, fileKey: (file: string) => string, lazy: La
   };
   // With lazy elements, only the root: templates load the elements they hold, and code that makes an element
   // imports its module, which defines it.
-  const components = a.components
-    .filter((c) => c.cls.exported && (!lazy || c === a.root))
-    .map((c) => importClass(c.cls));
+  const components = a.components.filter((c) => c.cls.exported && (!lazy || c === a.root)).map((c) => importClass(c.cls));
   // A class with a parameter nothing can inject is never built automatically (a provider builds it).
   const buildable = [...a.recipes.values()].filter((r) => !r.deps.some((d) => d.kind === "unresolved"));
   // With lazy elements, a class registers itself from its module, which what depends on it loads.
-  const make = buildable.filter((r) => !lazy?.loaded.has(r.cls.token) && !lazy?.handedOver.has(r.cls.token)).map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
+  const make = buildable
+    .filter((r) => !lazy?.loaded.has(r.cls.token) && !lazy?.handedOver.has(r.cls.token))
+    .map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
   const perElement = buildable.filter((r) => r.deps.some((d) => d.kind === "props")).map((r) => r.cls.token);
   let root = "null";
   if (a.root) {
@@ -433,7 +465,12 @@ function wiringSignature(a: Analysis, fileKey: (file: string) => string): string
   return JSON.stringify({
     errors: a.errors,
     registry: registryModule(a, fileKey),
-    containers: [...a.containers].map(([file, c]) => [file, c.providers.map((pr) => [pr.name, pr.token, deps(pr.deps), pr.layer]), c.eager, c.layerFile]),
+    containers: [...a.containers].map(([file, c]) => [
+      file,
+      c.providers.map((pr) => [pr.name, pr.token, deps(pr.deps), pr.layer]),
+      c.eager,
+      c.layerFile,
+    ]),
     components: a.components.map((c) => [c.cls.file, c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
   });
 }
@@ -441,7 +478,9 @@ function wiringSignature(a: Analysis, fileKey: (file: string) => string): string
 function storiesModule(a: Analysis, hot: boolean): string {
   const lines = [`import { __ekStories } from ${JSON.stringify(INTERNAL)};`];
   a.stories.forEach((s, i) => lines.push(`import * as s${i} from ${JSON.stringify(s.file)};`));
-  lines.push(`__ekStories([${a.stories.map((s, i) => `{ file: ${JSON.stringify(s.file)}, module: s${i}, order: ${JSON.stringify(s.order)} }`).join(", ")}]);`);
+  lines.push(
+    `__ekStories([${a.stories.map((s, i) => `{ file: ${JSON.stringify(s.file)}, module: s${i}, order: ${JSON.stringify(s.order)} }`).join(", ")}]);`,
+  );
   // The gallery mounts the canvas again when a stories file changes.
   if (hot) lines.push(`if (import.meta.hot) import.meta.hot.accept();`);
   return lines.join("\n");
@@ -452,7 +491,9 @@ function galleryPage(root: string): string {
   const index = resolve(root, "index.html");
   const source = existsSync(index) ? readFileSync(index, "utf8") : "";
   const head = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(source)?.[1] ?? "";
-  const styles = [...head.matchAll(/<link\b[^>]*rel=["']?stylesheet["']?[^>]*>|<style\b[\s\S]*?<\/style>|<link\b[^>]*rel=["']?icon["']?[^>]*>/gi)].map((m) => m[0]);
+  const styles = [
+    ...head.matchAll(/<link\b[^>]*rel=["']?stylesheet["']?[^>]*>|<style\b[\s\S]*?<\/style>|<link\b[^>]*rel=["']?icon["']?[^>]*>/gi),
+  ].map((m) => m[0]);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -506,7 +547,8 @@ function readonlyFields(node: ts.ClassDeclaration): string[] {
   const isStatic = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword);
   const out: string[] = [];
   for (const m of node.members) {
-    if (ts.isPropertyDeclaration(m) && isReadonly(m) && !isStatic(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) out.push(m.name.text);
+    if (ts.isPropertyDeclaration(m) && isReadonly(m) && !isStatic(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)))
+      out.push(m.name.text);
     if (ts.isConstructorDeclaration(m)) {
       for (const p of m.parameters) if (isReadonly(p) && ts.isIdentifier(p.name)) out.push(p.name.text);
     }
@@ -525,13 +567,19 @@ function hotSwappable(source: ts.SourceFile, instrumented: Set<string>): boolean
     if (ts.isClassDeclaration(st) && hasPrivateNames(st)) return false;
     if (ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st)) continue;
     if (ts.isExportDeclaration(st)) {
-      if (st.isTypeOnly || (st.exportClause && ts.isNamedExports(st.exportClause) && st.exportClause.elements.every((e) => e.isTypeOnly))) continue;
+      if (st.isTypeOnly || (st.exportClause && ts.isNamedExports(st.exportClause) && st.exportClause.elements.every((e) => e.isTypeOnly)))
+        continue;
       return false;
     }
     if (ts.isExportAssignment(st)) return false;
-    const modifiers = ts.canHaveModifiers(st) ? ts.getModifiers(st) ?? [] : [];
+    const modifiers = ts.canHaveModifiers(st) ? (ts.getModifiers(st) ?? []) : [];
     if (!modifiers.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
-    if (ts.isClassDeclaration(st) && st.name && instrumented.has(st.name.text) && !modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) {
+    if (
+      ts.isClassDeclaration(st) &&
+      st.name &&
+      instrumented.has(st.name.text) &&
+      !modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+    ) {
       exportsSomething = true;
       continue;
     }
@@ -614,10 +662,18 @@ function importedHere(source: ts.SourceFile, file: string, options: ts.CompilerO
   return out;
 }
 
-function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, lazy: LazyPlan | null, imported: Set<string>): string | undefined {
+function compileTemplates(
+  source: ts.SourceFile,
+  file: string,
+  edits: Edit[],
+  helpers: Set<string>,
+  lazy: LazyPlan | null,
+  imported: Set<string>,
+): string | undefined {
   const local = new Set<string>();
   for (const st of source.statements) {
-    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "@earkeep/framework") continue;
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "@earkeep/framework")
+      continue;
     const named = st.importClause?.namedBindings;
     if (named && ts.isNamedImports(named) && !st.importClause!.isTypeOnly) {
       for (const el of named.elements) if ((el.propertyName ?? el.name).text === "html") local.add(el.name.text);
@@ -629,7 +685,9 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
   const visit = (node: ts.Node): void => {
     if (ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && local.has(node.tag.text) && !node.typeArguments) {
       const tpl = node.template;
-      const strings = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.text] : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
+      const strings = ts.isNoSubstitutionTemplateLiteral(tpl)
+        ? [tpl.text]
+        : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
       let planned;
       try {
         planned = planMarkup(scan(strings));
@@ -647,11 +705,18 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
         ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
             // Not an element of this module, nor of one it imports for good: that one is loaded with it, and a
             // loader would split nothing off.
-            .filter((tag) => lazy.tagFiles.has(tag) && resolve(lazy.tagFiles.get(tag)!) !== resolve(file) && !imported.has(resolve(lazy.tagFiles.get(tag)!)))
+            .filter(
+              (tag) =>
+                lazy.tagFiles.has(tag) &&
+                resolve(lazy.tagFiles.get(tag)!) !== resolve(file) &&
+                !imported.has(resolve(lazy.tagFiles.get(tag)!)),
+            )
             .map((tag) => `${JSON.stringify(tag)}: () => import(${JSON.stringify(lazy.tagFiles.get(tag))})`)
         : [];
       const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
-      hoisted.push(`const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : thunks.some(Boolean) ? `, ${lazyArg}` : ""});`);
+      hoisted.push(
+        `const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : thunks.some(Boolean) ? `, ${lazyArg}` : ""});`,
+      );
       helpers.add("__ekCompiled");
       helpers.add("__ekHtml");
       const start = node.getStart();
@@ -679,7 +744,14 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
   return error;
 }
 
-function transformSource(p: Project, a: Analysis, file: string, code: string, inSources: boolean, options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null }): { code: string; error?: string } {
+function transformSource(
+  p: Project,
+  a: Analysis,
+  file: string,
+  code: string,
+  inSources: boolean,
+  options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null },
+): { code: string; error?: string } {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const edits: Edit[] = [];
   const helpers = new Set<string>();
@@ -737,7 +809,10 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
         if (options.lazy?.loaded.has(info.token) && recipe) {
           // The class says how to build it, and loads the classes it depends on, as the registry did.
           helpers.add("__ekMake");
-          edits.push({ pos: node.end, text: `\n__ekMake(${JSON.stringify(info.token)}, (c, p) => new ${name}(${depsCode(recipe.deps, "p")}));` });
+          edits.push({
+            pos: node.end,
+            text: `\n__ekMake(${JSON.stringify(info.token)}, (c, p) => new ${name}(${depsCode(recipe.deps, "p")}));`,
+          });
           for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
         }
       }
@@ -746,14 +821,16 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
 
     const container = a.containers.get(resolve(file));
     if (container && options.lazy) {
-      for (const pr of container.providers) for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
+      for (const pr of container.providers)
+        for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
       container.eager.forEach(importClassOf);
     }
     if (container) {
       if (container.layerFile) edits.push({ pos: 0, text: `import * as __ekLayer from ${JSON.stringify(container.layerFile)};\n` });
       // Each provider is called through its module, so an export under another name works too.
       const providers = container.providers.map(
-        (pr) => `{ token: ${JSON.stringify(pr.token)}, make: (c, m) => ${pr.layer ? "__ekLayer" : "m"}[${JSON.stringify(pr.name)}](${depsCode(pr.deps, "c.props")}) }`,
+        (pr) =>
+          `{ token: ${JSON.stringify(pr.token)}, make: (c, m) => ${pr.layer ? "__ekLayer" : "m"}[${JSON.stringify(pr.name)}](${depsCode(pr.deps, "c.props")}) }`,
       );
       edits.push({
         pos: code.length,
@@ -768,11 +845,23 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   {
     const checker = program.getTypeChecker();
     const valueCalls = (node: ts.Node) => {
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "load" && node.typeArguments?.length === 1 && node.arguments.length === 0) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "load" &&
+        node.typeArguments?.length === 1 &&
+        node.arguments.length === 0
+      ) {
         const decl = checker.getSymbolAtLocation(node.expression.name)?.declarations?.[0];
         // The framework's Container, from its source or the declarations a project checks against.
         const owner = decl?.parent;
-        if (decl && owner && (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) && owner.name?.text === "Container" && /framework(?:-types)?[\\/](?:.*[\\/])?container\.(?:d\.)?ts$/.test(decl.getSourceFile().fileName)) {
+        if (
+          decl &&
+          owner &&
+          (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) &&
+          owner.name?.text === "Container" &&
+          /framework(?:-types)?[\\/](?:.*[\\/])?container\.(?:d\.)?ts$/.test(decl.getSourceFile().fileName)
+        ) {
           const spec = p.typeSpec(node.typeArguments[0]);
           if (spec.kind !== "token") {
             error = `container.load<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
@@ -780,11 +869,19 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
             // A class the containers' modules load is there already; any other, the call loads.
             const cls = a.aliases.get(spec.token) ?? spec.token;
             const target = options.lazy?.withContainers.has(cls) ? undefined : classFile(a, spec.token);
-            edits.push({ pos: node.arguments.pos, text: target ? `${JSON.stringify(spec.token)}, () => import(${JSON.stringify(target)})` : JSON.stringify(spec.token) });
+            edits.push({
+              pos: node.arguments.pos,
+              text: target ? `${JSON.stringify(spec.token)}, () => import(${JSON.stringify(target)})` : JSON.stringify(spec.token),
+            });
           }
         }
       }
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.typeArguments?.length && p.frameworkName(node.expression) === "value") {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.typeArguments?.length &&
+        p.frameworkName(node.expression) === "value"
+      ) {
         const spec = p.typeSpec(node.typeArguments[0]);
         if (spec.kind !== "token") {
           error = `value<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
@@ -802,7 +899,15 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
     return false;
   }
 
-  if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers, options.lazy, options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set());
+  if (inSources && options.compileTemplates)
+    error ??= compileTemplates(
+      source,
+      file,
+      edits,
+      helpers,
+      options.lazy,
+      options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
+    );
   const swappable = hotSwappable(source, instrumented);
   if (inSources && options.hot && !a.containers.has(resolve(file)) && swappable) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });

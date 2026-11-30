@@ -41,7 +41,17 @@ describe.skipIf(browser)("templates in a build", () => {
   it("does not check repeat() keys for duplicates", async () => {
     const { html, render, repeat } = await import("../../../src/template.ts");
     const el = box();
-    expect(() => render(html`<ul>${repeat([1, 1], (n) => n, (n) => html`<li>${n}</li>`)}</ul>`, el, options)).not.toThrow();
+    expect(() =>
+      render(
+        html`<ul>${repeat(
+          [1, 1],
+          (n) => n,
+          (n) => html`<li>${n}</li>`,
+        )}</ul>`,
+        el,
+        options,
+      ),
+    ).not.toThrow();
   });
 });
 

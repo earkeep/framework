@@ -1,5 +1,17 @@
 import { describe, it, expect, vi } from "vitest";
-import { html, css, repeat, choose, classMap, styleMap, unsafeHTML, createRef, selector, renderNow, type Template } from "@earkeep/framework";
+import {
+  html,
+  css,
+  repeat,
+  choose,
+  classMap,
+  styleMap,
+  unsafeHTML,
+  createRef,
+  selector,
+  renderNow,
+  type Template,
+} from "@earkeep/framework";
 import { render, flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
 import { RenderedHost } from "../src/templates/RenderedHost";
@@ -52,9 +64,12 @@ describe("text", () => {
   });
 
   it("renders nested templates and arrays of templates", () => {
-    const { el } = show({ items: ["x", "y"] }, (s) => html`
+    const { el } = show(
+      { items: ["x", "y"] },
+      (s) => html`
       <section>${html`<h2>Title</h2>`}<ul>${s.items.map((i) => html`<li>${i}</li>`)}</ul></section>
-    `);
+    `,
+    );
     expect(text(el, "h2")).toBe("Title");
     expect([...el.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["x", "y"]);
   });
@@ -135,14 +150,18 @@ describe("events", () => {
     expect(calls).toEqual(["click"]);
   });
 
-    it("passes the element as currentTarget and the host as this, and stopPropagation() stops outer handlers", async () => {
+  it("passes the element as currentTarget and the host as this, and stopPropagation() stops outer handlers", async () => {
     const calls: string[] = [];
-    const { el, vm } = show({ stop: false }, (s) => html`<div @click=${function (this: Element, e: Event) {
-      calls.push(`outer:${(e.currentTarget as Element).localName}:${this.localName}`);
-    }}><button @click=${(e: Event) => {
-      calls.push(`inner:${(e.currentTarget as Element).localName}`);
-      if (s.stop) e.stopPropagation();
-    }}>x</button></div>`);
+    const { el, vm } = show(
+      { stop: false },
+      (s) =>
+        html`<div @click=${function (this: Element, e: Event) {
+          calls.push(`outer:${(e.currentTarget as Element).localName}:${this.localName}`);
+        }}><button @click=${(e: Event) => {
+          calls.push(`inner:${(e.currentTarget as Element).localName}`);
+          if (s.stop) e.stopPropagation();
+        }}>x</button></div>`,
+    );
     const outside: string[] = [];
     el.addEventListener("click", (e) => outside.push((e.currentTarget as Element).localName));
     el.querySelector("button")!.click();
@@ -208,16 +227,22 @@ describe("refs", () => {
 
 describe("form state", () => {
   it("compares .value with the live DOM, so typing is not overwritten", async () => {
-    const { el, vm } = show({ draft: "", other: 0 }, (s) => html`
+    const { el, vm } = show(
+      { draft: "", other: 0 },
+      (s) => html`
       <input .value=${s.draft} @input=${(e: Event) => (s.draft = (e.target as HTMLInputElement).value)}>
       <span>${s.other}</span>
-    `);
+    `,
+    );
     const input = el.querySelector("input")!;
     let writes = 0;
     const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!;
     Object.defineProperty(input, "value", {
       get: () => descriptor.get!.call(input),
-      set: (v) => { writes++; descriptor.set!.call(input, v); },
+      set: (v) => {
+        writes++;
+        descriptor.set!.call(input, v);
+      },
       configurable: true,
     });
     input.value = "abc";
@@ -257,9 +282,16 @@ describe("repeat", () => {
   const item = (id: number, label = String(id)) => ({ id, label });
 
   it("keeps each item's DOM by key when the list is reordered", async () => {
-    const { el, vm } = show({ items: [item(1), item(2), item(3)] }, (s) => html`
-      <ul>${repeat(s.items, (i) => i.id, (i) => html`<li>${i.label}</li>`)}</ul>
-    `);
+    const { el, vm } = show(
+      { items: [item(1), item(2), item(3)] },
+      (s) => html`
+      <ul>${repeat(
+        s.items,
+        (i) => i.id,
+        (i) => html`<li>${i.label}</li>`,
+      )}</ul>
+    `,
+    );
     const [a, b, c] = el.querySelectorAll("li");
     vm.items.reverse();
     await flush();
@@ -269,9 +301,16 @@ describe("repeat", () => {
   });
 
   it("adds new keys, removes missing ones and updates matched items in place", async () => {
-    const { el, vm } = show({ items: [item(1), item(2), item(3)] }, (s) => html`
-      <ul>${repeat(s.items, (i) => i.id, (i) => html`<li>${i.label}</li>`)}</ul>
-    `);
+    const { el, vm } = show(
+      { items: [item(1), item(2), item(3)] },
+      (s) => html`
+      <ul>${repeat(
+        s.items,
+        (i) => i.id,
+        (i) => html`<li>${i.label}</li>`,
+      )}</ul>
+    `,
+    );
     const [, second] = el.querySelectorAll("li");
     vm.items.splice(0, 1);
     vm.items.push(item(4));
@@ -283,12 +322,28 @@ describe("repeat", () => {
   });
 
   it("passes the index", () => {
-    const { el } = show({ items: ["a", "b"] }, (s) => html`${repeat(s.items, (i) => i, (i, n) => html`<p>${n}:${i}</p>`)}`);
+    const { el } = show(
+      { items: ["a", "b"] },
+      (s) =>
+        html`${repeat(
+          s.items,
+          (i) => i,
+          (i, n) => html`<p>${n}:${i}</p>`,
+        )}`,
+    );
     expect([...el.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["0:a", "1:b"]);
   });
 
   it("renders an empty list, then a full one, then an empty one again", async () => {
-    const { el, vm } = show({ items: [] as number[] }, (s) => html`<ul>${repeat(s.items, (i) => i, (i) => html`<li>${i}</li>`)}</ul><p>end</p>`);
+    const { el, vm } = show(
+      { items: [] as number[] },
+      (s) =>
+        html`<ul>${repeat(
+          s.items,
+          (i) => i,
+          (i) => html`<li>${i}</li>`,
+        )}</ul><p>end</p>`,
+    );
     expect(el.querySelectorAll("li")).toHaveLength(0);
     vm.items.push(1, 2, 3);
     await flush();
@@ -300,7 +355,15 @@ describe("repeat", () => {
   });
 
   it("keeps an element's DOM when an item is moved to the middle", async () => {
-    const { el, vm } = show({ items: [1, 2, 3, 4, 5] }, (s) => html`${repeat(s.items, (i) => i, (i) => html`<p>${i}</p>`)}`);
+    const { el, vm } = show(
+      { items: [1, 2, 3, 4, 5] },
+      (s) =>
+        html`${repeat(
+          s.items,
+          (i) => i,
+          (i) => html`<p>${i}</p>`,
+        )}`,
+    );
     const five = [...el.querySelectorAll("p")][4];
     vm.items.splice(4, 1);
     vm.items.splice(2, 0, 5);
@@ -312,11 +375,17 @@ describe("repeat", () => {
 
   it("re-renders only the item whose data changed, not the parent or the other items", async () => {
     const counts = { items: 0 };
-    const { el, vm, stats } = show({ items: [item(1), item(2), item(3)] }, (s) =>
-      html`<ul>${repeat(s.items, (i) => i.id, (i) => {
-        counts.items++;
-        return html`<li>${i.label}</li>`;
-      })}</ul>`,
+    const { el, vm, stats } = show(
+      { items: [item(1), item(2), item(3)] },
+      (s) =>
+        html`<ul>${repeat(
+          s.items,
+          (i) => i.id,
+          (i) => {
+            counts.items++;
+            return html`<li>${i.label}</li>`;
+          },
+        )}</ul>`,
     );
     const parent = stats.renders;
     counts.items = 0;
@@ -330,7 +399,11 @@ describe("repeat", () => {
   it("re-renders every item when the parent re-renders, so captured values stay current", async () => {
     const { el, vm } = show({ items: [item(1), item(2)], selected: 1 }, (s) => {
       const selected = s.selected;
-      return html`<ul>${repeat(s.items, (i) => i.id, (i) => html`<li class=${i.id === selected ? "on" : ""}>${i.label}</li>`)}</ul>`;
+      return html`<ul>${repeat(
+        s.items,
+        (i) => i.id,
+        (i) => html`<li class=${i.id === selected ? "on" : ""}>${i.label}</li>`,
+      )}</ul>`;
     });
     vm.selected = 2;
     await flush();
@@ -339,11 +412,17 @@ describe("repeat", () => {
 
   it("stops tracking removed items", async () => {
     const counts = { items: 0 };
-    const { vm } = show({ items: [item(1), item(2)] }, (s) =>
-      html`${repeat(s.items, (i) => i.id, (i) => {
-        counts.items++;
-        return html`<p>${i.label}</p>`;
-      })}`,
+    const { vm } = show(
+      { items: [item(1), item(2)] },
+      (s) =>
+        html`${repeat(
+          s.items,
+          (i) => i.id,
+          (i) => {
+            counts.items++;
+            return html`<p>${i.label}</p>`;
+          },
+        )}`,
     );
     const removed = vm.items[0];
     vm.items.splice(0, 1);
@@ -355,9 +434,19 @@ describe("repeat", () => {
   });
 
   it("swaps two items by moving only them", async () => {
-    const { el, vm } = show({ items: [0, 1, 2, 3, 4, 5, 6, 7] }, (s) => html`<div>${repeat(s.items, (i) => i, (i) => html`<p>${i}</p>`)}</div>`);
+    const { el, vm } = show(
+      { items: [0, 1, 2, 3, 4, 5, 6, 7] },
+      (s) =>
+        html`<div>${repeat(
+          s.items,
+          (i) => i,
+          (i) => html`<p>${i}</p>`,
+        )}</div>`,
+    );
     const moved: Node[] = [];
-    new MutationObserver((records) => records.forEach((r) => moved.push(...r.addedNodes))).observe(el.querySelector("div")!, { childList: true });
+    new MutationObserver((records) => records.forEach((r) => moved.push(...r.addedNodes))).observe(el.querySelector("div")!, {
+      childList: true,
+    });
     const before = [...el.querySelectorAll("p")];
     [vm.items[1], vm.items[6]] = [vm.items[6], vm.items[1]];
     await flush();
@@ -370,8 +459,16 @@ describe("repeat", () => {
 
   it("keeps every element through random insertions, removals and moves", async () => {
     let seed = 7;
-    const random = (n: number) => ((seed = (seed * 16807) % 2147483647) % n);
-    const { el, vm } = show({ items: [] as number[] }, (s) => html`<p>x</p>${repeat(s.items, (i) => i, (i) => html`<i>${i}</i>`)}<p>y</p>`);
+    const random = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+    const { el, vm } = show(
+      { items: [] as number[] },
+      (s) =>
+        html`<p>x</p>${repeat(
+          s.items,
+          (i) => i,
+          (i) => html`<i>${i}</i>`,
+        )}<p>y</p>`,
+    );
     let next = 0;
     const nodes = new Map<number, Element>();
     for (let round = 0; round < 60; round++) {
@@ -399,10 +496,23 @@ describe("repeat", () => {
       { id: 2, kind: "plain" },
       { id: 3, kind: "plain" },
     ];
-    const { el, vm } = show({ rows }, (s) => html`<ul>${repeat(s.rows, (r) => r.id, (r) =>
-      // Text and nothing are not templates, but the renderer takes them: a list item can switch to either.
-      (r.kind === "plain" ? html`<li>${r.id}</li>` : r.kind === "bold" ? html`<li><b>${r.id}</b></li>` : r.kind === "text" ? `text ${r.id}` : null) as Template,
-    )}</ul>`);
+    const { el, vm } = show(
+      { rows },
+      (s) =>
+        html`<ul>${repeat(
+          s.rows,
+          (r) => r.id,
+          (r) =>
+            // Text and nothing are not templates, but the renderer takes them: a list item can switch to either.
+            (r.kind === "plain"
+              ? html`<li>${r.id}</li>`
+              : r.kind === "bold"
+                ? html`<li><b>${r.id}</b></li>`
+                : r.kind === "text"
+                  ? `text ${r.id}`
+                  : null) as Template,
+        )}</ul>`,
+    );
     vm.rows[1].kind = "bold";
     await flush();
     expect(el.querySelector("ul")!.innerHTML.replace(/<!--.*?-->/g, "")).toBe("<li>1</li><li><b>2</b></li><li>3</li>");
@@ -419,7 +529,15 @@ describe("repeat", () => {
   });
 
   it("moves items whose template has several root nodes", async () => {
-    const { el, vm } = show({ items: [1, 2, 3, 4] }, (s) => html`<dl>${repeat(s.items, (i) => i, (i) => html`<dt>${i}</dt><dd>${i * 10}</dd>`)}</dl>`);
+    const { el, vm } = show(
+      { items: [1, 2, 3, 4] },
+      (s) =>
+        html`<dl>${repeat(
+          s.items,
+          (i) => i,
+          (i) => html`<dt>${i}</dt><dd>${i * 10}</dd>`,
+        )}</dl>`,
+    );
     const dts = [...el.querySelectorAll("dt")];
     vm.items.reverse();
     await flush();
@@ -433,10 +551,14 @@ describe("repeat", () => {
     const { el, vm } = show({ items: [item(1), item(2), item(3), item(4)], selected: 1 }, (s) => {
       isSelected ??= selector(() => s.selected);
       const selected = isSelected;
-      return html`<ul>${repeat(s.items, (i) => i.id, (i) => {
-        counts.items++;
-        return html`<li class=${selected(i.id) ? "on" : ""}>${i.label}</li>`;
-      })}</ul>`;
+      return html`<ul>${repeat(
+        s.items,
+        (i) => i.id,
+        (i) => {
+          counts.items++;
+          return html`<li class=${selected(i.id) ? "on" : ""}>${i.label}</li>`;
+        },
+      )}</ul>`;
     });
     counts.items = 0;
     vm.selected = 3;
@@ -447,7 +569,15 @@ describe("repeat", () => {
 
   it("reports duplicate keys", () => {
     const errors = captureErrors(() => {
-      show({ items: [item(1), item(1)] }, (s) => html`${repeat(s.items, (i) => i.id, (i) => html`<p>${i.label}</p>`)}`);
+      show(
+        { items: [item(1), item(1)] },
+        (s) =>
+          html`${repeat(
+            s.items,
+            (i) => i.id,
+            (i) => html`<p>${i.label}</p>`,
+          )}`,
+      );
     });
     expect(String(errors[0])).toMatch(/duplicate key/i);
   });
@@ -465,10 +595,18 @@ describe("repeat", () => {
 
 describe("helpers", () => {
   it("choose renders the case for the value, or the fallback", async () => {
-    const { el, vm } = show({ filter: "all" as string }, (s) => html`<p>${choose(s.filter, {
-      all: () => html`all todos`,
-      active: () => html`<b>active</b>`,
-    }, () => html`unknown`)}</p>`);
+    const { el, vm } = show(
+      { filter: "all" as string },
+      (s) =>
+        html`<p>${choose(
+          s.filter,
+          {
+            all: () => html`all todos`,
+            active: () => html`<b>active</b>`,
+          },
+          () => html`unknown`,
+        )}</p>`,
+    );
     expect(text(el, "p")).toBe("all todos");
     vm.filter = "active";
     await flush();
@@ -492,8 +630,9 @@ describe("helpers", () => {
   });
 
   it("styleMap returns a style string and leaves out null and undefined", () => {
-    expect(styleMap({ width: "50%", background: null, opacity: 0.5, color: undefined, "--accent": "red" }))
-      .toBe("width:50%;opacity:0.5;--accent:red");
+    expect(styleMap({ width: "50%", background: null, opacity: 0.5, color: undefined, "--accent": "red" })).toBe(
+      "width:50%;opacity:0.5;--accent:red",
+    );
     const { el } = show({}, () => html`<div style=${styleMap({ width: "10px" })}></div>`);
     expect(el.querySelector("div")!.style.width).toBe("10px");
   });
@@ -508,7 +647,8 @@ describe("helpers", () => {
   });
 
   it("supports helpers that are plain functions returning templates", () => {
-    const icon = (name: string, label?: string) => html`<svg class="icon" role="img" aria-label=${label ?? ""}><use href=${`/icons.svg#${name}`}></use></svg>`;
+    const icon = (name: string, label?: string) =>
+      html`<svg class="icon" role="img" aria-label=${label ?? ""}><use href=${`/icons.svg#${name}`}></use></svg>`;
     const { el } = show({}, () => html`<button>${icon("trash", "Delete")}</button>`);
     expect(el.querySelector("svg")!.getAttribute("aria-label")).toBe("Delete");
     expect(el.querySelector("use")!.getAttribute("href")).toBe("/icons.svg#trash");
@@ -570,8 +710,12 @@ describe("re-rendering", () => {
   it("renders mock methods with `this` bound to the observable mock", async () => {
     const vm = {
       count: 0,
-      bump() { this.count++; },
-      render(): Template { return html`<button @click=${() => this.bump()}>${this.count}</button>`; },
+      bump() {
+        this.count++;
+      },
+      render(): Template {
+        return html`<button @click=${() => this.bump()}>${this.count}</button>`;
+      },
     };
     const el = render(TemplateHost, vm);
     el.querySelector("button")!.click();
@@ -581,7 +725,10 @@ describe("re-rendering", () => {
 
   it("stops re-rendering once the element is removed", async () => {
     const spy = vi.fn();
-    const { el, vm } = show({ a: 1 }, (s) => { spy(); return html`${s.a}`; });
+    const { el, vm } = show({ a: 1 }, (s) => {
+      spy();
+      return html`${s.a}`;
+    });
     el.remove();
     vm.a = 2;
     await flush();

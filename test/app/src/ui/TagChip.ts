@@ -10,9 +10,13 @@ export class TagChip extends UIElement<TagChipProps> {
     return html`
       <span class="tag">
         ${label}
-        ${removable ? html`
+        ${
+          removable
+            ? html`
           <button @click=${() => this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}>×</button>
-        ` : null}
+        `
+            : null
+        }
       </span>
     `;
   }

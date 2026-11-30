@@ -31,7 +31,10 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
 };
 
-async function buildProject(files: Files, options: { mode?: string; minify?: boolean; external?: string[]; serverRender?: boolean; ssr?: boolean } = {}) {
+async function buildProject(
+  files: Files,
+  options: { mode?: string; minify?: boolean; external?: string[]; serverRender?: boolean; ssr?: boolean } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "earkeep-build-"));
   dirs.push(root);
   for (const [path, content] of Object.entries({ ...base, ...files })) {
@@ -55,7 +58,10 @@ async function buildProject(files: Files, options: { mode?: string; minify?: boo
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
   const code = outputs.map((o) => ("code" in o ? o.code : String(o.source))).join("\n");
-  const html = outputs.filter((o) => o.fileName.endsWith(".html")).map((o) => ("source" in o ? String(o.source) : "")).join("\n");
+  const html = outputs
+    .filter((o) => o.fileName.endsWith(".html"))
+    .map((o) => ("source" in o ? String(o.source) : ""))
+    .join("\n");
   return { code, html };
 }
 
@@ -72,17 +78,19 @@ describe("a project that builds", () => {
   });
 
   it("does not count classes in stories, tests and testing/ folders as implementations", async () => {
-    await expect(buildProject({
-      "src/HelloApp.stories.ts": `
+    await expect(
+      buildProject({
+        "src/HelloApp.stories.ts": `
 import type { HelloAppViewModel } from "./HelloApp";
 export class StoryViewModel implements HelloAppViewModel { text = "story"; }`,
-      "src/testing/FakeViewModel.ts": `
+        "src/testing/FakeViewModel.ts": `
 import type { HelloAppViewModel } from "../HelloApp";
 export class FakeViewModel implements HelloAppViewModel { text = "fake"; }`,
-      "src/HelloApp.test.ts": `
+        "src/HelloApp.test.ts": `
 import type { HelloAppViewModel } from "./HelloApp";
 export class TestViewModel implements HelloAppViewModel { text = "test"; }`,
-    })).resolves.toBeDefined();
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("layers <Name>.<mode>.container.ts over the base container in that mode", async () => {
@@ -154,131 +162,155 @@ describe("wiring errors are build errors", () => {
   });
 
   it("an interface with two implementations and no provider, listing them", async () => {
-    await expect(buildProject({
-      "src/OtherViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/OtherViewModel.ts": `
 import type { HelloAppViewModel } from "./HelloApp";
 export class OtherViewModel implements HelloAppViewModel { text = "other"; }`,
-    })).rejects.toThrow(/HelloAppViewModel[\s\S]*HelloAppViewModel[\s\S]*OtherViewModel|OtherViewModel[\s\S]*HelloAppViewModel/);
+      }),
+    ).rejects.toThrow(/HelloAppViewModel[\s\S]*HelloAppViewModel[\s\S]*OtherViewModel|OtherViewModel[\s\S]*HelloAppViewModel/);
   });
 
   it("two implementations are fine with a provider that chooses one", async () => {
-    await expect(buildProject({
-      "src/OtherViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/OtherViewModel.ts": `
 import type { HelloAppViewModel } from "./HelloApp";
 export class OtherViewModel implements HelloAppViewModel { text = "other"; }`,
-      "src/HelloApp.container.ts": `
+        "src/HelloApp.container.ts": `
 import type { HelloAppViewModel } from "./HelloApp";
 import { OtherViewModel } from "./OtherViewModel";
 export const vm = (impl: OtherViewModel): HelloAppViewModel => impl;`,
-    })).resolves.toBeDefined();
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("a dependency cycle, showing the chain and suggesting Lazy", async () => {
-    await expect(buildProject({
-      "src/HelloAppViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 import { ChickenModel } from "./cycle";
 export class HelloAppViewModel implements ViewModel { text = "x"; constructor(private c: ChickenModel) {} }`,
-      "src/cycle.ts": `
+        "src/cycle.ts": `
 export class ChickenModel { constructor(private egg: EggModel) {} }
 export class EggModel { constructor(private chicken: ChickenModel) {} }`,
-    })).rejects.toThrow(/cycle[\s\S]*ChickenModel[\s\S]*EggModel[\s\S]*Lazy/i);
+      }),
+    ).rejects.toThrow(/cycle[\s\S]*ChickenModel[\s\S]*EggModel[\s\S]*Lazy/i);
   });
 
   it("a Lazy dependency breaks the cycle", async () => {
-    await expect(buildProject({
-      "src/HelloAppViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 import { ChickenModel } from "./cycle";
 export class HelloAppViewModel implements ViewModel { text = "x"; constructor(private c: ChickenModel) {} }`,
-      "src/cycle.ts": `
+        "src/cycle.ts": `
 import type { Lazy } from "@earkeep/framework/di";
 export class ChickenModel { constructor(private egg: Lazy<EggModel>) {} }
 export class EggModel { constructor(private chicken: ChickenModel) {} }`,
-    })).resolves.toBeDefined();
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("a constructor parameter that cannot be resolved", async () => {
-    await expect(buildProject({
-      "src/HelloAppViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { constructor(readonly text: string) {} }`,
-    })).rejects.toThrow(/HelloAppViewModel[\s\S]*string/);
+      }),
+    ).rejects.toThrow(/HelloAppViewModel[\s\S]*string/);
   });
 
   it("two providers for the same type in one container", async () => {
-    await expect(buildProject({
-      "src/types.ts": `export interface Greeting { text: string }`,
-      "src/more.ts": `import type { Greeting } from "./types"; export const greetingTwo = (): Greeting => ({ text: "b" });`,
-      "src/HelloApp.container.ts": `
+    await expect(
+      buildProject({
+        "src/types.ts": `export interface Greeting { text: string }`,
+        "src/more.ts": `import type { Greeting } from "./types"; export const greetingTwo = (): Greeting => ({ text: "b" });`,
+        "src/HelloApp.container.ts": `
 import type { Greeting } from "./types";
 export * from "./more";
 export const greeting = (): Greeting => ({ text: "a" });`,
-    })).rejects.toThrow(/Greeting[\s\S]*greeting[\s\S]*greetingTwo|two providers/i);
+      }),
+    ).rejects.toThrow(/Greeting[\s\S]*greeting[\s\S]*greetingTwo|two providers/i);
   });
 
   it("a provider asking for the props of an element that does not link it", async () => {
-    await expect(buildProject({
-      "src/types.ts": `export interface Greeting { text: string } export interface OtherProps { name: string }`,
-      "src/HelloApp.container.ts": `
+    await expect(
+      buildProject({
+        "src/types.ts": `export interface Greeting { text: string } export interface OtherProps { name: string }`,
+        "src/HelloApp.container.ts": `
 import type { Props } from "@earkeep/framework";
 import type { Greeting, OtherProps } from "./types";
 export const greeting = (props: Props<OtherProps>): Greeting => ({ text: props.name });`,
-      "src/HelloAppViewModel.ts": `
+        "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 import type { Greeting } from "./types";
 export class HelloAppViewModel implements ViewModel { constructor(private g: Greeting) {} get text() { return this.g.text; } }`,
-    })).rejects.toThrow(/Props[\s\S]*OtherProps/);
+      }),
+    ).rejects.toThrow(/Props[\s\S]*OtherProps/);
   });
 });
 
 describe("component rules are build errors", () => {
   it("a one-word view element name", async () => {
-    await expect(buildProject({
-      "src/Editor.ts": view("Editor", "EditorViewModel"),
-      "src/EditorViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/Editor.ts": view("Editor", "EditorViewModel"),
+        "src/EditorViewModel.ts": `
 import type { EditorViewModel as ViewModel } from "./Editor";
 export class EditorViewModel implements ViewModel { text = "x"; }`,
-    })).rejects.toThrow(/Editor[\s\S]*one word/i);
+      }),
+    ).rejects.toThrow(/Editor[\s\S]*one word/i);
   });
 
   it("two elements with the same tag", async () => {
-    await expect(buildProject({
-      "src/a/TodoList.ts": view("TodoList", "ListA"),
-      "src/a/ListAImpl.ts": `import type { ListA } from "./TodoList"; export class ListAImpl implements ListA { text = "a"; }`,
-      "src/b/TodoList.ts": view("TodoList", "ListB"),
-      "src/b/ListBImpl.ts": `import type { ListB } from "./TodoList"; export class ListBImpl implements ListB { text = "b"; }`,
-    })).rejects.toThrow(/x-todo-list[\s\S]*static tag/);
+    await expect(
+      buildProject({
+        "src/a/TodoList.ts": view("TodoList", "ListA"),
+        "src/a/ListAImpl.ts": `import type { ListA } from "./TodoList"; export class ListAImpl implements ListA { text = "a"; }`,
+        "src/b/TodoList.ts": view("TodoList", "ListB"),
+        "src/b/ListBImpl.ts": `import type { ListB } from "./TodoList"; export class ListBImpl implements ListB { text = "b"; }`,
+      }),
+    ).rejects.toThrow(/x-todo-list[\s\S]*static tag/);
   });
 
   it("a UI element that imports a model", async () => {
-    await expect(buildProject({
-      "src/CounterModel.ts": `export class CounterModel { count = 0; }`,
-      "src/ui/CountBadge.ts": `
+    await expect(
+      buildProject({
+        "src/CounterModel.ts": `export class CounterModel { count = 0; }`,
+        "src/ui/CountBadge.ts": `
 import { UIElement, html } from "@earkeep/framework";
 import { CounterModel } from "../CounterModel";
 const model = new CounterModel();
 export class CountBadge extends UIElement<{ label: string }> {
   render({ label }: { label: string }) { return html\`\${label} \${model.count}\`; }
 }`,
-    })).rejects.toThrow(/CountBadge[\s\S]*CounterModel/);
+      }),
+    ).rejects.toThrow(/CountBadge[\s\S]*CounterModel/);
   });
 
   it("a UI element that imports the reactivity API", async () => {
-    await expect(buildProject({
-      "src/ui/Clock.ts": `
+    await expect(
+      buildProject({
+        "src/ui/Clock.ts": `
 import { UIElement, html, watch } from "@earkeep/framework";
 export class Clock extends UIElement<{ label: string }> {
   render({ label }: { label: string }) { void watch; return html\`\${label}\`; }
 }`,
-    })).rejects.toThrow(/Clock[\s\S]*watch/);
+      }),
+    ).rejects.toThrow(/Clock[\s\S]*watch/);
   });
 
   it("a root element in index.html without a container", async () => {
-    await expect(buildProject({
-      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel"),
-      "src/HelloApp.container.ts": "",
-    })).rejects.toThrow(/x-hello-app[\s\S]*static container/);
+    await expect(
+      buildProject({
+        "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel"),
+        "src/HelloApp.container.ts": "",
+      }),
+    ).rejects.toThrow(/x-hello-app[\s\S]*static container/);
   });
 });
 
@@ -330,8 +362,9 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
   });
 
   it("a binding in element position is a build error with its location", async () => {
-    await expect(buildProject({
-      "src/HelloApp.ts": `
+    await expect(
+      buildProject({
+        "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
 import * as container from "./HelloApp.container";
 export interface HelloAppViewModel { readonly text: string }
@@ -339,6 +372,7 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
   static container = container;
   render(vm: HelloAppViewModel) { return html\`<p \${vm.text}></p>\`; }
 }`,
-    })).rejects.toThrow(/element position[\s\S]*HelloApp\.ts:7/);
+      }),
+    ).rejects.toThrow(/element position[\s\S]*HelloApp\.ts:7/);
   });
 });

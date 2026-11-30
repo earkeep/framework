@@ -17,11 +17,7 @@ export async function settle(rounds = 5) {
 }
 
 /** Create an element by tag, let `setup` set props before it connects, and append it. */
-export function mount<T extends HTMLElement = HTMLElement>(
-  tag: string,
-  setup?: (el: T) => void,
-  parent: ParentNode = document.body,
-): T {
+export function mount<T extends HTMLElement = HTMLElement>(tag: string, setup?: (el: T) => void, parent: ParentNode = document.body): T {
   const el = document.createElement(tag) as T;
   setup?.(el);
   parent.append(el);

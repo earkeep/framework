@@ -49,7 +49,10 @@ export class GammaModel implements OnStart, OnStop {
 }
 
 export class DeltaModel implements OnStart, OnStop {
-  constructor(private beta: BetaModel, private gamma: GammaModel) {}
+  constructor(
+    private beta: BetaModel,
+    private gamma: GammaModel,
+  ) {}
 
   start() {
     log.push("delta:start");
@@ -113,6 +116,9 @@ export class WatcherModel implements OnStart {
 
   start() {
     effect(() => log.push(`effect:${this.counter.count}`));
-    watch(() => this.counter.count, (n, previous) => log.push(`watch:${previous}->${n}`));
+    watch(
+      () => this.counter.count,
+      (n, previous) => log.push(`watch:${previous}->${n}`),
+    );
   }
 }

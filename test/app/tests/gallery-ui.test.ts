@@ -21,7 +21,15 @@ const meta = (extra: Partial<Meta<typeof TagChip>> = {}) => ({ title: "Loose", c
 describe("rows of a canvas", () => {
   it("puts every story in one row when there are no rows, variants after their base", () => {
     const mod = { default: meta(), A: { props: {} }, B: { props: {}, variantOf: "A" }, C: { props: {} } };
-    expect(layoutRows(entry("x", mod))).toEqual([{ label: "", items: [{ base: "A", variants: ["B"] }, { base: "C", variants: [] }] }]);
+    expect(layoutRows(entry("x", mod))).toEqual([
+      {
+        label: "",
+        items: [
+          { base: "A", variants: ["B"] },
+          { base: "C", variants: [] },
+        ],
+      },
+    ]);
   });
 
   it("follows meta.order, puts unlisted stories in Other, and orphaned variants last", () => {
@@ -39,7 +47,13 @@ describe("rows of a canvas", () => {
     expect(layoutRows(entry("x", mod))).toEqual([
       { label: "First", items: [{ base: "C", variants: [] }] },
       { label: "Second", items: [{ base: "A", variants: ["B"] }] },
-      { label: "Other", items: [{ base: "D", variants: [] }, { base: "E", variants: [] }] },
+      {
+        label: "Other",
+        items: [
+          { base: "D", variants: [] },
+          { base: "E", variants: [] },
+        ],
+      },
       { label: "Other", items: [{ base: "Z", variants: [] }] },
     ]);
   });
@@ -61,7 +75,12 @@ describe.runIf(inBrowser)("the gallery", () => {
     Page: { props: { label: "page" }, layout: "page", pageWidth: 500 },
     Full: { props: { label: "full" }, layout: "fullscreen" },
     Wide: { props: { label: "wide" }, layout: "page" },
-    Broken: { props: { label: "broken" }, play: () => { throw new Error("story broke"); } },
+    Broken: {
+      props: { label: "broken" },
+      play: () => {
+        throw new Error("story broke");
+      },
+    },
   };
   const entries = () => [
     entry("src/todos/TodoList.stories.ts", todoList, ["default", "Empty", "Loading", "WithItems", "WithItemsCompact", "FromApi"]),
@@ -123,7 +142,10 @@ describe.runIf(inBrowser)("the gallery", () => {
     });
     __ekStories(entries());
     history.replaceState(null, "", route);
-    gallery = startGallery({ route, picks: { theme: ["light", "dark"], density: ["cozy"] }, annotations: true }, { on: (event, cb) => hot.set(event, cb) });
+    gallery = startGallery(
+      { route, picks: { theme: ["light", "dark"], density: ["cozy"] }, annotations: true },
+      { on: (event, cb) => hot.set(event, cb) },
+    );
     await settle();
   });
 
@@ -251,7 +273,9 @@ describe.runIf(inBrowser)("the gallery", () => {
       key("0");
       expect(zoom()).toBe("100%");
       expect(transform()).toBe("translate(0px, 0px) scale(1)");
-      viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -50, ctrlKey: true, clientX: 100, clientY: 100, bubbles: true, cancelable: true }));
+      viewport.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -50, ctrlKey: true, clientX: 100, clientY: 100, bubbles: true, cancelable: true }),
+      );
       expect(zoom()).toBe("165%");
       viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: 1000, metaKey: true, bubbles: true, cancelable: true }));
       expect(zoom()).toBe("10%");
@@ -306,7 +330,9 @@ describe.runIf(inBrowser)("the gallery", () => {
       expect(fig.classList.contains("ek-active")).toBe(false);
       // Moving into another frame leaves the first.
       shield.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-      frame("Loading").querySelector(".ek-shield")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      frame("Loading")
+        .querySelector(".ek-shield")!
+        .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       expect(fig.classList.contains("ek-active")).toBe(false);
       expect(frame("Loading").classList.contains("ek-active")).toBe(true);
       key("Escape");
@@ -546,7 +572,22 @@ describe.runIf(inBrowser)("the gallery", () => {
       saved = [];
       await gallery.loadAnnotations();
       expect(document.querySelectorAll(".ek-pin")).toHaveLength(0);
-      saved = [{ id: "fromdisk", canvas: "Components/Todo list", story: "Empty", file: "", target: { steps: [], point: { x: 1, y: 1 } }, shownAs: {}, component: [], element: "div", path: "", text: "", feedback: "Edited on disk", created: "now" }];
+      saved = [
+        {
+          id: "fromdisk",
+          canvas: "Components/Todo list",
+          story: "Empty",
+          file: "",
+          target: { steps: [], point: { x: 1, y: 1 } },
+          shownAs: {},
+          component: [],
+          element: "div",
+          path: "",
+          text: "",
+          feedback: "Edited on disk",
+          created: "now",
+        },
+      ];
       hot.get("earkeep:annotations")!();
       await vi.waitFor(() => expect(document.querySelector(".ek-pin")?.getAttribute("title")).toBe("Edited on disk"));
     });

@@ -49,14 +49,29 @@ function duration(trace) {
   const end = Math.max(...paints.map((e) => e.ts + (e.dur ?? 0)));
   let script = 0;
   for (const e of events) {
-    if (e.ts >= start && e.ts <= end && e.ph === "X" && (e.name === "FunctionCall" || e.name === "EvaluateScript" || e.name === "EventDispatch" || e.name === "TimerFire" || e.name === "FireAnimationFrame" || e.name === "RunMicrotasks") && e.dur) {
+    if (
+      e.ts >= start &&
+      e.ts <= end &&
+      e.ph === "X" &&
+      (e.name === "FunctionCall" ||
+        e.name === "EvaluateScript" ||
+        e.name === "EventDispatch" ||
+        e.name === "TimerFire" ||
+        e.name === "FireAnimationFrame" ||
+        e.name === "RunMicrotasks") &&
+      e.dur
+    ) {
       script += e.dur;
     }
   }
   return { total: (end - start) / 1000, script: script / 1000 };
 }
 
-const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--js-flags=--expose-gc", "--disable-extensions", "--no-first-run", "--disable-gpu-vsync", "--disable-frame-rate-limit"] });
+const browser = await chromium.launch({
+  channel: "chrome",
+  headless: true,
+  args: ["--js-flags=--expose-gc", "--disable-extensions", "--no-first-run", "--disable-gpu-vsync", "--disable-frame-rate-limit"],
+});
 const results = {};
 const measure = async (bench, fw) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -91,8 +106,15 @@ for (const bench of benchmarks) {
   for (const fw of FRAMEWORKS) {
     const totals = samples[fw].map((s) => s.total).sort((a, b) => a - b);
     const scripts = samples[fw].map((s) => s.script).sort((a, b) => a - b);
-    results[bench.id][fw] = { median: median(totals), mean: totals.reduce((a, b) => a + b, 0) / totals.length, script: median(scripts), samples: totals };
-    process.stderr.write(`${bench.id.padEnd(24)} ${fw.padEnd(8)} ${median(totals).toFixed(1).padStart(7)} ms (script ${median(scripts).toFixed(1)})\n`);
+    results[bench.id][fw] = {
+      median: median(totals),
+      mean: totals.reduce((a, b) => a + b, 0) / totals.length,
+      script: median(scripts),
+      samples: totals,
+    };
+    process.stderr.write(
+      `${bench.id.padEnd(24)} ${fw.padEnd(8)} ${median(totals).toFixed(1).padStart(7)} ms (script ${median(scripts).toFixed(1)})\n`,
+    );
   }
 }
 await browser.close();
@@ -106,13 +128,17 @@ const ratios = Object.fromEntries(FRAMEWORKS.map((f) => [f, []]));
 for (const bench of benchmarks) {
   const row = results[bench.id];
   const best = Math.min(...FRAMEWORKS.map((f) => row[f].median));
-  lines.push(`${`${bench.label} (${bench.throttle}x)`.padEnd(28)}${FRAMEWORKS.map((f) => {
-    const ratio = row[f].median / best;
-    ratios[f].push(ratio);
-    return pad(`${row[f].median.toFixed(1)} (${ratio.toFixed(2)})`, 16);
-  }).join("")}`);
+  lines.push(
+    `${`${bench.label} (${bench.throttle}x)`.padEnd(28)}${FRAMEWORKS.map((f) => {
+      const ratio = row[f].median / best;
+      ratios[f].push(ratio);
+      return pad(`${row[f].median.toFixed(1)} (${ratio.toFixed(2)})`, 16);
+    }).join("")}`,
+  );
 }
-lines.push(`${"geometric mean".padEnd(28)}${FRAMEWORKS.map((f) => pad(Math.exp(ratios[f].reduce((a, r) => a + Math.log(r), 0) / ratios[f].length).toFixed(2), 16)).join("")}`);
+lines.push(
+  `${"geometric mean".padEnd(28)}${FRAMEWORKS.map((f) => pad(Math.exp(ratios[f].reduce((a, r) => a + Math.log(r), 0) / ratios[f].length).toFixed(2), 16)).join("")}`,
+);
 console.log(lines.join("\n"));
 mkdirSync(join(here, "results"), { recursive: true });
 const file = join(here, "results", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);

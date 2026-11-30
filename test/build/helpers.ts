@@ -58,7 +58,11 @@ export function viteConfig(root: string, options: EarkeepOptions = {}, extra: In
   };
 }
 
-export async function startDev(root: string, options: EarkeepOptions = {}, extra: InlineConfig = {}): Promise<ViteDevServer & { url: string }> {
+export async function startDev(
+  root: string,
+  options: EarkeepOptions = {},
+  extra: InlineConfig = {},
+): Promise<ViteDevServer & { url: string }> {
   const server = await createServer(viteConfig(root, options, { server: { port: 0, host: "127.0.0.1" }, ...extra }));
   await server.listen();
   const address = server.httpServer!.address();

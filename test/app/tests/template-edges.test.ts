@@ -3,7 +3,19 @@
  * mismatches of every kind, value types, compiled templates with thunks, and scanner states.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { html, css, styleMap, unsafeHTML, repeat, render, unrender, compiled, htmlCompiled, planStrings, createRef } from "../../../src/template.ts";
+import {
+  html,
+  css,
+  styleMap,
+  unsafeHTML,
+  repeat,
+  render,
+  unrender,
+  compiled,
+  htmlCompiled,
+  planStrings,
+  createRef,
+} from "../../../src/template.ts";
 import { scan, ScanError } from "../../../src/scan.ts";
 import { reactive } from "../../../src/reactivity.ts";
 import { flushRenders } from "../../../src/scheduler.ts";
@@ -174,7 +186,10 @@ describe("hydration mismatches", () => {
     quiet();
     render(null, box("<!--[-->hi<!--]-->"), options);
     render(null, box("<!--[--><!--note--><!--]-->"), options);
-    expect(warnings()).toEqual(['Hydration mismatch: expected nothing, found text "hi"', 'Hydration mismatch: expected nothing, found comment "note"']);
+    expect(warnings()).toEqual([
+      'Hydration mismatch: expected nothing, found text "hi"',
+      'Hydration mismatch: expected nothing, found comment "note"',
+    ]);
   });
 
   it("adds an empty text node for empty text with nothing rendered", () => {
@@ -198,7 +213,11 @@ describe("hydration mismatches", () => {
     expect(el.childNodes[2]).toBe(a);
     render(["a", "b", "c"], box("<!--[--><!--[-->a<!--]--><!--]-->"), options);
     render(
-      repeat([1, 2], (n) => n, (n) => html`<i>${n}</i>`),
+      repeat(
+        [1, 2],
+        (n) => n,
+        (n) => html`<i>${n}</i>`,
+      ),
       box("<!--[--><!--[--><i>1</i><!--]--><!--]-->"),
       options,
     );
@@ -248,7 +267,17 @@ describe("hydration mismatches", () => {
   });
 
   it("rethrows errors that are not mismatches", () => {
-    expect(() => render({ toString: () => { throw new Error("bad value"); } }, box("<!--[-->x<!--]-->"), options)).toThrow("bad value");
+    expect(() =>
+      render(
+        {
+          toString: () => {
+            throw new Error("bad value");
+          },
+        },
+        box("<!--[-->x<!--]-->"),
+        options,
+      ),
+    ).toThrow("bad value");
   });
 
   it("does not warn in production", () => {
@@ -262,11 +291,15 @@ describe("hydration mismatches", () => {
 describe("whitespace", () => {
   it("drops indentation between table rows", () => {
     const el = box();
-    render(html`<table>
+    render(
+      html`<table>
       <tbody>
         <tr><td>${"a"}</td></tr>
       </tbody>
-    </table>`, el, options);
+    </table>`,
+      el,
+      options,
+    );
     expect([...el.querySelector("tbody")!.childNodes].map((n) => n.nodeName)).toEqual(["TR"]);
   });
 });
@@ -404,7 +437,7 @@ describe("hydrating less common markup", () => {
 describe("hydrating a part bounded by its element", () => {
   it("reports a mismatch on the element, and draws the part afresh", () => {
     quiet();
-    const el = box('<!--[--><p>not a list</p><!--]-->');
+    const el = box("<!--[--><p>not a list</p><!--]-->");
     render(html`<p>${["a", "b"]}</p>`, el, options);
     expect(el.querySelector("p")!.textContent).toBe("ab");
     expect(warnings()[0]).toMatch(/Hydration mismatch: unexpected text "not a list" in a list/);

@@ -49,11 +49,20 @@ afterAll(async () => {
 
 afterEach(() => void vi.restoreAllMocks());
 
-const ok = (extra: Partial<RenderResult> = {}): RenderResult => ({ ok: true, html: "<p>rendered</p>", preload: [], errors: [], warnings: [], ...extra });
+const ok = (extra: Partial<RenderResult> = {}): RenderResult => ({
+  ok: true,
+  html: "<p>rendered</p>",
+  preload: [],
+  errors: [],
+  warnings: [],
+  ...extra,
+});
 
 describe("starting Lightpanda", () => {
   it("fails with a message when the executable cannot be started", async () => {
-    await expect(createRenderer({ lightpanda: "/nonexistent/lightpanda" })).rejects.toThrow(/Could not connect to Lightpanda: Could not start Lightpanda: .*ENOENT/);
+    await expect(createRenderer({ lightpanda: "/nonexistent/lightpanda" })).rejects.toThrow(
+      /Could not connect to Lightpanda: Could not start Lightpanda: .*ENOENT/,
+    );
   });
 });
 
@@ -81,9 +90,10 @@ describe("the renderer", () => {
       res.end("p { color: rgb(255, 0, 0) }");
     });
     servers.push(cdn.server);
-    const html = `<html><head><link rel="stylesheet" href="${cdn.url}/style.css"></head><body><p>styled</p>`
-      + `<script>dispatchEvent(Object.assign(new Event("pending-task"), { complete: new Promise((r) => addEventListener("load", r)) }));`
-      + `addEventListener("load", () => document.body.dataset.color = getComputedStyle(document.querySelector("p")).color)</script></body></html>`;
+    const html =
+      `<html><head><link rel="stylesheet" href="${cdn.url}/style.css"></head><body><p>styled</p>` +
+      `<script>dispatchEvent(Object.assign(new Event("pending-task"), { complete: new Promise((r) => addEventListener("load", r)) }));` +
+      `addEventListener("load", () => document.body.dataset.color = getComputedStyle(document.querySelector("p")).color)</script></body></html>`;
     const result = await renderer.render({ url: "http://app.example/", upstream: assets.url, html });
     expect(result.ok).toBe(true);
     expect(hits).toBe(1);
@@ -96,7 +106,11 @@ describe("the renderer", () => {
     servers.push(other.server);
     const strict = await createRenderer({ browser: "chrome" });
     try {
-      const result = await strict.render({ url: "http://app.example/", upstream: assets.url, html: `<html><head><link rel="stylesheet" href="${other.url}/style.css"></head><body><p>x</p></body></html>` });
+      const result = await strict.render({
+        url: "http://app.example/",
+        upstream: assets.url,
+        html: `<html><head><link rel="stylesheet" href="${other.url}/style.css"></head><body><p>x</p></body></html>`,
+      });
       expect(result.ok).toBe(true);
       expect(hits).toBe(0);
     } finally {
@@ -105,13 +119,21 @@ describe("the renderer", () => {
   });
 
   it("fails a subrequest the upstream does not answer, and still renders", async () => {
-    const result = await renderer.render({ url: page, upstream: await closedUrl(), html: `<html><head><script src="/gone.js"></script></head><body><p>still here</p></body></html>` });
+    const result = await renderer.render({
+      url: page,
+      upstream: await closedUrl(),
+      html: `<html><head><script src="/gone.js"></script></head><body><p>still here</p></body></html>`,
+    });
     expect(result.ok).toBe(true);
     expect(strip(result.html)).toContain("<p>still here</p>");
   });
 
   it("reports when the render hooks did not run", async () => {
-    const result = await renderer.render({ url: page, upstream: assets.url, html: `<html><head></head><body><script>delete window.__earkeepRender</script></body></html>` });
+    const result = await renderer.render({
+      url: page,
+      upstream: assets.url,
+      html: `<html><head></head><body><script>delete window.__earkeepRender</script></body></html>`,
+    });
     expect(result).toMatchObject({ ok: false, errors: ["The render hooks did not run"], preload: [] });
   });
 
@@ -131,7 +153,11 @@ describe("the renderer", () => {
   it("uses the browser's single context when it cannot create one, as with Lightpanda", async () => {
     const browser = await chrome();
     const context = await browser.newContext();
-    const single = { newContext: () => Promise.reject(new Error("one context only")), contexts: () => [context], close: async () => {} } as unknown as Browser;
+    const single = {
+      newContext: () => Promise.reject(new Error("one context only")),
+      contexts: () => [context],
+      close: async () => {},
+    } as unknown as Browser;
     const r = new Renderer(single, null, {});
     const result = await r.render({ url: page, upstream: assets.url, html: "<html><head></head><body><p>single</p></body></html>" });
     expect(result.ok).toBe(true);
@@ -141,7 +167,13 @@ describe("the renderer", () => {
 
   it("has no Link header when nothing was loaded", () => {
     expect(linkHeader([])).toBeNull();
-    expect(linkHeader([{ url: "/a.js", as: "script" }, { url: "/a.js", as: "script" }, { url: "/b.css", as: "style" }])).toBe("</a.js>; rel=modulepreload, </b.css>; rel=preload; as=style");
+    expect(
+      linkHeader([
+        { url: "/a.js", as: "script" },
+        { url: "/a.js", as: "script" },
+        { url: "/b.css", as: "style" },
+      ]),
+    ).toBe("</a.js>; rel=modulepreload, </b.css>; rel=preload; as=style");
   });
 });
 
@@ -212,7 +244,12 @@ describe("the render proxy, less common requests", () => {
       let body = "";
       req.on("data", (c) => (body += c));
       req.on("end", () => {
-        seen.push({ method: req.method!, host: req.headers["x-forwarded-host"] as string, cookie: req.headers["set-cookie"]?.join("|"), body });
+        seen.push({
+          method: req.method!,
+          host: req.headers["x-forwarded-host"] as string,
+          cookie: req.headers["set-cookie"]?.join("|"),
+          body,
+        });
         if (req.url === "/untyped") return res.end("plain bytes");
         res.setHeader("content-type", "text/html");
         res.end("<p>page</p>");
@@ -263,11 +300,15 @@ describe("prerendering", () => {
 
   it("needs a built site without --upstream", async () => {
     const root = writeProject({});
-    await expect(prerender({ routes: ["/"], out: join(root, "dist"), renderer })).rejects.toThrow(/dist\/index\.html does not exist\. Run vite build first/);
+    await expect(prerender({ routes: ["/"], out: join(root, "dist"), renderer })).rejects.toThrow(
+      /dist\/index\.html does not exist\. Run vite build first/,
+    );
   });
 
   it("answers 404 for missing assets of the built site, and serves the shell for pages", async () => {
-    const root = writeProject({ "dist/index.html": `<html><head><script src="/missing.js"></script></head><body><p>shell</p></body></html>` });
+    const root = writeProject({
+      "dist/index.html": `<html><head><script src="/missing.js"></script></head><body><p>shell</p></body></html>`,
+    });
     const { written, failed } = await prerender({ routes: ["/deep/page"], out: join(root, "dist"), renderer });
     expect(failed).toEqual([]);
     expect(strip(readFileSync(written[0], "utf8"))).toContain("<p>shell</p>");
@@ -276,8 +317,15 @@ describe("prerendering", () => {
   it("logs warnings and errors, and skips the routes that failed", async () => {
     const root = writeProject({ "dist/index.html": "<p>shell</p>" });
     const logs: string[] = [];
-    const failing = { render: async () => ({ ok: false, html: "", preload: [], errors: ["boom"], warnings: ["careful"] }) } as unknown as Renderer;
-    const { written, failed } = await prerender({ routes: ["/a"], out: join(root, "dist"), renderer: failing, log: (m) => void logs.push(m) });
+    const failing = {
+      render: async () => ({ ok: false, html: "", preload: [], errors: ["boom"], warnings: ["careful"] }),
+    } as unknown as Renderer;
+    const { written, failed } = await prerender({
+      routes: ["/a"],
+      out: join(root, "dist"),
+      renderer: failing,
+      log: (m) => void logs.push(m),
+    });
     expect(written).toEqual([]);
     expect(failed).toEqual(["/a"]);
     expect(logs).toEqual(["/a: careful", "/a: boom"]);
@@ -292,7 +340,9 @@ describe("screenshots", () => {
     cpSync(join(import.meta.dirname, "../app/index.html"), join(root, "index.html"));
     symlinkSync(nodeModules, join(root, "node_modules"));
     mkdirSync(join(root, "src/ui"), { recursive: true });
-    writeFileSync(join(root, "src/ui/Noisy.stories.ts"), `
+    writeFileSync(
+      join(root, "src/ui/Noisy.stories.ts"),
+      `
 import type { Meta, UIStory } from "@earkeep/framework/gallery";
 import { TagChip, type TagChipProps } from "./TagChip";
 export default { title: "UI/Noisy", component: TagChip } satisfies Meta<typeof TagChip>;
@@ -304,8 +354,12 @@ export const Fails: UIStory<TagChipProps> = {
     throw new Error("the story broke");
   },
 };
-`);
-    writeFile(root, "vite.config.ts", `
+`,
+    );
+    writeFile(
+      root,
+      "vite.config.ts",
+      `
 import { defineConfig } from "vite";
 import earkeep from ${JSON.stringify(`${framework}vite/index.ts`)};
 export default defineConfig({
@@ -316,11 +370,14 @@ export default defineConfig({
     ],
   },
   plugins: [earkeep()],
-});`);
+});`,
+    );
     const file = await screenshot({ story: "UI/Noisy/Loud", picks: {}, root });
     expect(readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
     // A story that fails says so, with what was thrown on the page.
-    await expect(screenshot({ story: "UI/Noisy/Fails", picks: {}, root })).rejects.toThrow(/Could not render UI\/Noisy\/Fails: [\s\S]*thrown on the page/);
+    await expect(screenshot({ story: "UI/Noisy/Fails", picks: {}, root })).rejects.toThrow(
+      /Could not render UI\/Noisy\/Fails: [\s\S]*thrown on the page/,
+    );
   }, 90_000);
 });
 
@@ -346,7 +403,10 @@ describe("a renderer whose browser misbehaves", () => {
       mainFrame: () => ({}),
       goto: async () => {
         await handler!(route);
-        await handler!({ ...route, request: () => ({ ...route.request(), url: () => "http://page.test/app.css", resourceType: () => "stylesheet" }) });
+        await handler!({
+          ...route,
+          request: () => ({ ...route.request(), url: () => "http://page.test/app.css", resourceType: () => "stylesheet" }),
+        });
       },
       evaluate: async () => ({ ok: false, errors: ["did not render"], warnings: [] }),
       close: fail("page close"),
@@ -366,7 +426,14 @@ describe("a renderer whose browser misbehaves", () => {
 
   it("keeps rendering one page at a time with a browser process, after a render that failed", async () => {
     let opened = 0;
-    const browser = fakeBrowser({ newPage: () => (opened++ === 0 ? Promise.reject(new Error("no page")) : fakeBrowser().newContext().then((c) => (c as { newPage(): Promise<unknown> }).newPage())) });
+    const browser = fakeBrowser({
+      newPage: () =>
+        opened++ === 0
+          ? Promise.reject(new Error("no page"))
+          : fakeBrowser()
+              .newContext()
+              .then((c) => (c as { newPage(): Promise<unknown> }).newPage()),
+    });
     const renderer = new Renderer(browser as never, { kill: () => true } as never, {});
     await expect(renderer.render(request)).rejects.toThrow("no page");
     await expect(renderer.render(request)).resolves.toMatchObject({ ok: false });

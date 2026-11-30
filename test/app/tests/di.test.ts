@@ -241,7 +241,13 @@ describe("override", () => {
 
   it("replaces a ViewModel with a mock, which is made observable", async () => {
     const host = mount("div");
-    const mock = { count: 7, doubled: 14, increment() { this.count++; } };
+    const mock = {
+      count: 7,
+      doubled: 14,
+      increment() {
+        this.count++;
+      },
+    };
     override(host, [value<CounterPanelViewModel>(mock)]);
     const panel = mount("x-counter-panel", undefined, host);
     expect(text(panel, ".count")).toBe("7");

@@ -128,8 +128,7 @@ abstract class BaseElement extends HTMLElement {
     if (!meta) return;
     for (const [key, kind] of Object.entries(meta.props)) {
       if (attributeName(key) !== name) continue;
-      this[PROPS][key] =
-        kind === "boolean" ? value !== null : value === null ? undefined : kind === "number" ? Number(value) : value;
+      this[PROPS][key] = kind === "boolean" ? value !== null : value === null ? undefined : kind === "number" ? Number(value) : value;
     }
   }
 
@@ -226,7 +225,8 @@ abstract class BaseElement extends HTMLElement {
       }
       if (ctor.styles?.length) root.adoptedStyleSheets = [...ctor.styles];
       // The renderer serializes closed shadow roots too.
-      if (SERVER_RENDER && init.mode === "closed" && isServerRender()) Object.defineProperty(this, Symbol.for("earkeep.shadowRoot"), { value: root });
+      if (SERVER_RENDER && init.mode === "closed" && isServerRender())
+        Object.defineProperty(this, Symbol.for("earkeep.shadowRoot"), { value: root });
       this.#shadowRoot = root;
     }
     return this.#shadowRoot;
@@ -312,7 +312,9 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     if (!event.handled) {
       this.#container?.stop();
       this.#container = null;
-      throw new Error(`<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?`);
+      throw new Error(
+        `<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?`,
+      );
     }
     this.#vm = event.instance!;
     this.#release = event.release;

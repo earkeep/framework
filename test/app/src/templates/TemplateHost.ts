@@ -10,4 +10,3 @@ export class TemplateHost extends ViewElement<TemplateHostViewModel> {
     return vm.render();
   }
 }
-

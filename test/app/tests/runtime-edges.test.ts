@@ -68,7 +68,10 @@ function moduleOf(providers: Record<string, { token: string; fn: (...args: never
   const mod: Record<string, unknown> = {};
   for (const [name, p] of Object.entries(providers)) mod[name] = p.fn;
   mod.__ekContainer = {
-    providers: Object.entries(providers).map(([name, p]) => ({ token: p.token, make: (_c: unknown, m: Record<string, () => unknown>) => m[name]() })),
+    providers: Object.entries(providers).map(([name, p]) => ({
+      token: p.token,
+      make: (_c: unknown, m: Record<string, () => unknown>) => m[name](),
+    })),
     eager,
     file: "edge.container.ts",
   };
@@ -99,7 +102,9 @@ describe("using the framework without the Vite plugin", () => {
 
   it("an element without metadata observes no attributes and ignores attribute changes", () => {
     const name = define(uiClass(UIElement));
-    const el = document.createElement(name) as HTMLElement & { attributeChangedCallback(n: string, o: string | null, v: string | null): void };
+    const el = document.createElement(name) as HTMLElement & {
+      attributeChangedCallback(n: string, o: string | null, v: string | null): void;
+    };
     expect((customElements.get(name) as unknown as { observedAttributes: string[] }).observedAttributes).toEqual([]);
     el.attributeChangedCallback("label", null, "x");
     expect((el as unknown as { label?: string }).label).toBeUndefined();
@@ -169,7 +174,10 @@ describe("elements", () => {
 
   it("renders into a closed shadow root, also when attachInternals() was used already", async () => {
     const closed = define(uiClass(UIElement, { shadow: { mode: "closed" } }), { kind: "ui", props: {} });
-    const internals = define(uiClass(UIElement, { shadow: { mode: "closed" } }, (el) => el.attachInternals?.()), { kind: "ui", props: {} });
+    const internals = define(
+      uiClass(UIElement, { shadow: { mode: "closed" } }, (el) => el.attachInternals?.()),
+      { kind: "ui", props: {} },
+    );
     const a = document.createElement(closed);
     const b = document.createElement(internals);
     const errors = await reported(() => document.body.append(a, b));
@@ -257,10 +265,33 @@ describe("containers", () => {
 
 describe("hot updates", () => {
   it("patches the class in use with the new methods and statics, then renders live elements again", async () => {
-    const first = __ekObservable((() => class HotModel { static kept = 1; old() { return 1; } same() { return "old"; } })(), "edge:HotModel");
+    const first = __ekObservable(
+      (() =>
+        class HotModel {
+          static kept = 1;
+          old() {
+            return 1;
+          }
+          same() {
+            return "old";
+          }
+        })(),
+      "edge:HotModel",
+    );
     expect(__ekObservable(first, "edge:HotModel")).toBe(first);
-    const second = (() => class HotModel { static added = 2; same() { return "new"; } })();
-    const third = (() => class HotModel { same() { return "newest"; } })();
+    const second = (() =>
+      class HotModel {
+        static added = 2;
+        same() {
+          return "new";
+        }
+      })();
+    const third = (() =>
+      class HotModel {
+        same() {
+          return "newest";
+        }
+      })();
     expect(__ekObservable(second, "edge:HotModel")).toBe(first);
     __ekObservable(third, "edge:HotModel");
     const instance = new first() as unknown as Record<string, () => string>;
@@ -386,7 +417,6 @@ describe("stories", () => {
   });
 });
 
-
 describe("elements, less common", () => {
   it("wakes the elements that connected before an element above them, in page order, leaving out any gone meanwhile", async () => {
     const parentTag = tag("late-parent");
@@ -422,7 +452,9 @@ describe("elements, less common", () => {
         throw new Error("not to be called");
       }
     };
-    const el = document.createElement(define(C as unknown as AnyCtor, { kind: "view", token: "edge:NoVM", props: {} })) as unknown as Record<symbol, () => void>;
+    const el = document.createElement(
+      define(C as unknown as AnyCtor, { kind: "view", token: "edge:NoVM", props: {} }),
+    ) as unknown as Record<symbol, () => void>;
     expect(() => el[Symbol.for("earkeep.rendered")]()).not.toThrow();
   });
 

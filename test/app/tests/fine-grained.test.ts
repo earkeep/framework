@@ -79,7 +79,7 @@ describe("compiled templates update only the parts that read changed data", () =
     expect(listHostStats.rows).toBe(0);
   });
 
-    it("rotating moves one row without rendering any", async () => {
+  it("rotating moves one row without rendering any", async () => {
     const { el, vm } = mount();
     const first = el.querySelector(".rows li");
     vm.rows.push(vm.rows.shift()!);
@@ -89,7 +89,7 @@ describe("compiled templates update only the parts that read changed data", () =
     expect(listHostStats.rows).toBe(0);
   });
 
-    it("adding rows renders only the new ones", async () => {
+  it("adding rows renders only the new ones", async () => {
     const { el, vm } = mount();
     vm.rows.push({ id: 6, label: "row 6" });
     await flush();

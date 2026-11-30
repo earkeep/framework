@@ -78,7 +78,11 @@ describe("knowing when the render is done", () => {
   it("fails when the page does not finish in time", async () => {
     const outcome = render(30);
     pendingTask(new Promise(() => {}));
-    expect(await outcome).toEqual({ ok: false, errors: ["The page did not finish rendering within 30 ms (1 pending tasks)"], warnings: [] });
+    expect(await outcome).toEqual({
+      ok: false,
+      errors: ["The page did not finish rendering within 30 ms (1 pending tasks)"],
+      warnings: [],
+    });
   });
 });
 
@@ -129,11 +133,27 @@ describe("stand-ins for APIs the renderer lacks", () => {
   });
 
   it("installs stand-ins that warn once each, naming the element that used them", async () => {
-    for (const name of ["IntersectionObserver", "ResizeObserver", "matchMedia", "requestAnimationFrame", "cancelAnimationFrame", "localStorage", "Notification"]) remove(window, name);
+    for (const name of [
+      "IntersectionObserver",
+      "ResizeObserver",
+      "matchMedia",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+      "localStorage",
+      "Notification",
+    ])
+      remove(window, name);
     // sessionStorage throws, as it does for an opaque origin.
     const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");
-    Object.defineProperty(window, "sessionStorage", { get: () => { throw new DOMException("denied", "SecurityError"); }, configurable: true });
-    restores.push(() => (own ? Object.defineProperty(window, "sessionStorage", own) : delete (w as Record<string, unknown>).sessionStorage));
+    Object.defineProperty(window, "sessionStorage", {
+      get: () => {
+        throw new DOMException("denied", "SecurityError");
+      },
+      configurable: true,
+    });
+    restores.push(() =>
+      own ? Object.defineProperty(window, "sessionStorage", own) : delete (w as Record<string, unknown>).sessionStorage,
+    );
     remove(navigator, "clipboard");
     remove(navigator, "geolocation");
     remove(HTMLCanvasElement.prototype, "getContext");
@@ -185,9 +205,17 @@ describe("stand-ins for APIs the renderer lacks", () => {
     await expect(navigator.clipboard.write([])).rejects.toMatchObject({ name: "NotAllowedError" });
 
     const geoErrors: unknown[] = [];
-    navigator.geolocation.getCurrentPosition(() => {}, (e) => geoErrors.push(e.code));
+    navigator.geolocation.getCurrentPosition(
+      () => {},
+      (e) => geoErrors.push(e.code),
+    );
     navigator.geolocation.getCurrentPosition(() => {});
-    expect(navigator.geolocation.watchPosition(() => {}, (e) => geoErrors.push(e.code))).toBe(0);
+    expect(
+      navigator.geolocation.watchPosition(
+        () => {},
+        (e) => geoErrors.push(e.code),
+      ),
+    ).toBe(0);
     navigator.geolocation.clearWatch(0);
     expect(geoErrors).toEqual([1, 1]);
 
@@ -238,7 +266,7 @@ describe("serializing the document", () => {
     expect(html.startsWith("<!DOCTYPE html><html")).toBe(true);
     expect(html).not.toContain("data-earkeep-render");
     expect(html).toContain(`<main id="m" hidden title="a &quot;b&quot; &amp;&nbsp;c">`);
-    expect(html).toContain("<p>1 &lt; 2 &amp; 3 &gt; 0&nbsp;x</p><!-- note --><br><input value=\"v\"><style>a > b { color: red }</style>");
+    expect(html).toContain('<p>1 &lt; 2 &amp; 3 &gt; 0&nbsp;x</p><!-- note --><br><input value="v"><style>a > b { color: red }</style>');
     expect(html).toContain("<template><i>inside</i></template>");
     expect(html).not.toContain("gone");
   });
@@ -275,7 +303,9 @@ describe("serializing the document", () => {
     const html = serializeDocument([]);
     // happy-dom does not implement delegatesFocus.
     const delegates = root.delegatesFocus ? " shadowrootdelegatesfocus" : "";
-    expect(html).toContain(`<x-open><template shadowrootmode="open"${delegates}><style data-earkeep-style>b { color: red; }\ni { color: blue; }</style><b>bold</b></template></x-open>`);
+    expect(html).toContain(
+      `<x-open><template shadowrootmode="open"${delegates}><style data-earkeep-style>b { color: red; }\ni { color: blue; }</style><b>bold</b></template></x-open>`,
+    );
     expect(html).toContain(`<x-closed><template shadowrootmode="closed"><i>secret</i></template></x-closed>`);
   });
 });

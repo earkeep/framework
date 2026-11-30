@@ -49,4 +49,5 @@ for (let run = 0; run < Number(runs); run++) {
 await browser.close();
 server.close();
 console.log(`${fw} ${bench.id}: ${(total / Number(runs)).toFixed(2)} ms of samples per run`);
-for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`${(v / Number(runs)).toFixed(2).padStart(7)} ms  ${k}`);
+for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 25))
+  console.log(`${(v / Number(runs)).toFixed(2).padStart(7)} ms  ${k}`);

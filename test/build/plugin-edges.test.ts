@@ -53,13 +53,15 @@ export const binding = value<Greeting>({ text: "x" });`,
   });
 
   it("rejects value<T>() with a type that is not a named interface or class", async () => {
-    await expect(buildProject({
-      "src/HelloAppViewModel.ts": `
+    await expect(
+      buildProject({
+        "src/HelloAppViewModel.ts": `
 import { value } from "@earkeep/framework/di";
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export const binding = value<string>("x");
 export class HelloAppViewModel implements ViewModel { text = String(binding); }`,
-    })).rejects.toThrow(/value<string>\(\) in .*HelloAppViewModel\.ts: the type argument must be a named interface or class/);
+      }),
+    ).rejects.toThrow(/value<string>\(\) in .*HelloAppViewModel\.ts: the type argument must be a named interface or class/);
   });
 
   it("passes readonly fields to the runtime, and leaves classes extending outside classes alone", async () => {
@@ -186,16 +188,18 @@ describe("the dev server", () => {
   });
 
   it("hot-accepts a module that re-exports only types, not one that re-exports values", async () => {
-    const dev = await startDev(writeProject({
-      ...base,
-      "src/Mixed.ts": `
+    const dev = await startDev(
+      writeProject({
+        ...base,
+        "src/Mixed.ts": `
 export type { HelloAppViewModel as Alias } from "./HelloApp";
 export class MixedModel { a = 1; }`,
-      "src/Helpers.ts": `
+        "src/Helpers.ts": `
 export class HelperModel { a = 1; }
 function helper() { return 1; }
 export { helper };`,
-    }));
+      }),
+    );
     try {
       expect((await dev.transformRequest("/src/Mixed.ts"))!.code).toContain("import.meta.hot.accept()");
       expect((await dev.transformRequest("/src/Helpers.ts"))!.code).not.toContain("import.meta.hot.accept()");
@@ -207,7 +211,12 @@ export { helper };`,
 
 describe("rarer sources", () => {
   /** Paths to the framework's sources, so the type checker knows its Container. */
-  const tsconfig = JSON.stringify({ compilerOptions: { strict: true, paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] } } });
+  const tsconfig = JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] },
+    },
+  });
 
   const withModel = (model: string, extra: Files = {}) =>
     buildProject({
@@ -402,7 +411,10 @@ describe("the dev server, less common", () => {
   });
 
   it("takes ssr: true for the default renderer, and transforms a module with plain statements at its top", async () => {
-    const server = await dev({ "src/Side.ts": 'console.log("side");\nexport class Side { n = 0; }' }, { ssr: { lightpanda: "/nowhere/lightpanda" } });
+    const server = await dev(
+      { "src/Side.ts": 'console.log("side");\nexport class Side { n = 0; }' },
+      { ssr: { lightpanda: "/nowhere/lightpanda" } },
+    );
     expect(await server.transformRequest("/src/Side.ts")).toBeTruthy();
     // ssr: true is the default renderer's settings; a request for a module renders nothing, so starts none.
     const plain = await startDev(writeProject(base), { ssr: true });
@@ -427,16 +439,24 @@ describe("the dev server, less common", () => {
     await server.listen();
     closers.push(() => server.close());
     const url = `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}`;
-    const reply = await fetch(`${url}/broken`, { headers: { accept: "text/html" } }).then((r) => r.status, () => 0);
+    const reply = await fetch(`${url}/broken`, { headers: { accept: "text/html" } }).then(
+      (r) => r.status,
+      () => 0,
+    );
     expect([0, 200]).toContain(reply);
   });
 
   it("asks the configured port in middleware mode, where it has no server of its own", async () => {
     const root = writeProject(base);
-    const vite = await createViteServer(viteConfig(root, { ssr: { lightpanda: "/nowhere/lightpanda" } }, { server: { middlewareMode: true } }));
+    const vite = await createViteServer(
+      viteConfig(root, { ssr: { lightpanda: "/nowhere/lightpanda" } }, { server: { middlewareMode: true } }),
+    );
     const http: Server = createHttpServer(vite.middlewares);
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
-    closers.push(() => vite.close(), () => new Promise((r) => http.close(r)));
+    closers.push(
+      () => vite.close(),
+      () => new Promise((r) => http.close(r)),
+    );
     const { port } = http.address() as { port: number };
     expect((await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: "text/html" } })).status).toBeLessThan(600);
   });
@@ -467,7 +487,12 @@ export class HelloAppViewModel implements ViewModel { text = String(new Anon());
   });
 
   it("names only the token for container.load<T>() of a class the containers' modules load already", async () => {
-    const tsconfig = JSON.stringify({ compilerOptions: { strict: true, paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] } } });
+    const tsconfig = JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] },
+      },
+    });
     const code = await buildProject(
       {
         "tsconfig.json": tsconfig,
@@ -519,10 +544,22 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 import { binding } from "../lib/wire";
 export class HelloAppViewModel implements ViewModel { text = String(binding); }`,
     });
-    const before: Plugin = { name: "before", enforce: "pre", transform: (code, id) => (id.endsWith("wire.ts") ? `// changed\n${code}` : null) };
+    const before: Plugin = {
+      name: "before",
+      enforce: "pre",
+      transform: (code, id) => (id.endsWith("wire.ts") ? `// changed\n${code}` : null),
+    };
     const config = viteConfig(root);
-    const result = await build({ ...config, plugins: [before, ...(config.plugins ?? [])], mode: "production", build: { write: false, minify: false } });
-    const code = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : [])).map((o) => ("code" in o ? o.code : "")).join("\n");
+    const result = await build({
+      ...config,
+      plugins: [before, ...(config.plugins ?? [])],
+      mode: "production",
+      build: { write: false, minify: false },
+    });
+    const code = (Array.isArray(result) ? result : [result])
+      .flatMap((r) => ("output" in r ? r.output : []))
+      .map((o) => ("code" in o ? o.code : ""))
+      .join("\n");
     expect(code).toMatch(/value\(\{/);
   });
 });
@@ -533,7 +570,11 @@ describe("the plugin's hooks called by hand", () => {
     load(this: { error(m: string): never }, id: string): string | null;
     handleHotUpdate(ctx: object): Promise<unknown>;
   };
-  const ctx = { error: (m: string): never => { throw new Error(m); } };
+  const ctx = {
+    error: (m: string): never => {
+      throw new Error(m);
+    },
+  };
 
   it("writes a registry without a root and stories for a build, and keeps the stories when their module is not loaded", async () => {
     const root = writeProject({ ...base, "index.html": "<p>no app here</p>", "src/HelloApp.stories.ts": "export const Plain = {};" });

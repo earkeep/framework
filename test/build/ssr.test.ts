@@ -73,12 +73,16 @@ describe("earkeep render", () => {
   it("writes Snapshot state into the page", async () => {
     const html = await (await page()).text();
     const json = /<script type="application\/json" id="earkeep-state">(.*?)<\/script>/.exec(html)?.[1];
-    expect(JSON.parse(json!)).toEqual({ ItemsModel: expect.objectContaining({ items: expect.arrayContaining([expect.objectContaining({ title: "Hello ada" })]) }) });
+    expect(JSON.parse(json!)).toEqual({
+      ItemsModel: expect.objectContaining({ items: expect.arrayContaining([expect.objectContaining({ title: "Hello ada" })]) }),
+    });
   });
 
   it("serializes shadow roots as declarative shadow DOM with their styles", async () => {
     const html = await (await page()).text();
-    expect(html).toMatch(/<x-pill label="rendered on the server"><template shadowrootmode="open"><style data-earkeep-style>span \{ color: rgb\(0, 128, 0\); \}<\/style><!--\[-->.*<span>.*rendered on the server.*<\/span>.*<\/template><\/x-pill>/s);
+    expect(html).toMatch(
+      /<x-pill label="rendered on the server"><template shadowrootmode="open"><style data-earkeep-style>span \{ color: rgb\(0, 128, 0\); \}<\/style><!--\[-->.*<span>.*rendered on the server.*<\/span>.*<\/template><\/x-pill>/s,
+    );
   });
 
   it("blocks requests to other hosts", async () => {
@@ -125,7 +129,9 @@ describe("in the browser", () => {
     expect(await tab.locator("h1[data-from-server]").count()).toBe(1);
     expect(hits.browser).toBe(before);
     expect(warnings.filter((w) => /hydration mismatch/i.test(w))).toEqual([]);
-    expect(await tab.locator("x-pill").evaluate((el) => getComputedStyle(el.shadowRoot!.querySelector("span")!).color)).toBe("rgb(0, 128, 0)");
+    expect(await tab.locator("x-pill").evaluate((el) => getComputedStyle(el.shadowRoot!.querySelector("span")!).color)).toBe(
+      "rgb(0, 128, 0)",
+    );
     expect(await tab.locator("x-pill").evaluate((el) => el.shadowRoot!.querySelectorAll("style").length)).toBe(0);
     await tab.click("text=Hello ada");
     await tab.waitForSelector("li.done >> text=Hello ada");
@@ -145,7 +151,20 @@ describe("earkeep prerender", () => {
     const errors: string[] = [];
     vi.spyOn(console, "error").mockImplementation((m: string) => void errors.push(m));
     try {
-      expect(await main(["prerender", "/cli", "--out", join(root, "dist"), "--upstream", upstreamUrl, "--browser", "chrome", "--timeout", "10000"])).toBe(0);
+      expect(
+        await main([
+          "prerender",
+          "/cli",
+          "--out",
+          join(root, "dist"),
+          "--upstream",
+          upstreamUrl,
+          "--browser",
+          "chrome",
+          "--timeout",
+          "10000",
+        ]),
+      ).toBe(0);
     } finally {
       vi.restoreAllMocks();
     }
@@ -163,14 +182,19 @@ describe("earkeep render from the command line", () => {
       });
     });
     const handlers = new Map<string, () => void>();
-    vi.spyOn(process, "once").mockImplementation(((event: string, handler: () => void) => (handlers.set(event, handler), process)) as never);
+    vi.spyOn(process, "once").mockImplementation(
+      ((event: string, handler: () => void) => (handlers.set(event, handler), process)) as never,
+    );
     const exited = new Promise<void>((resolve) => vi.spyOn(process, "exit").mockImplementation((() => resolve()) as never));
     vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       void main(["render", "--upstream", upstreamUrl, "--listen", `127.0.0.1:${port}`, "--browser", "chrome"]);
       let html = "";
       for (let i = 0; i < 100 && !html; i++) {
-        html = await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: "text/html" } }).then((r) => r.text(), () => "");
+        html = await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: "text/html" } }).then(
+          (r) => r.text(),
+          () => "",
+        );
         if (!html) await new Promise((r) => setTimeout(r, 50));
       }
       expect(strip(html)).toContain("<h1>Items</h1>");

@@ -57,10 +57,16 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
     return new Renderer(browser, null, options);
   }
   const port = await freePort();
-  const proc = spawn(options.lightpanda ?? "lightpanda", ["serve", "--host", "127.0.0.1", "--port", String(port)], { stdio: ["ignore", "ignore", "pipe"] });
+  const proc = spawn(options.lightpanda ?? "lightpanda", ["serve", "--host", "127.0.0.1", "--port", String(port)], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
   let stderr = "";
   proc.stderr?.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
-  const spawnError = new Promise<never>((_, reject) => proc.once("error", (e) => reject(new Error(`Could not start Lightpanda: ${e.message}. Install it from https://lightpanda.io or render with --browser chrome.`))));
+  const spawnError = new Promise<never>((_, reject) =>
+    proc.once("error", (e) =>
+      reject(new Error(`Could not start Lightpanda: ${e.message}. Install it from https://lightpanda.io or render with --browser chrome.`)),
+    ),
+  );
   const until = Date.now() + 10_000;
   for (;;) {
     try {

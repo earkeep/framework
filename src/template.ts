@@ -82,11 +82,7 @@ export class RepeatResult {
   ) {}
 }
 
-export function repeat<T>(
-  items: Iterable<T>,
-  key: (item: T) => PropertyKey,
-  render: (item: T, index: number) => Template,
-): Template {
+export function repeat<T>(items: Iterable<T>, key: (item: T) => PropertyKey, render: (item: T, index: number) => Template): Template {
   // Keys now; each item renders later in its own reactive scope (see ChildPart.renderItem).
   const list = itemsOf(items);
   const keys = new Array<PropertyKey>(list.length);
@@ -97,17 +93,15 @@ export function repeat<T>(
   return new RepeatResult(keys, list, render) as unknown as Template;
 }
 
-export function choose<K extends PropertyKey>(
-  value: K,
-  cases: Partial<Record<K, () => Template>>,
-  fallback?: () => Template,
-): Template {
+export function choose<K extends PropertyKey>(value: K, cases: Partial<Record<K, () => Template>>, fallback?: () => Template): Template {
   const render = cases[value] ?? fallback;
   return (render ? render() : null) as unknown as Template;
 }
 
 export function classMap(classes: Record<string, unknown>): string {
-  return Object.keys(classes).filter((k) => classes[k]).join(" ");
+  return Object.keys(classes)
+    .filter((k) => classes[k])
+    .join(" ");
 }
 
 export function styleMap(styles: Record<string, string | number | null | undefined>): string {
@@ -152,8 +146,7 @@ export function createRef<E extends Element = Element>(): Ref<E> {
 
 type PartSpec =
   /** `sole`: the part is the whole content of the element at `index`, with no markers. */
-  | { type: "child"; index: number; sole?: boolean }
-  | { type: "attr"; index: number; name: string; statics: string[] };
+  { type: "child"; index: number; sole?: boolean } | { type: "attr"; index: number; name: string; statics: string[] };
 
 interface Prepared {
   template: HTMLTemplateElement;
@@ -174,7 +167,13 @@ interface Prepared {
 export const SLOT_HOST = Symbol.for("earkeep.slotHost");
 
 /** Called by code the Vite plugin generates for an `html` template. */
-export function compiled(html: string, parts: PartPlan[], single: 0 | 1, lazy?: number[], elements?: Record<string, () => Promise<unknown>>): CompiledTemplate {
+export function compiled(
+  html: string,
+  parts: PartPlan[],
+  single: 0 | 1,
+  lazy?: number[],
+  elements?: Record<string, () => Promise<unknown>>,
+): CompiledTemplate {
   return { html, parts, single, lazy, elements, __compiled: true };
 }
 
@@ -223,7 +222,9 @@ function prepareNew(key: CompiledTemplate): Prepared {
   const offsets: number[] = [];
   const paths: number[][] = [];
   for (const [index, offset, path, a, statics] of key.parts) {
-    specs.push(statics ? { type: "attr", index, name: a as string, statics } : a ? { type: "child", index, sole: true } : { type: "child", index });
+    specs.push(
+      statics ? { type: "attr", index, name: a as string, statics } : a ? { type: "child", index, sole: true } : { type: "child", index },
+    );
     offsets.push(offset);
     paths.push(path);
     if (a || statics) {
@@ -233,7 +234,8 @@ function prepareNew(key: CompiledTemplate): Prepared {
     // A child part gets an empty text node after its start marker, ready for text. Parts come in document
     // order, so the text nodes before this one are in place, as the path counts them.
     const marker = nodeAt(root, path);
-    if (DEV && (marker?.nodeType !== 8 || (marker as Comment).data !== START)) throw new Error(`Template part ${index} is not on a marker: ${key.html}`);
+    if (DEV && (marker?.nodeType !== 8 || (marker as Comment).data !== START))
+      throw new Error(`Template part ${index} is not on a marker: ${key.html}`);
     marker!.parentNode!.insertBefore(document.createTextNode(""), marker!.nextSibling);
   }
   return { template, specs, offsets, clone, single, paths, slots: !!template.content.querySelector("slot") };
@@ -262,7 +264,23 @@ export interface RenderOptions {
 }
 
 // Event delegation: one listener per event type on a root, which calls the handlers on the event's path.
-const DELEGATED = new Set(["click", "dblclick", "auxclick", "contextmenu", "input", "change", "submit", "keydown", "keyup", "pointerdown", "pointerup", "mousedown", "mouseup", "focusin", "focusout"]);
+const DELEGATED = new Set([
+  "click",
+  "dblclick",
+  "auxclick",
+  "contextmenu",
+  "input",
+  "change",
+  "submit",
+  "keydown",
+  "keyup",
+  "pointerdown",
+  "pointerup",
+  "mousedown",
+  "mouseup",
+  "focusin",
+  "focusout",
+]);
 const HANDLERS = Symbol("earkeep.handlers");
 const delegatedRoots = new WeakMap<Node, Set<string>>();
 
@@ -352,11 +370,11 @@ class AttrPart implements Observer {
     this.options = options;
     this.count = statics.length - 1;
     const prefix = name[0];
-    if (prefix === ".") (this.kind = "prop"), (this.key = name.slice(1));
-    else if (prefix === "?") (this.kind = "bool"), (this.key = name.slice(1));
-    else if (prefix === "@") (this.kind = /^@(document|window):/.test(name) ? "global" : "event"), (this.key = name.slice(1));
-    else if (name === "ref") (this.kind = "ref"), (this.key = name);
-    else (this.kind = "attr"), (this.key = name);
+    if (prefix === ".") ((this.kind = "prop"), (this.key = name.slice(1)));
+    else if (prefix === "?") ((this.kind = "bool"), (this.key = name.slice(1)));
+    else if (prefix === "@") ((this.kind = /^@(document|window):/.test(name) ? "global" : "event"), (this.key = name.slice(1)));
+    else if (name === "ref") ((this.kind = "ref"), (this.key = name));
+    else ((this.kind = "attr"), (this.key = name));
   }
 
   /** Set from values[offset], or values[offset..offset+count) for an interpolated attribute. */
@@ -595,8 +613,7 @@ class TemplateInstance {
           part.textNode = text;
         }
         parts[i] = part;
-      }
-      else parts[i] = new AttrPart(node as Element, spec.name, spec.statics, this.options);
+      } else parts[i] = new AttrPart(node as Element, spec.name, spec.statics, this.options);
     }
     return root;
   }
@@ -772,7 +789,11 @@ class ChildPart implements Part {
     }
     if (this.node) {
       // An item bounded by its element: an update of the same template keeps it so.
-      if (value instanceof TemplateResult && this.content.kind === "template" && this.content.instance.prepared === prepare(value.strings)) {
+      if (
+        value instanceof TemplateResult &&
+        this.content.kind === "template" &&
+        this.content.instance.prepared === prepare(value.strings)
+      ) {
         this.content.instance.update(value.values, lazyOf(value));
         return;
       }
@@ -1150,7 +1171,13 @@ function hydrate(part: ChildPart, value: unknown): boolean {
     part.content = { kind: "template", instance };
     return true;
   }
-  if (value instanceof RepeatResult || (typeof value !== "string" && typeof (value as Iterable<unknown>)?.[Symbol.iterator] === "function" && !(value instanceof Node) && !(value instanceof UnsafeHTMLResult))) {
+  if (
+    value instanceof RepeatResult ||
+    (typeof value !== "string" &&
+      typeof (value as Iterable<unknown>)?.[Symbol.iterator] === "function" &&
+      !(value instanceof Node) &&
+      !(value instanceof UnsafeHTMLResult))
+  ) {
     const groups = childGroups(nodes);
     const parts = groups.map(([s, e]) => {
       const item = new ChildPart(s, e, part.options);
@@ -1374,7 +1401,15 @@ export function serverDrawn(el: Node): boolean {
   if (!SERVER_RENDER || givenParts.has(el)) return false;
   const first = el.firstChild;
   const last = el.lastChild;
-  return !!first && !!last && first !== last && first.nodeType === 8 && (first as Comment).data === START && last.nodeType === 8 && (last as Comment).data === END;
+  return (
+    !!first &&
+    !!last &&
+    first !== last &&
+    first.nodeType === 8 &&
+    (first as Comment).data === START &&
+    last.nodeType === 8 &&
+    (last as Comment).data === END
+  );
 }
 
 /**

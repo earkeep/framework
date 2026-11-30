@@ -15,7 +15,10 @@ export default {
 } satisfies Meta<typeof TodoList>;
 
 const base: TodoListViewModel = {
-  items: [], remaining: 0, loading: false, draft: "",
+  items: [],
+  remaining: 0,
+  loading: false,
+  draft: "",
   add() {},
 };
 
@@ -47,7 +50,5 @@ export const WithItemsCompact: Story<TodoListViewModel> = {
 
 // The real containers and ViewModels, over a fake API
 export const FromApi: Story<TodoListViewModel> = {
-  container: [
-    value<TodoApi>({ list: async () => [{ id: "1", title: "From the fake API", done: false }], save: async () => {} }),
-  ],
+  container: [value<TodoApi>({ list: async () => [{ id: "1", title: "From the fake API", done: false }], save: async () => {} })],
 };

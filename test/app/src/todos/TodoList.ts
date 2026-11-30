@@ -15,14 +15,22 @@ export class TodoList extends ViewElement<TodoListViewModel> {
   render(vm: TodoListViewModel) {
     if (vm.loading) return html`<p class="loading">Loading…</p>`;
     return html`
-      <form @submit=${(e: Event) => { e.preventDefault(); vm.add(); this.#input.value?.focus(); }}>
+      <form @submit=${(e: Event) => {
+        e.preventDefault();
+        vm.add();
+        this.#input.value?.focus();
+      }}>
         <input ref=${this.#input} .value=${vm.draft} @input=${(e: Event) => (vm.draft = (e.target as HTMLInputElement).value)}>
         <button ?disabled=${!vm.draft}>Add</button>
       </form>
       <ul>
-        ${repeat(vm.items, (t) => t.id, (t) => html`
+        ${repeat(
+          vm.items,
+          (t) => t.id,
+          (t) => html`
           <li><x-todo-item .todo=${t}></x-todo-item></li>
-        `)}
+        `,
+        )}
       </ul>
       <p class="remaining">${vm.remaining} left</p>
     `;

@@ -125,10 +125,14 @@ describe("hot module replacement", () => {
   it("a changed container reloads the page", async () => {
     await connected(2);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
-    editFile(root, "src/CounterApp.container.ts", () => `
+    editFile(
+      root,
+      "src/CounterApp.container.ts",
+      () => `
 import type { CounterAppViewModel } from "./CounterApp";
 import { CounterAppViewModel as Impl } from "./CounterAppViewModel";
-export const vm = (impl: Impl): CounterAppViewModel => impl;`);
+export const vm = (impl: Impl): CounterAppViewModel => impl;`,
+    );
     await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
     await page.waitForSelector("p.label");
     expect(await text()).toBe("Clicks: 100");
@@ -137,7 +141,9 @@ export const vm = (impl: Impl): CounterAppViewModel => impl;`);
   it("a class with #private members reloads the page, since methods using them cannot move to the live class", async () => {
     await connected(3);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
-    editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("increment() {", "#step = 1;\n  increment() {").replace("this.count += 10", "this.count += this.#step"));
+    editFile(root, "src/CounterAppViewModel.ts", (c) =>
+      c.replace("increment() {", "#step = 1;\n  increment() {").replace("this.count += 10", "this.count += this.#step"),
+    );
     await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
     await page.waitForSelector("p.label");
     await page.click("button");

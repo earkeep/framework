@@ -7,7 +7,10 @@ export class TabInfo {
 
 export class EditorDoc {
   text = "";
-  constructor(readonly id: string, readonly tabId: string) {}
+  constructor(
+    readonly id: string,
+    readonly tabId: string,
+  ) {}
 }
 
 /** Lives in the root container. */
@@ -23,7 +26,10 @@ export class OuterModel implements OnStart, OnStop {
 
 /** Depends on a binding of the editor's container, so it lives there: one per editor. */
 export class EditorSession implements OnStart, OnStop {
-  constructor(private doc: EditorDoc, private outer: OuterModel) {}
+  constructor(
+    private doc: EditorDoc,
+    private outer: OuterModel,
+  ) {}
 
   start(signal: AbortSignal) {
     log.push(`session:start ${this.doc.id}`);

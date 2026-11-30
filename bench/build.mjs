@@ -8,7 +8,9 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 // The plugin is TypeScript with syntax Node cannot strip: load it through Vite.
-const { module: { default: earkeep } } = await runnerImport(fileURLToPath(new URL("../src/vite/index.ts", import.meta.url)));
+const {
+  module: { default: earkeep },
+} = await runnerImport(fileURLToPath(new URL("../src/vite/index.ts", import.meta.url)));
 const framework = fileURLToPath(new URL("../src/", import.meta.url));
 const apps = {
   vanilla: [],

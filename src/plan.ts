@@ -63,7 +63,13 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
   const sole = new Set<N>();
   const removeSoleMarkers = (parent: N) => {
     const children = t.children(parent);
-    if (t.nodeType(parent) === ELEMENT && !t.localName(parent).includes("-") && children.length === 2 && isMarker(children[0], START) && isMarker(children[1], END)) {
+    if (
+      t.nodeType(parent) === ELEMENT &&
+      !t.localName(parent).includes("-") &&
+      children.length === 2 &&
+      isMarker(children[0], START) &&
+      isMarker(children[1], END)
+    ) {
       t.removeChild(parent, children[0]);
       t.removeChild(parent, children[1]);
       sole.add(parent);

@@ -75,7 +75,11 @@ function rangeNodes(p: Placed): Node[] {
 function between(start: Node, end: Node, node: Node): boolean {
   const from = start.compareDocumentPosition(node);
   if (from & Node.DOCUMENT_POSITION_DISCONNECTED) return false;
-  return node === start || node === end || (!!(from & Node.DOCUMENT_POSITION_FOLLOWING) && !!(node.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING));
+  return (
+    node === start ||
+    node === end ||
+    (!!(from & Node.DOCUMENT_POSITION_FOLLOWING) && !!(node.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING))
+  );
 }
 
 /** A given node as it is in the page: a slot passed on (re-projection), once
@@ -133,7 +137,9 @@ export class LightSlots {
       this.#slots.add(slot);
     }
     // In the order they are drawn: the first of a name takes its children.
-    return [...this.#slots].sort((a, b) => (placed.get(a)!.start.compareDocumentPosition(placed.get(b)!.start) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return [...this.#slots].sort((a, b) =>
+      placed.get(a)!.start.compareDocumentPosition(placed.get(b)!.start) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
   }
 
   /** What each slot holds now, read off the page: a caller's part among the content has changed what is
@@ -178,7 +184,8 @@ export class LightSlots {
     if (!this.#filled && !this.host.querySelector("slot")) return;
     const focused = document.activeElement;
     this.#fill();
-    if (focused instanceof HTMLElement && focused !== document.activeElement && focused.isConnected && this.host.contains(focused)) focused.focus({ preventScroll: true });
+    if (focused instanceof HTMLElement && focused !== document.activeElement && focused.isConnected && this.host.contains(focused))
+      focused.focus({ preventScroll: true });
   }
 
   #fill(): void {

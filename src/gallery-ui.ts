@@ -72,12 +72,14 @@ export function layoutRows(entry: StoriesEntry): { label: string; items: { base:
   const isVariant = (n: string) => !!story(n).variantOf && names.includes(story(n).variantOf!);
   const used = new Set<string>();
   const row = (label: string, list: string[]) => {
-    const items = list.filter((n) => names.includes(n) && !isVariant(n) && !used.has(n)).map((base) => {
-      used.add(base);
-      const variants = variantsOf(base);
-      variants.forEach((v) => used.add(v));
-      return { base, variants };
-    });
+    const items = list
+      .filter((n) => names.includes(n) && !isVariant(n) && !used.has(n))
+      .map((base) => {
+        used.add(base);
+        const variants = variantsOf(base);
+        variants.forEach((v) => used.add(v));
+        return { base, variants };
+      });
     return { label, items };
   };
   const rows = meta.rows ? Object.entries(meta.rows).map(([label, list]) => row(label, list)) : [row("", names)];
@@ -111,7 +113,7 @@ const parentOf = (n: Node): Element | null => (n.parentNode instanceof ShadowRoo
 
 function locate(storyEl: Element, target: Element): (number | "s")[] | null {
   const steps: (number | "s")[] = [];
-  for (let n: Node = target; n !== storyEl; ) {
+  for (let n: Node = target; n !== storyEl;) {
     const parent = n.parentNode;
     if (!parent) return null;
     steps.unshift([...parent.childNodes].indexOf(n as ChildNode));
@@ -144,7 +146,8 @@ function pathOf(storyEl: Element, el: Element): string {
     let part = describeElement(n);
     if (parent && n !== storyEl) {
       const same = [...parent.children].filter((c) => c.localName === n!.localName);
-      if (same.length > 1) part = `${n.localName}:nth-child(${[...parent.children].indexOf(n) + 1})${describeElement(n).slice(n.localName.length)}`;
+      if (same.length > 1)
+        part = `${n.localName}:nth-child(${[...parent.children].indexOf(n) + 1})${describeElement(n).slice(n.localName.length)}`;
     }
     parts.unshift(part);
   }
@@ -162,7 +165,11 @@ function componentsAround(el: Element): string[] {
 
 const textOf = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
 
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string> = {},
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   el.append(...children);
@@ -180,7 +187,13 @@ function patchDialogs() {
     if (!frame) return original.call(this);
     // A modal inside a frame covers the frame, not the gallery.
     this.show();
-    Object.assign(this.style, { position: "fixed", inset: "0", margin: "auto", zIndex: "2147483000", boxShadow: "0 0 0 100vmax rgba(0, 0, 0, 0.35)" });
+    Object.assign(this.style, {
+      position: "fixed",
+      inset: "0",
+      margin: "auto",
+      zIndex: "2147483000",
+      boxShadow: "0 0 0 100vmax rgba(0, 0, 0, 0.35)",
+    });
     this.setAttribute("data-earkeep-modal", "");
     this.addEventListener(
       "close",
@@ -365,7 +378,13 @@ class Gallery {
     if (single) return this.showStory(single, generation);
     const canvas = title ? canvases().find((c) => c.title === title) : null;
     if (title && !canvas) {
-      this.root.append(h("div", { class: "ek-index" }, h("p", {}, `No canvas called "${title}". `, h("a", { href: this.config.route }, "Back to the index"))));
+      this.root.append(
+        h(
+          "div",
+          { class: "ek-index" },
+          h("p", {}, `No canvas called "${title}". `, h("a", { href: this.config.route }, "Back to the index")),
+        ),
+      );
       return;
     }
     if (!canvas) return this.showIndex();
@@ -383,7 +402,12 @@ class Gallery {
       index.append(h("h2", {}, group));
       const ul = h("ul");
       for (const c of list) {
-        const a = h("a", { href: this.url({ canvas: c.title, story: null }) }, c.title.slice(c.group.length + 1) || c.title, h("small", {}, `${storyNames(c.entry).length} stories`));
+        const a = h(
+          "a",
+          { href: this.url({ canvas: c.title, story: null }) },
+          c.title.slice(c.group.length + 1) || c.title,
+          h("small", {}, `${storyNames(c.entry).length} stories`),
+        );
         a.addEventListener("click", (e) => {
           e.preventDefault();
           this.navigate({ canvas: c.title, story: null });
@@ -411,7 +435,8 @@ class Gallery {
     const wrapper = h("div", { class: "ek-alone ek-frame-body", "data-layout": story.layout ?? canvas.meta.layout ?? "inline" });
     this.applyPicks(wrapper);
     this.sizeFrame(wrapper, story, canvas.meta);
-    if (wrapper.dataset.layout === "fullscreen") Object.assign(wrapper.style, { width: "100vw", height: "100vh", boxShadow: "none", borderRadius: "0" });
+    if (wrapper.dataset.layout === "fullscreen")
+      Object.assign(wrapper.style, { width: "100vw", height: "100vh", boxShadow: "none", borderRadius: "0" });
     else Object.assign(wrapper.style, { boxShadow: "none" });
     this.root.append(wrapper);
     try {
@@ -455,13 +480,30 @@ class Gallery {
     if (i <= 0) prev.setAttribute("disabled", "");
     if (i >= list.length - 1) next.setAttribute("disabled", "");
     const move = h("button", { "aria-pressed": String(this.mode === "move"), title: "Move (V)", "data-mode": "move" }, "Move");
-    const comment = h("button", { "aria-pressed": String(this.mode === "comment"), title: "Comment (C)", "data-mode": "comment" }, "Comment");
+    const comment = h(
+      "button",
+      { "aria-pressed": String(this.mode === "comment"), title: "Comment (C)", "data-mode": "comment" },
+      "Comment",
+    );
     move.addEventListener("click", () => this.setMode("move"));
     comment.addEventListener("click", () => this.setMode("comment"));
-    const bar = h("div", { class: "ek-toolbar" }, index, h("span", {}, "/"), h("span", { class: "ek-title" }, canvas.title), prev, next, move);
+    const bar = h(
+      "div",
+      { class: "ek-toolbar" },
+      index,
+      h("span", {}, "/"),
+      h("span", { class: "ek-title" }, canvas.title),
+      prev,
+      next,
+      move,
+    );
     if (this.config.annotations) bar.append(comment);
     for (const [name, values] of Object.entries(this.config.picks)) {
-      const select = h("select", { "aria-label": name, "data-pick": name }, ...values.map((v) => h("option", { value: v }, `${name}: ${v}`)));
+      const select = h(
+        "select",
+        { "aria-label": name, "data-pick": name },
+        ...values.map((v) => h("option", { value: v }, `${name}: ${v}`)),
+      );
       select.value = this.picks[name];
       select.addEventListener("change", () => this.setPick(name, select.value));
       bar.append(select);
@@ -511,9 +553,25 @@ class Gallery {
       const items = h("div", { class: "ek-row-items" });
       for (const item of row.items) {
         if (!item.variants.length) items.append(frame(item.base));
-        else items.append(h("div", { class: "ek-versions" }, h("span", { class: "ek-versions-label" }, "versions"), frame(item.base), ...item.variants.map(frame)));
+        else
+          items.append(
+            h(
+              "div",
+              { class: "ek-versions" },
+              h("span", { class: "ek-versions-label" }, "versions"),
+              frame(item.base),
+              ...item.variants.map(frame),
+            ),
+          );
       }
-      world.append(h("section", { class: "ek-row", "data-row": row.label }, ...(row.label ? [h("h2", { class: "ek-row-label" }, row.label)] : []), items));
+      world.append(
+        h(
+          "section",
+          { class: "ek-row", "data-row": row.label },
+          ...(row.label ? [h("h2", { class: "ek-row-label" }, row.label)] : []),
+          items,
+        ),
+      );
     }
     if (!keepView) this.view = { x: 0, y: 0, z: 1 };
     this.applyView();
@@ -547,7 +605,8 @@ class Gallery {
   setMode(mode: "move" | "comment") {
     this.mode = mode;
     this.root.dataset.mode = mode;
-    for (const b of this.root.querySelectorAll<HTMLElement>(".ek-toolbar [data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    for (const b of this.root.querySelectorAll<HTMLElement>(".ek-toolbar [data-mode]"))
+      b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     if (mode === "move") this.highlight.style.display = "none";
     this.leaveFrame();
   }
@@ -556,7 +615,8 @@ class Gallery {
     history.replaceState(null, "", this.url({ [name]: value }));
     this.readPicks();
     for (const m of this.mounted) this.applyPicks(m.body);
-    for (const select of this.root.querySelectorAll<HTMLSelectElement>("select[data-pick]")) select.value = this.picks[select.dataset.pick!];
+    for (const select of this.root.querySelectorAll<HTMLSelectElement>("select[data-pick]"))
+      select.value = this.picks[select.dataset.pick!];
     this.renderPins();
   }
 
@@ -609,7 +669,13 @@ class Gallery {
     );
     viewport.addEventListener("pointerdown", (e) => {
       const target = e.target as Element;
-      if (target !== viewport && target !== this.world && !target.classList.contains("ek-shield") && !target.closest(".ek-row-label, .ek-versions, figcaption, .ek-row")) return;
+      if (
+        target !== viewport &&
+        target !== this.world &&
+        !target.classList.contains("ek-shield") &&
+        !target.closest(".ek-row-label, .ek-versions, figcaption, .ek-row")
+      )
+        return;
       if (target.classList.contains("ek-shield") && this.mode === "comment") return;
       if (this.active && !target.classList.contains("ek-shield")) this.leaveFrame();
       this.drag(e);
@@ -646,7 +712,13 @@ class Gallery {
       const target = this.pick(fig, e.clientX, e.clientY);
       if (!target) return void (this.highlight.style.display = "none");
       const r = target.getBoundingClientRect();
-      Object.assign(this.highlight.style, { display: "block", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      Object.assign(this.highlight.style, {
+        display: "block",
+        left: `${r.left}px`,
+        top: `${r.top}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+      });
     });
     shield.addEventListener("pointerleave", () => (this.highlight.style.display = "none"));
     shield.addEventListener("click", (e) => {
@@ -717,8 +789,14 @@ class Gallery {
       this.help = null;
       return;
     }
-    const rows = SHORTCUTS.map(([k, v]) => h("tr", {}, h("td", {}, ...k.split(" / ").flatMap((p, i) => (i ? [" / ", h("kbd", {}, p)] : [h("kbd", {}, p)]))), h("td", {}, v)));
-    this.help = h("div", { class: "ek-help", role: "dialog", "aria-label": "Shortcuts" }, h("div", {}, h("h2", {}, "Shortcuts"), h("table", {}, ...rows)));
+    const rows = SHORTCUTS.map(([k, v]) =>
+      h("tr", {}, h("td", {}, ...k.split(" / ").flatMap((p, i) => (i ? [" / ", h("kbd", {}, p)] : [h("kbd", {}, p)]))), h("td", {}, v)),
+    );
+    this.help = h(
+      "div",
+      { class: "ek-help", role: "dialog", "aria-label": "Shortcuts" },
+      h("div", {}, h("h2", {}, "Shortcuts"), h("table", {}, ...rows)),
+    );
     this.help.addEventListener("click", () => this.toggleHelp());
     this.root.append(this.help);
   }
@@ -790,7 +868,11 @@ class Gallery {
     const components = componentsAround(target);
     // A target is inside the story's element, a component: there is always one around it.
     const title = `${components[0]} › ${describeElement(target)}`;
-    const card = h("div", { class: "ek-card", role: "dialog", "aria-label": "New annotation" }, h("div", { class: "ek-card-title" }, title));
+    const card = h(
+      "div",
+      { class: "ek-card", role: "dialog", "aria-label": "New annotation" },
+      h("div", { class: "ek-card-title" }, title),
+    );
     if (text) card.append(h("label", {}, "Text (edit to propose new copy)", textArea));
     card.append(h("label", {}, "Feedback", feedback), h("div", { class: "ek-actions" }, cancel, save));
     cancel.addEventListener("click", () => this.closeCard());
@@ -802,7 +884,10 @@ class Gallery {
         canvas: canvas.title,
         story: m.name,
         file: canvas.entry.file,
-        target: { steps: locate(m.story.element, target) ?? [], point: { x: Math.round((tr.left - br.left) / this.view.z), y: Math.round((tr.top - br.top) / this.view.z) } },
+        target: {
+          steps: locate(m.story.element, target) ?? [],
+          point: { x: Math.round((tr.left - br.left) / this.view.z), y: Math.round((tr.top - br.top) / this.view.z) },
+        },
         shownAs: { ...this.picks },
         component: components,
         element: describeElement(target),
@@ -812,7 +897,11 @@ class Gallery {
         feedback: feedback.value.trim(),
       };
       save.setAttribute("disabled", "");
-      const response = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(annotation) });
+      const response = await fetch(API, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(annotation),
+      });
       if (!response.ok) {
         save.removeAttribute("disabled");
         card.append(h("div", { class: "ek-error" }, `Could not save: ${response.status} ${await response.text()}`));
@@ -834,7 +923,15 @@ class Gallery {
       h("div", { class: "ek-card-title" }, `${a.component[0] ? `${a.component[0]} › ` : ""}${a.element}`),
       h("div", {}, a.feedback),
       ...(a.proposedText ? [h("div", {}, `Proposed text: “${a.proposedText}”`)] : []),
-      h("small", {}, `.earkeep/${a.id}.md · shown as ${Object.entries(a.shownAs).map(([k, v]) => `${k}=${v}`).join(", ") || "default"}`),
+      h(
+        "small",
+        {},
+        `.earkeep/${a.id}.md · shown as ${
+          Object.entries(a.shownAs)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(", ") || "default"
+        }`,
+      ),
       h("div", { class: "ek-actions" }, resolve, close),
     );
     close.addEventListener("click", () => this.closeCard());

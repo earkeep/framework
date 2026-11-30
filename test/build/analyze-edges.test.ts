@@ -187,7 +187,12 @@ export const notAProvider = 42;`,
 
   it("builds startable classes eagerly, also when a provider makes one that takes props", () => {
     const { analysis, root } = analyze({
-      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "<x-list-panel></x-list-panel><x-item-row></x-item-row>", `import * as container from "./HelloApp.container";`),
+      "src/HelloApp.ts": view(
+        "HelloApp",
+        "HelloAppViewModel",
+        "<x-list-panel></x-list-panel><x-item-row></x-item-row>",
+        `import * as container from "./HelloApp.container";`,
+      ),
       "src/ListPanel.ts": view("ListPanel", "ListPanelViewModel", "<x-item-row></x-item-row>"),
       "src/ListPanelViewModel.ts": `
 import type { ListPanelViewModel as VM } from "./ListPanel";
@@ -211,7 +216,9 @@ export const ticker = (): Ticker => new Ticker({ every: 1 });`,
 describe("the root element", () => {
   it("has none without index.html, or when no element in it is a component", () => {
     expect(analyze({}, ["index.html"]).analysis.root).toBeNull();
-    expect(analyze({ "index.html": `<!doctype html><html><body><x-nothing></x-nothing><main></main></body></html>` }).analysis.root).toBeNull();
+    expect(
+      analyze({ "index.html": `<!doctype html><html><body><x-nothing></x-nothing><main></main></body></html>` }).analysis.root,
+    ).toBeNull();
   });
 
   it("skips custom elements that are not components", () => {
@@ -247,10 +254,17 @@ export class ${vm} implements ViewModel { text = "x"; constructor(${ctor}) {} }`
   it("reads a type named through a namespace, and Props with no type of its own", () => {
     const { analysis } = analyze({
       "src/models.ts": "export class Clock { now = 0; }",
-      "src/HelloAppViewModel.ts": vmFile("HelloApp", "HelloAppViewModel", "clock: models.Clock, props: Props", `import * as models from "./models";\nimport type { Props } from "@earkeep/framework";`),
+      "src/HelloAppViewModel.ts": vmFile(
+        "HelloApp",
+        "HelloAppViewModel",
+        "clock: models.Clock, props: Props",
+        `import * as models from "./models";\nimport type { Props } from "@earkeep/framework";`,
+      ),
     });
     expect(analysis.errors).toEqual([]);
-    expect(analysis.recipes.get([...analysis.recipes.keys()].find((t) => t.endsWith("HelloAppViewModel"))!)!.deps.map((d) => d.kind)).toEqual(["token", "props"]);
+    expect(
+      analysis.recipes.get([...analysis.recipes.keys()].find((t) => t.endsWith("HelloAppViewModel"))!)!.deps.map((d) => d.kind),
+    ).toEqual(["token", "props"]);
   });
 
   it("links one container module to the two views that share it", () => {
@@ -264,7 +278,9 @@ export class OtherAppViewModel implements ViewModel { text = "other"; }`,
   });
 
   it("reports a container module imported by a .ts path that is not there", () => {
-    const { analysis } = analyze({ "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", `import * as container from "./Gone.container.ts";`) });
+    const { analysis } = analyze({
+      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", `import * as container from "./Gone.container.ts";`),
+    });
     expect(analysis.errors.join("\n")).toMatch(/Gone\.container\.ts/);
   });
 
@@ -291,7 +307,12 @@ import * as words from "./words";
 export class BadgeChip extends UIElement { render() { return html\`<b>\${shout(words.hi)}</b><x-not-ours></x-not-ours>\`; } }`,
       "src/ui/shout.ts": "export default (s: string) => s.toUpperCase();",
       "src/ui/words.ts": "export const hi = 'hi';",
-      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "<x-badge-chip></x-badge-chip>", `import * as container from "./HelloApp.container";`),
+      "src/HelloApp.ts": view(
+        "HelloApp",
+        "HelloAppViewModel",
+        "<x-badge-chip></x-badge-chip>",
+        `import * as container from "./HelloApp.container";`,
+      ),
       "src/HelloApp.container.ts": `
 import type { Props } from "@earkeep/framework";
 export class Settings { theme = "dark"; }

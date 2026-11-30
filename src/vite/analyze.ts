@@ -83,7 +83,10 @@ export interface ProjectOptions {
 
 const FRAMEWORK = "@earkeep/framework";
 const kebab = (name: string) =>
-  name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2").toLowerCase();
+  name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+    .toLowerCase();
 const posix = (p: string) => p.split(sep).join("/");
 const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.ts$/.test(file) && !/[\\/]testing[\\/]/.test(file);
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
@@ -320,9 +323,7 @@ class Analyzer {
     }
 
     const root = this.rootComponent(components);
-    const stories = sources
-      .filter((s) => /\.stories\.ts$/.test(s.fileName))
-      .map((s) => ({ file: s.fileName, order: this.exportOrder(s) }));
+    const stories = sources.filter((s) => /\.stories\.ts$/.test(s.fileName)).map((s) => ({ file: s.fileName, order: this.exportOrder(s) }));
 
     const analysis: Analysis = {
       classes: this.classes,
@@ -437,14 +438,18 @@ class Analyzer {
     const propsNode = fb.kind === "view" ? fb.typeArgs[1] : fb.typeArgs[0];
     const vm = vmNode ? this.project.typeSpec(vmNode) : null;
     if (fb.kind === "view" && vm?.kind !== "token") {
-      this.errors.push(`View element ${cls.name} (${this.rel(cls.file)}) must name its ViewModel interface as the first type argument of ViewElement.`);
+      this.errors.push(
+        `View element ${cls.name} (${this.rel(cls.file)}) must name its ViewModel interface as the first type argument of ViewElement.`,
+      );
     }
     const propsSpec = propsNode ? this.project.typeSpec(propsNode) : null;
 
     let containerFile: string | undefined;
     const containerMember = node.members.find(
       (m): m is ts.PropertyDeclaration =>
-        ts.isPropertyDeclaration(m) && m.name.getText() === "container" && !!m.modifiers?.some((x) => x.kind === ts.SyntaxKind.StaticKeyword),
+        ts.isPropertyDeclaration(m) &&
+        m.name.getText() === "container" &&
+        !!m.modifiers?.some((x) => x.kind === ts.SyntaxKind.StaticKeyword),
     );
     if (containerMember?.initializer && ts.isIdentifier(containerMember.initializer)) {
       const sym = this.checker.getSymbolAtLocation(containerMember.initializer);
@@ -454,7 +459,9 @@ class Analyzer {
         const resolved = ts.resolveModuleName(spec.text, cls.file, this.program.getCompilerOptions(), ts.sys).resolvedModule;
         containerFile = resolved?.resolvedFileName ?? resolve(dirname(cls.file), spec.text.endsWith(".ts") ? spec.text : `${spec.text}.ts`);
       } else {
-        this.errors.push(`${cls.name}: static container must be a module imported with \`import * as container from "./${cls.name}.container"\`.`);
+        this.errors.push(
+          `${cls.name}: static container must be a module imported with \`import * as container from "./${cls.name}.container"\`.`,
+        );
       }
     }
 
@@ -520,7 +527,13 @@ class Analyzer {
       const decl = sym.declarations?.[0];
       let fn: ts.SignatureDeclaration | undefined;
       if (decl && ts.isFunctionDeclaration(decl)) fn = decl;
-      else if (decl && ts.isVariableDeclaration(decl) && decl.initializer && (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))) fn = decl.initializer;
+      else if (
+        decl &&
+        ts.isVariableDeclaration(decl) &&
+        decl.initializer &&
+        (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))
+      )
+        fn = decl.initializer;
       if (!fn) continue;
       let token: string | null = null;
       if (fn.type) {
@@ -539,7 +552,8 @@ class Analyzer {
     const seen = new Map<string, string[]>();
     for (const p of out) seen.set(p.token, [...(seen.get(p.token) ?? []), p.name]);
     for (const [token, names] of seen) {
-      if (names.length > 1) this.errors.push(`Two providers for ${display(token)} in ${this.rel(file)}: ${names.join(", ")}. Keep one of them.`);
+      if (names.length > 1)
+        this.errors.push(`Two providers for ${display(token)} in ${this.rel(file)}: ${names.join(", ")}. Keep one of them.`);
     }
     return out;
   }
@@ -563,7 +577,9 @@ class Analyzer {
       const component = components.find((c) => c.tag === m[1]);
       if (!component) continue;
       if (!component.containerFile) {
-        this.errors.push(`<${component.tag}> is the root element in index.html, so it must link a container: add \`static container = container\` to ${component.cls.name}.`);
+        this.errors.push(
+          `<${component.tag}> is the root element in index.html, so it must link a container: add \`static container = container\` to ${component.cls.name}.`,
+        );
       }
       return component;
     }
@@ -581,7 +597,9 @@ class Analyzer {
     for (const c of a.components) tags.set(c.tag, [...(tags.get(c.tag) ?? []), c]);
     for (const [tag, list] of tags) {
       if (list.length > 1) {
-        this.errors.push(`Two elements are named <${tag}>: ${list.map((c) => `${c.cls.name} in ${this.rel(c.cls.file)}`).join(" and ")}. Set static tag on one of them.`);
+        this.errors.push(
+          `Two elements are named <${tag}>: ${list.map((c) => `${c.cls.name} in ${this.rel(c.cls.file)}`).join(" and ")}. Set static tag on one of them.`,
+        );
       }
     }
     for (const c of a.components) {
@@ -603,13 +621,17 @@ class Analyzer {
           if (spec.startsWith(FRAMEWORK)) {
             const name = (elements.find((e) => e.name === id)?.propertyName ?? id).text;
             if (name === "watch" || name === "effect") {
-              this.errors.push(`UI element ${c.cls.name} (${this.rel(c.cls.file)}) imports ${name} from ${FRAMEWORK}. UI elements render only their props and may not use the reactivity API.`);
+              this.errors.push(
+                `UI element ${c.cls.name} (${this.rel(c.cls.file)}) imports ${name} from ${FRAMEWORK}. UI elements render only their props and may not use the reactivity API.`,
+              );
             }
             continue;
           }
           const token = this.project.symbolToken(this.project.resolveSymbol(id));
           if (token && (a.recipes.has(token) || vmTokens.has(token))) {
-            this.errors.push(`UI element ${c.cls.name} (${this.rel(c.cls.file)}) imports ${id.text}. UI elements render only their props and may not use models or ViewModels.`);
+            this.errors.push(
+              `UI element ${c.cls.name} (${this.rel(c.cls.file)}) imports ${id.text}. UI elements render only their props and may not use models or ViewModels.`,
+            );
           }
         }
       }
@@ -654,14 +676,23 @@ class Analyzer {
       const list = candidates.get(token) ?? [];
       if (list.length === 1) return visit(list[0].token, by);
       if (list.length > 1) {
-        report(token, `${display(token)} has ${list.length} implementations and no provider chooses one: ${list.map((c) => `${c.name} (${this.rel(c.file)})`).join(", ")}. Add a provider such as \`export const choose = (impl: ${list[0].name}): ${display(token)} => impl;\` to a container module.`);
+        report(
+          token,
+          `${display(token)} has ${list.length} implementations and no provider chooses one: ${list.map((c) => `${c.name} (${this.rel(c.file)})`).join(", ")}. Add a provider such as \`export const choose = (impl: ${list[0].name}): ${display(token)} => impl;\` to a container module.`,
+        );
         return;
       }
-      report(token, `${display(token)} (${token}) has no implementation. It is needed by ${by}. Add a class that implements it, or a provider in a container module.`);
+      report(
+        token,
+        `${display(token)} (${token}) has no implementation. It is needed by ${by}. Add a class that implements it, or a provider in a container module.`,
+      );
     };
     const visitDep = (d: DepSpec, by: string) => {
       if (d.kind === "unresolved") {
-        report(`${by}:${d.text}`, `${by}: cannot inject a constructor parameter of type ${d.text}. Add a provider for it, or take it through Props, Lazy or Factory.`);
+        report(
+          `${by}:${d.text}`,
+          `${by}: cannot inject a constructor parameter of type ${d.text}. Add a provider for it, or take it through Props, Lazy or Factory.`,
+        );
         return;
       }
       if (d.kind === "props") return;
@@ -669,7 +700,8 @@ class Analyzer {
     };
     const external = a.isExternal;
     for (const c of a.components) if (c.vmToken && !external(c.vmToken)) visit(c.vmToken, `<${c.tag}>`);
-    for (const container of a.containers.values()) for (const p of container.providers) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
+    for (const container of a.containers.values())
+      for (const p of container.providers) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
 
     // Cycles, ignoring Lazy and Factory edges.
     const edges = (token: string): string[] => {
@@ -686,7 +718,10 @@ class Analyzer {
       if (s === 2) return false;
       if (s === 1) {
         const chain = [...stack.slice(stack.indexOf(token)), token].map(display);
-        report(`cycle:${chain.join()}`, `Dependency cycle: ${chain.join(" → ")}. Inject Lazy<${chain[1]}> in ${chain[0]} (or Lazy on another step) to break it.`);
+        report(
+          `cycle:${chain.join()}`,
+          `Dependency cycle: ${chain.join(" → ")}. Inject Lazy<${chain[1]}> in ${chain[0]} (or Lazy on another step) to break it.`,
+        );
         return true;
       }
       state.set(token, 1);
@@ -701,7 +736,9 @@ class Analyzer {
 
   /** By name, by full token, or by a prefix of the token ending in "*". */
   private isExternal(token: string): boolean {
-    return (this.project.config.external ?? []).some((e) => (e.endsWith("*") ? token.startsWith(e.slice(0, -1)) : e === token || e === display(token)));
+    return (this.project.config.external ?? []).some((e) =>
+      e.endsWith("*") ? token.startsWith(e.slice(0, -1)) : e === token || e === display(token),
+    );
   }
 
   /** Startable classes reachable from the elements that link a container, which it may build eagerly. */

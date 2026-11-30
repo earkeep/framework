@@ -8,7 +8,18 @@ export interface ProxyOptions {
   log?: (message: string, level: "info" | "warn" | "error") => void;
 }
 
-const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer", "host", "content-length", "content-encoding"]);
+const HOP = new Set([
+  "connection",
+  "keep-alive",
+  "transfer-encoding",
+  "upgrade",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "host",
+  "content-length",
+  "content-encoding",
+]);
 
 export function createRenderProxy(options: ProxyOptions): Server {
   return createServer((req, res) => {
@@ -56,7 +67,11 @@ export async function handle(req: IncomingMessage, res: ServerResponse, options:
   const cookies = response.headers.getSetCookie();
   if (cookies.length) out["set-cookie"] = cookies;
 
-  const isPage = req.method === "GET" && response.status === 200 && (response.headers.get("content-type") ?? "").includes("text/html") && req.headers["x-earkeep-render"] === undefined;
+  const isPage =
+    req.method === "GET" &&
+    response.status === 200 &&
+    (response.headers.get("content-type") ?? "").includes("text/html") &&
+    req.headers["x-earkeep-render"] === undefined;
   if (!isPage) {
     res.writeHead(response.status, out);
     if (response.body && req.method !== "HEAD") {

@@ -9,12 +9,12 @@ const x = 0;
 
 // Markup where a string-level pass would go wrong: the parser adds, moves or drops nodes.
 const cases: Record<string, string[]> = {
-  "text": strings`<p>${x}</p>`,
+  text: strings`<p>${x}</p>`,
   "text between siblings": strings`<p>a ${x} <b>${x}</b> c</p>`,
-  "attributes": strings`<a href=${x} class="a ${x} b" ?hidden=${x} .value=${x} @click=${x}>${x}</a>`,
+  attributes: strings`<a href=${x} class="a ${x} b" ?hidden=${x} .value=${x} @click=${x}>${x}</a>`,
   "several roots": strings`<p>${x}</p><p>${x}</p>`,
   "text at the root": strings`a ${x} b`,
-  "indentation": strings`
+  indentation: strings`
     <ul>
       <li>${x}</li>
     </ul>
@@ -33,9 +33,9 @@ const cases: Record<string, string[]> = {
   "void elements": strings`<input value=${x}><br><img src=${x}>${x}`,
   "pre keeps its first line break": strings`<pre>
 ${x}</pre>`,
-  "entities": strings`<p title="a &amp; ${x}">&lt;${x}&gt; &nbsp;</p>`,
-  "comments": strings`<!-- ${x} --><p>${x}</p><!-- note -->`,
-  "svg": strings`<svg viewBox=${x}><path d=${x}></path><foreignObject>${x}</foreignObject></svg>`,
+  entities: strings`<p title="a &amp; ${x}">&lt;${x}&gt; &nbsp;</p>`,
+  comments: strings`<!-- ${x} --><p>${x}</p><!-- note -->`,
+  svg: strings`<svg viewBox=${x}><path d=${x}></path><foreignObject>${x}</foreignObject></svg>`,
   "a nested template": strings`<template><p>${x}</p></template><p>${x}</p>`,
   "a custom element": strings`<x-item .item=${x} @select=${x}></x-item>`,
 };

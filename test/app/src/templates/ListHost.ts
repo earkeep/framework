@@ -19,13 +19,21 @@ export class ListHost extends ViewElement<ListHostViewModel> {
   render(vm: ListHostViewModel) {
     listHostStats.renders++;
     return html`<h2>${vm.title}</h2>
-      <ul class="rows">${repeat(vm.rows, (row) => row.id, (row) => {
-        listHostStats.rows++;
-        return html`<li class=${vm.selected === row.id ? "selected" : ""}>${row.label}</li>`;
-      })}</ul>
-      <ol class="indexed">${repeat(vm.rows, (row) => row.id, (row, i) => {
-        listHostStats.indexedRows++;
-        return html`<li>${i}: ${row.label}</li>`;
-      })}</ol>`;
+      <ul class="rows">${repeat(
+        vm.rows,
+        (row) => row.id,
+        (row) => {
+          listHostStats.rows++;
+          return html`<li class=${vm.selected === row.id ? "selected" : ""}>${row.label}</li>`;
+        },
+      )}</ul>
+      <ol class="indexed">${repeat(
+        vm.rows,
+        (row) => row.id,
+        (row, i) => {
+          listHostStats.indexedRows++;
+          return html`<li>${i}: ${row.label}</li>`;
+        },
+      )}</ol>`;
   }
 }

@@ -11,6 +11,9 @@ export class Directory {
   }
 
   get names() {
-    return [...this.people.values()].map((p) => p.name).sort().join(",");
+    return [...this.people.values()]
+      .map((p) => p.name)
+      .sort()
+      .join(",");
   }
 }
