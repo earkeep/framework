@@ -166,6 +166,10 @@ export function override(root: Element, bindings: Binding[]): Dispose {
 export interface Container {
   /** By token, or by class for a concrete class. */
   resolve<T>(token: Token<T> | (abstract new (...args: never[]) => T)): T | undefined;
+  /** The instance of `T`, a class or an interface the container builds, with its module loaded first. Code
+   * outside the framework names the type only (`import type`), so the class stays out of its chunk: the Vite
+   * plugin passes the token and the module's `import()`. */
+  load<T>(): Promise<T>;
   /** Every restore() (after SSR), then every start(), each after the models it depends on. */
   start(): Promise<void>;
   /** Abort pending starts, then every stop(), dependents before their dependencies. */
@@ -407,6 +411,15 @@ export class ContainerImpl implements Container, Deps {
       () => (info.failed = true),
     );
     return info.start;
+  }
+
+  async load<T>(...args: unknown[]): Promise<T> {
+    const [token, module] = args as [string | undefined, (() => Promise<unknown>) | undefined];
+    if (!token) throw new Error("container.load<T>() needs the framework's Vite plugin, which names T");
+    await module?.();
+    const instance = this.resolve<T>(token as Token<T>);
+    if (instance === undefined) throw new Error(`the container builds no ${nameOf(token)}`);
+    return instance;
   }
 
   resolve<T>(token: Token<T> | (abstract new (...args: never[]) => T)): T | undefined {

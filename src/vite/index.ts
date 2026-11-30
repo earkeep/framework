@@ -110,22 +110,6 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       });
     },
 
-    // A template's element is loaded lazily, by the template, and a class a
-    // container builds is loaded by the module of what depends on it (an
-    // import this plugin adds). When the app also imports such a module
-    // statically, or another module's added import does, the lazy load
-    // splits nothing off, and the bundler says so for every one. That is
-    // expected, and only these: an `import()` of any other module still warns.
-    onLog(_level, log) {
-      if (log.code !== "INEFFECTIVE_DYNAMIC_IMPORT" || !log.id || !project) return;
-      const a = project.analysis();
-      const plan = lazyPlan(a);
-      // The elements, the classes loaded, and what those classes' modules import for them.
-      const tokens = [...plan.loaded].flatMap((token) => [token, ...(a.recipes.get(token)?.deps ?? []).flatMap((d) => ("token" in d && d.token ? [d.token] : []))]);
-      const ours = new Set([...plan.tagFiles.values(), ...tokens.map((token) => classFile(a, token)).filter((f): f is string => !!f)].map((f) => resolve(f)));
-      if (ours.has(resolve(log.id))) return false;
-    },
-
     configResolved(resolved) {
       config = resolved;
     },
@@ -251,8 +235,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!file.endsWith(".ts") || file.endsWith(".d.ts") || file.includes("/node_modules/") || file.startsWith(FRAMEWORK_SRC)) return null;
       const p = get();
       const inSources = p.includes(file);
+      // Outside the sources, a file the plugin still has to name types in: `value<T>()`, or `container.load<T>()`.
       const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
-      if (!inSources && !usesValue) return null;
+      const usesLoad = /from\s+["']@earkeep\/framework["']/.test(code) && /\.load\s*</.test(code);
+      if (!inSources && !usesValue && !usesLoad) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(resolve(file), classShapes(file, code));
       const result = transformSource(p, p.analysis(), file, code, inSources, { compileTemplates: options.compileTemplates ?? true, hot: config.command === "serve" && !config.isProduction, lazy: options.lazyElements !== false ? lazyPlan(p.analysis()) : null });
@@ -352,6 +338,8 @@ interface LazyPlan {
   /** Classes whose modules what depends on them imports: the ViewModels of elements, what those depend on, and
    * what containers need. */
   loaded: Set<string>;
+  /** Classes only an external view model reaches: built by the app, never by a container. */
+  handedOver: Set<string>;
 }
 
 const lazyPlans = new WeakMap<Analysis, LazyPlan>();
@@ -368,12 +356,25 @@ function lazyPlan(a: Analysis): LazyPlan {
     loaded.add(cls);
     for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
   };
-  for (const c of a.components) if (c.vmToken) load(c.vmToken);
+  for (const c of a.components) if (c.vmToken && !a.isExternal(c.vmToken)) load(c.vmToken);
   for (const c of a.containers.values()) {
     for (const pr of c.providers) for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
     c.eager.forEach(load);
   }
-  plan = { tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])), loaded };
+  // What only an external view model reaches: an element hands it over at
+  // runtime, so no container builds it, the registry leaves it out and
+  // nothing loads it for it. Its module and what that imports stay where
+  // the app put them (behind an `import()` of its own, say).
+  const handedOver = new Set<string>();
+  const reach = (token: string) => {
+    const cls = a.aliases.get(token) ?? token;
+    const recipe = a.recipes.get(cls);
+    if (!recipe || loaded.has(cls) || handedOver.has(cls)) return;
+    handedOver.add(cls);
+    for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") reach(d.token);
+  };
+  for (const c of a.components) if (c.vmToken && a.isExternal(c.vmToken)) reach(c.vmToken);
+  plan = { tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])), loaded, handedOver };
   lazyPlans.set(a, plan);
   return plan;
 }
@@ -403,7 +404,7 @@ function registryModule(a: Analysis, fileKey: (file: string) => string, lazy: La
   // A class with a parameter nothing can inject is never built automatically (a provider builds it).
   const buildable = [...a.recipes.values()].filter((r) => !r.deps.some((d) => d.kind === "unresolved"));
   // With lazy elements, a class registers itself from its module, which what depends on it loads.
-  const make = buildable.filter((r) => !lazy?.loaded.has(r.cls.token)).map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
+  const make = buildable.filter((r) => !lazy?.loaded.has(r.cls.token) && !lazy?.handedOver.has(r.cls.token)).map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
   const perElement = buildable.filter((r) => r.deps.some((d) => d.kind === "props")).map((r) => r.cls.token);
   let root = "null";
   if (a.root) {
@@ -580,7 +581,36 @@ function readsNothing(e: ts.Expression): boolean {
 }
 
 /** `html` tagged templates → `__ekHtml(__ekT0, [values])`, with the markup scanned and planned now instead of at runtime. */
-function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, lazy: LazyPlan | null): string | undefined {
+/** The modules `source` imports for good: for their effect (`import "./x.ts"`), or for a binding it uses as a
+ * value. An import of types only, or of bindings used only as types, the compiler drops, so it loads nothing. */
+function importedHere(source: ts.SourceFile, file: string, options: ts.CompilerOptions): Set<string> {
+  const values = new Set<string>();
+  const walk = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
+    if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return;
+    if (ts.isIdentifier(node)) values.add(node.text);
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  const out = new Set<string>();
+  for (const st of source.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+    const clause = st.importClause;
+    let used = !clause;
+    if (clause && !clause.isTypeOnly) {
+      if (clause.name && values.has(clause.name.text)) used = true;
+      const named = clause.namedBindings;
+      if (named && ts.isNamespaceImport(named) && values.has(named.name.text)) used = true;
+      if (named && ts.isNamedImports(named) && named.elements.some((el) => !el.isTypeOnly && values.has(el.name.text))) used = true;
+    }
+    if (!used) continue;
+    const target = ts.resolveModuleName(st.moduleSpecifier.text, file, options, ts.sys).resolvedModule?.resolvedFileName;
+    if (target) out.add(resolve(target));
+  }
+  return out;
+}
+
+function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, lazy: LazyPlan | null, imported: Set<string>): string | undefined {
   const local = new Set<string>();
   for (const st of source.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "@earkeep/framework") continue;
@@ -613,7 +643,9 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       // With lazy elements: a loader for each element of another module the template holds.
       const loaders = lazy
         ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
-            .filter((tag) => lazy.tagFiles.has(tag) && resolve(lazy.tagFiles.get(tag)!) !== resolve(file))
+            // Not an element of this module, nor of one it imports for good: that one is loaded with it, and a
+            // loader would split nothing off.
+            .filter((tag) => lazy.tagFiles.has(tag) && resolve(lazy.tagFiles.get(tag)!) !== resolve(file) && !imported.has(resolve(lazy.tagFiles.get(tag)!)))
             .map((tag) => `${JSON.stringify(tag)}: () => import(${JSON.stringify(lazy.tagFiles.get(tag))})`)
         : [];
       const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
@@ -728,9 +760,25 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   }
 
   // value<T>(instance) → value<T>("token", instance)
+  // container.load<T>() → container.load<T>("token", () => import("<the module of the class T is built as>"))
   let error: string | undefined;
   if (typed) {
+    const checker = program.getTypeChecker();
     const valueCalls = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "load" && node.typeArguments?.length === 1 && node.arguments.length === 0) {
+        const decl = checker.getSymbolAtLocation(node.expression.name)?.declarations?.[0];
+        // The framework's Container, from its source or the declarations a project checks against.
+        const owner = decl?.parent;
+        if (decl && owner && (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) && owner.name?.text === "Container" && /framework[\\/](?:.*[\\/])?container\.(?:d\.)?ts$/.test(decl.getSourceFile().fileName)) {
+          const spec = p.typeSpec(node.typeArguments[0]);
+          if (spec.kind !== "token") {
+            error = `container.load<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
+          } else {
+            const target = classFile(a, spec.token);
+            edits.push({ pos: node.arguments.pos, text: target ? `${JSON.stringify(spec.token)}, () => import(${JSON.stringify(target)})` : JSON.stringify(spec.token) });
+          }
+        }
+      }
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.typeArguments?.length && p.frameworkName(node.expression) === "value") {
         const spec = p.typeSpec(node.typeArguments[0]);
         if (spec.kind !== "token") {
@@ -749,7 +797,7 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
     return false;
   }
 
-  if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers, options.lazy);
+  if (inSources && options.compileTemplates) error ??= compileTemplates(source, file, edits, helpers, options.lazy, options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set());
   const swappable = hotSwappable(source, instrumented);
   if (inSources && options.hot && !a.containers.has(resolve(file)) && swappable) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });

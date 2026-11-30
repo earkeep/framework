@@ -36,6 +36,13 @@ describe("container", () => {
     expect(container.resolve("todos/TodoList#TodoListViewModel" as never)).toBe(vm);
   });
 
+  it("loads a class named by its type only, and builds it (container.load<T>())", async () => {
+    const container = createContainer(TodoApp, { overrides: [value<TodoApi>(new FakeTodoApi())] });
+    const model = await container.load<TodoModel>();
+    expect(model).toBeInstanceOf(TodoModel);
+    expect(await container.load<TodoModel>()).toBe(model);
+  });
+
   it("resolves provider bindings", () => {
     const container = createContainer(TodoApp);
     expect(container.resolve<Config>("config#Config" as never)).toEqual({ apiUrl: "/api" });
