@@ -1,6 +1,7 @@
 /** Edge cases of the server renderer, the render proxy, prerendering and screenshots. */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect } from "node:net";
 import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -183,6 +184,76 @@ describe("the render proxy", () => {
   });
 });
 
+describe("the render proxy, less common requests", () => {
+  async function proxyTo(upstream: string, render: Renderer["render"]) {
+    const proxy = createRenderProxy({ upstream, renderer: { render } as Renderer });
+    await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+    servers.push(proxy);
+    return `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  }
+  /** An HTTP/1.0 request written by hand: no Host header (1.1 would be refused without one), the lines given. */
+  function raw(url: string, path: string, lines: string[]) {
+    const { hostname, port } = new URL(url);
+    return new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const socket = connect(Number(port), hostname, () => socket.write([`GET ${path} HTTP/1.0`, ...lines, "", ""].join("\r\n")));
+      let reply = "";
+      socket.on("data", (c) => (reply += c));
+      socket.on("end", () => {
+        const [head, body = ""] = reply.split("\r\n\r\n");
+        resolve({ status: Number(head.split(" ")[1]), body });
+      });
+      socket.on("error", reject);
+    });
+  }
+
+  it("passes HEAD and POST through, a request without Host, repeated headers, and a reply without a type", async () => {
+    const seen: { method: string; host?: string; cookie?: string; body: string }[] = [];
+    const { server, url: upstream } = await serve((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        seen.push({ method: req.method!, host: req.headers["x-forwarded-host"] as string, cookie: req.headers["set-cookie"]?.join("|"), body });
+        if (req.url === "/untyped") return res.end("plain bytes");
+        res.setHeader("content-type", "text/html");
+        res.end("<p>page</p>");
+      });
+    });
+    servers.push(server);
+    const url = await proxyTo(upstream, async () => ok());
+    expect((await fetch(`${url}/`, { method: "HEAD" })).status).toBe(200);
+    expect(await (await fetch(`${url}/form`, { method: "POST", body: "a=1" })).text()).toBe("<p>page</p>");
+    expect(await (await fetch(`${url}/untyped`)).text()).toBe("plain bytes");
+    expect(await raw(url, "/untyped", ["Set-Cookie: a=1", "Set-Cookie: b=2"])).toEqual({ status: 200, body: "plain bytes" });
+    expect(seen.map((r) => r.method)).toEqual(["HEAD", "POST", "GET", "GET"]);
+    expect(seen[1].body).toBe("a=1");
+    expect(seen[3]).toMatchObject({ host: new URL(upstream).host, cookie: "a=1, b=2" });
+  });
+
+  it("adds the render's preloads to a Link header the upstream sent", async () => {
+    const { server, url: upstream } = await serve((_req, res) => {
+      res.setHeader("content-type", "text/html");
+      res.setHeader("link", "</font.woff2>; rel=preload; as=font");
+      res.end("<p>page</p>");
+    });
+    servers.push(server);
+    const url = await proxyTo(upstream, async () => ok({ preload: [{ url: "/app.js", as: "script" }] }));
+    const page = await fetch(`${url}/`);
+    expect(page.headers.get("link")).toBe("</font.woff2>; rel=preload; as=font, </app.js>; rel=modulepreload");
+  });
+
+  it("ends a reply the upstream breaks off after it began", async () => {
+    const { server, url: upstream } = await serve((_req, res) => {
+      res.setHeader("content-type", "application/octet-stream");
+      res.write("part");
+      setTimeout(() => res.socket!.destroy(), 20);
+    });
+    servers.push(server);
+    const url = await proxyTo(upstream, async () => ok());
+    const reply = await raw(url, "/stream", ["Host: example.test"]).catch((e: Error) => ({ status: 0, body: e.message }));
+    expect([200, 0]).toContain(reply.status);
+  });
+});
+
 describe("prerendering", () => {
   it("maps routes to files", () => {
     expect(fileForRoute("/out", "/")).toBe("/out/index.html");
@@ -226,6 +297,13 @@ import type { Meta, UIStory } from "@earkeep/framework/gallery";
 import { TagChip, type TagChipProps } from "./TagChip";
 export default { title: "UI/Noisy", component: TagChip } satisfies Meta<typeof TagChip>;
 export const Loud: UIStory<TagChipProps> = { props: { label: "loud" }, play: () => void setTimeout(() => { throw new Error("late failure"); }) };
+export const Fails: UIStory<TagChipProps> = {
+  props: { label: "fails" },
+  play: () => {
+    queueMicrotask(() => { throw new Error("thrown on the page"); });
+    throw new Error("the story broke");
+  },
+};
 `);
     writeFile(root, "vite.config.ts", `
 import { defineConfig } from "vite";
@@ -241,7 +319,9 @@ export default defineConfig({
 });`);
     const file = await screenshot({ story: "UI/Noisy/Loud", picks: {}, root });
     expect(readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
-  }, 60_000);
+    // A story that fails says so, with what was thrown on the page.
+    await expect(screenshot({ story: "UI/Noisy/Fails", picks: {}, root })).rejects.toThrow(/Could not render UI\/Noisy\/Fails: [\s\S]*thrown on the page/);
+  }, 90_000);
 });
 
 describe("a renderer whose browser misbehaves", () => {
@@ -264,7 +344,10 @@ describe("a renderer whose browser misbehaves", () => {
     const page = {
       route: async (_pattern: string, h: (route: unknown) => Promise<unknown>) => void (handler = h),
       mainFrame: () => ({}),
-      goto: async () => void (await handler!(route)),
+      goto: async () => {
+        await handler!(route);
+        await handler!({ ...route, request: () => ({ ...route.request(), url: () => "http://page.test/app.css", resourceType: () => "stylesheet" }) });
+      },
       evaluate: async () => ({ ok: false, errors: ["did not render"], warnings: [] }),
       close: fail("page close"),
     };

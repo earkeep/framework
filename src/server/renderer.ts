@@ -3,7 +3,7 @@
  * Used by `earkeep render`, `earkeep prerender` and the Vite dev server with `ssr: true`.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { chromium, type Browser, type BrowserContext, type Route } from "playwright-core";
 import { installRenderHooks, renderOutcome, serializeDocument, type PageOutcome } from "./page.ts";
 
@@ -196,7 +196,8 @@ function freePort(): Promise<number> {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
+      // Listening on TCP: its address is a port, never a pipe's name.
+      const port = (address as AddressInfo).port;
       server.close(() => resolve(port));
     });
   });

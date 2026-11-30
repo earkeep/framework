@@ -1,5 +1,6 @@
 /** `earkeep screenshot`: render one gallery story headlessly into a PNG, through the project's Vite dev server. */
 import { mkdirSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { dirname, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { storyState } from "./page.ts";
@@ -27,7 +28,7 @@ export async function screenshot(options: ScreenshotOptions): Promise<string> {
     const route = plugin?.api?.gallery?.route;
     if (!route) throw new Error("The earkeep Vite plugin with the gallery is not in this project's Vite config.");
     const address = server.httpServer!.address();
-    const port = typeof address === "object" && address ? address.port : 0;
+    const port = (address as AddressInfo).port;
     const params = new URLSearchParams({ story: options.story, ...options.picks });
     const page = await browser.newPage({ viewport: { width: options.width ?? 1280, height: 800 } });
     const errors: string[] = [];
@@ -35,7 +36,7 @@ export async function screenshot(options: ScreenshotOptions): Promise<string> {
     await page.goto(`http://127.0.0.1:${port}${route}?${params}`);
     await page.waitForFunction(storyState, null, { timeout: 30_000 });
     if ((await page.evaluate(storyState)) !== "ready") {
-      throw new Error(`Could not render ${options.story}: ${(await page.textContent("body"))?.trim() ?? ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
+      throw new Error(`Could not render ${options.story}: ${(await page.textContent("body"))!.trim()}${errors.length ? `\n${errors.join("\n")}` : ""}`);
     }
     const slug = options.story.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
     const suffix = Object.entries(options.picks).map(([k, v]) => `-${k}-${v}`).join("");

@@ -50,6 +50,11 @@ describe("the store", () => {
     expect(new AnnotationStore(writeProject({}), ".earkeep").list()).toEqual([]);
   });
 
+  it("keeps a story file given relative to the project as it is", () => {
+    const store = new AnnotationStore(writeProject({}), ".earkeep");
+    expect(store.add({ ...input, file: "src/y.stories.ts" }).file).toBe("src/y.stories.ts");
+  });
+
   it("picks a fresh id when one is taken, lists by creation, skips other files, and removes", () => {
     const root = writeProject({});
     const store = new AnnotationStore(root, ".earkeep");

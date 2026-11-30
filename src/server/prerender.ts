@@ -1,5 +1,6 @@
 /** `earkeep prerender`: render routes at build time into HTML files for static hosting. */
 import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import type { Renderer } from "./renderer.ts";
@@ -31,7 +32,7 @@ const TYPES: Record<string, string> = {
 /** Serve a built site. Pages that are not files get the original index.html, like a single-page app host. */
 function serveStatic(root: string, shell: string): Promise<{ server: Server; url: string }> {
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+    const path = decodeURIComponent(new URL(req.url!, "http://x").pathname);
     const file = normalize(join(root, path));
     if (file.startsWith(root) && existsSync(file) && statSync(file).isFile()) {
       res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
@@ -49,7 +50,7 @@ function serveStatic(root: string, shell: string): Promise<{ server: Server; url
   return new Promise((r) =>
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
-      r({ server, url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}` });
+      r({ server, url: `http://127.0.0.1:${(address as AddressInfo).port}` });
     }),
   );
 }

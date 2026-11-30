@@ -23,7 +23,9 @@ export function createRenderProxy(options: ProxyOptions): Server {
 /** Forward a request to the upstream server, and render the response when it is an HTML page. */
 export async function handle(req: IncomingMessage, res: ServerResponse, options: ProxyOptions) {
   const upstream = new URL(options.upstream);
-  const target = new URL(req.url ?? "/", upstream);
+  // A request a server is handed always has its URL.
+  const url = req.url!;
+  const target = new URL(url, upstream);
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) {
     if (v === undefined || HOP.has(k)) continue;
@@ -67,7 +69,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, options:
   const html = await response.text();
   const started = performance.now();
   const result = await options.renderer.render({
-    url: `${proto}://${publicHost}${req.url ?? "/"}`,
+    url: `${proto}://${publicHost}${url}`,
     upstream: upstream.origin,
     html,
     headers: headers,

@@ -51,6 +51,14 @@ describe("knowing when the render is done", () => {
     expect(done).toBe(true);
   });
 
+  it("waits for a task that starts after it last looked", async () => {
+    let done = false;
+    const outcome = render();
+    setTimeout(() => pendingTask(new Promise<void>((r) => setTimeout(r, 20)).then(() => void (done = true))), 0);
+    expect((await outcome).ok).toBe(true);
+    expect(done).toBe(true);
+  });
+
   it("ignores pending-task events without a promise", async () => {
     const outcome = render();
     dispatchEvent(new Event("pending-task"));
@@ -233,6 +241,23 @@ describe("serializing the document", () => {
     expect(html).toContain("<p>1 &lt; 2 &amp; 3 &gt; 0&nbsp;x</p><!-- note --><br><input value=\"v\"><style>a > b { color: red }</style>");
     expect(html).toContain("<template><i>inside</i></template>");
     expect(html).not.toContain("gone");
+  });
+
+  it("leaves out nodes that are neither elements, text nor comments", () => {
+    document.body.innerHTML = "<p>kept</p>";
+    document.body.append(document.createProcessingInstruction("earkeep", "skipped"));
+    const html = serializeDocument([]);
+    expect(html).toContain("<p>kept</p>");
+    expect(html).not.toContain("skipped");
+  });
+
+  it("writes a shadow root of a browser without adopted stylesheets", () => {
+    const host = document.createElement("x-plain-root");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = "<b>inside</b>";
+    Object.defineProperty(root, "adoptedStyleSheets", { value: undefined });
+    document.body.replaceChildren(host);
+    expect(serializeDocument([])).toContain('<x-plain-root><template shadowrootmode="open"><b>inside</b></template></x-plain-root>');
   });
 
   it("writes shadow roots as declarative shadow DOM with their adopted styles", () => {
