@@ -340,6 +340,8 @@ interface LazyPlan {
   loaded: Set<string>;
   /** Classes only an external view model reaches: built by the app, never by a container. */
   handedOver: Set<string>;
+  /** Classes the containers' modules load themselves, so whatever has a container has them. */
+  withContainers: Set<string>;
 }
 
 const lazyPlans = new WeakMap<Analysis, LazyPlan>();
@@ -356,11 +358,14 @@ function lazyPlan(a: Analysis): LazyPlan {
     loaded.add(cls);
     for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
   };
-  for (const c of a.components) if (c.vmToken && !a.isExternal(c.vmToken)) load(c.vmToken);
   for (const c of a.containers.values()) {
     for (const pr of c.providers) for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
     c.eager.forEach(load);
   }
+  // What the containers' own modules load (with what those classes load): there whenever the container
+  // that builds it is, which is the one asked.
+  const withContainers = new Set(loaded);
+  for (const c of a.components) if (c.vmToken && !a.isExternal(c.vmToken)) load(c.vmToken);
   // What only an external view model reaches: an element hands it over at
   // runtime, so no container builds it, the registry leaves it out and
   // nothing loads it for it. Its module and what that imports stay where
@@ -374,7 +379,7 @@ function lazyPlan(a: Analysis): LazyPlan {
     for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") reach(d.token);
   };
   for (const c of a.components) if (c.vmToken && a.isExternal(c.vmToken)) reach(c.vmToken);
-  plan = { tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])), loaded, handedOver };
+  plan = { tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])), loaded, withContainers, handedOver };
   lazyPlans.set(a, plan);
   return plan;
 }
@@ -769,12 +774,14 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
         const decl = checker.getSymbolAtLocation(node.expression.name)?.declarations?.[0];
         // The framework's Container, from its source or the declarations a project checks against.
         const owner = decl?.parent;
-        if (decl && owner && (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) && owner.name?.text === "Container" && /framework[\\/](?:.*[\\/])?container\.(?:d\.)?ts$/.test(decl.getSourceFile().fileName)) {
+        if (decl && owner && (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) && owner.name?.text === "Container" && /framework(?:-types)?[\\/](?:.*[\\/])?container\.(?:d\.)?ts$/.test(decl.getSourceFile().fileName)) {
           const spec = p.typeSpec(node.typeArguments[0]);
           if (spec.kind !== "token") {
             error = `container.load<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
           } else {
-            const target = classFile(a, spec.token);
+            // A class the containers' modules load is there already; any other, the call loads.
+            const cls = a.aliases.get(spec.token) ?? spec.token;
+            const target = options.lazy?.withContainers.has(cls) ? undefined : classFile(a, spec.token);
             edits.push({ pos: node.arguments.pos, text: target ? `${JSON.stringify(spec.token)}, () => import(${JSON.stringify(target)})` : JSON.stringify(spec.token) });
           }
         }
