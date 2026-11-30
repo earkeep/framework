@@ -95,6 +95,8 @@
     nav .links { display: flex; flex-wrap: wrap; gap: 4px 8px; }
     nav .group { width: 100%; margin: 8px 0 0; }
     main { padding: 24px 16px 80px; }
+    /* A wide table scrolls in its own box, as code does, not the page. */
+    table { display: block; overflow-x: auto; }
     h1 { font-size: 28px; }
     .flow { flex-direction: column; }
     .flow .arrow { padding: 4px 0; }
