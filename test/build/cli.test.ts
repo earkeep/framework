@@ -89,22 +89,6 @@ describe("earkeep skill", () => {
   });
 });
 
-describe("earkeep render and prerender", () => {
-  it("render needs --upstream", async () => {
-    await expect(earkeep("render")).rejects.toThrow(/needs --upstream/);
-  });
-
-  it("prerender needs a route", async () => {
-    await expect(earkeep("prerender")).rejects.toThrow(/at least one route/);
-  });
-
-  it("rejects an unknown browser", async () => {
-    await expect(earkeep("prerender", "/", "--browser", "netscape")).rejects.toThrow(
-      /--browser must be lightpanda or chrome, not netscape/,
-    );
-  });
-});
-
 describe("arguments", () => {
   it("reads positionals, --flag value, --flag=value, repeated and bare flags", () => {
     const args = parseArgs(["a", "--out", "x", "--allow-host=one", "--allow-host", "two", "b", "--verbose"]);
@@ -115,7 +99,8 @@ describe("arguments", () => {
 
 describe("earkeep", () => {
   it("prints usage", async () => {
-    for (const command of [[], ["help"], ["--help"]]) expect((await earkeep(...command)).stdout).toContain("earkeep render --upstream");
+    for (const command of [[], ["help"], ["--help"]])
+      expect((await earkeep(...command)).stdout).toContain("earkeep screenshot <title>/<story>");
   });
 
   it("rejects an unknown command", async () => {
@@ -124,7 +109,7 @@ describe("earkeep", () => {
 
   it("runs from bin, exiting 1 with the message on failure", async () => {
     const { stdout } = await run("node", [bin, "help"]);
-    expect(stdout).toContain("earkeep render --upstream");
+    expect(stdout).toContain("earkeep screenshot <title>/<story>");
     await expect(run("node", [bin, "nope"])).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("Unknown command nope") });
   });
 });

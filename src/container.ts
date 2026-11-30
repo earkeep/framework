@@ -558,6 +558,8 @@ export function attachContainer(
 export function writeSnapshots() {
   const state: Record<string, unknown> = {};
   for (const container of live) {
+    // A server rendering several pages at once: only this page's.
+    if (container.element && container.element.ownerDocument !== document) continue;
     for (const b of (container as unknown as { built: Built[] }).built) {
       const snapshot = (b.instance as { snapshot?(): unknown }).snapshot;
       if (snapshot) state[b.token] = JSON.parse(JSON.stringify(snapshot.call(b.instance)));

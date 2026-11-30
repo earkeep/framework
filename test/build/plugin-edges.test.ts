@@ -155,17 +155,6 @@ describe("the dev server", () => {
     }
   });
 
-  it("serves the page unrendered when the SSR renderer cannot start", async () => {
-    const dev = await startDev(writeProject(base), { ssr: { lightpanda: "/nonexistent/lightpanda" } });
-    try {
-      const response = await fetch(dev.url, { headers: { accept: "text/html" } });
-      expect(response.status).toBe(200);
-      expect(await response.text()).toContain("<x-hello-app></x-hello-app>");
-    } finally {
-      await dev.close();
-    }
-  });
-
   it("ignores file events before the first transform, and added files outside the sources", async () => {
     const root = writeProject({ ...base, "notes/scratch.ts": `export const x = 1;` });
     const dev = await startDev(root);
@@ -395,70 +384,9 @@ describe("the dev server, less common", () => {
     expect((await fetch(`${bare.url}/__gallery`)).status).toBe(200);
   });
 
-  it("renders nothing for a request that does not ask for HTML, or when its renderer cannot start", async () => {
-    const server = await dev({}, { ssr: { lightpanda: "/nowhere/lightpanda" } });
-    const page = await fetch(`${server.url}/`, { headers: { accept: "text/html" } });
-    expect(page.status).toBe(200);
-    // No Accept header at all: passed on as it is.
-    const { hostname, port } = new URL(server.url);
-    const reply = await new Promise<string>((resolve) => {
-      const socket = connect(Number(port), hostname, () => socket.write("GET / HTTP/1.0\r\n\r\n"));
-      let text = "";
-      socket.on("data", (c) => (text += c));
-      socket.on("end", () => resolve(text));
-    });
-    expect(reply.split(" ")[1]).toBe("200");
-  });
-
-  it("takes ssr: true for the default renderer, and transforms a module with plain statements at its top", async () => {
-    const server = await dev(
-      { "src/Side.ts": 'console.log("side");\nexport class Side { n = 0; }' },
-      { ssr: { lightpanda: "/nowhere/lightpanda" } },
-    );
+  it("transforms a module with plain statements at its top", async () => {
+    const server = await dev({ "src/Side.ts": 'console.log("side");\nexport class Side { n = 0; }' });
     expect(await server.transformRequest("/src/Side.ts")).toBeTruthy();
-    // ssr: true is the default renderer's settings; a request for a module renders nothing, so starts none.
-    const plain = await startDev(writeProject(base), { ssr: true });
-    closers.push(() => plain.close());
-    expect((await fetch(`${plain.url}/src/HelloApp.ts`)).status).toBe(200);
-  });
-
-  it("ends a rendered reply that broke off after it began", async () => {
-    const breaking: Plugin = {
-      name: "breaking",
-      configureServer(server) {
-        server.middlewares.use((req, res, next) => {
-          if (req.url !== "/broken") return next();
-          res.setHeader("content-type", "application/octet-stream");
-          res.write("part");
-          setTimeout(() => res.socket!.destroy(), 20);
-        });
-      },
-    };
-    const config = viteConfig(writeProject(base), { ssr: { browser: "chrome" } }, { server: { port: 0, host: "127.0.0.1" } });
-    const server = await createViteServer({ ...config, plugins: [...(config.plugins ?? []), breaking] });
-    await server.listen();
-    closers.push(() => server.close());
-    const url = `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}`;
-    const reply = await fetch(`${url}/broken`, { headers: { accept: "text/html" } }).then(
-      (r) => r.status,
-      () => 0,
-    );
-    expect([0, 200]).toContain(reply);
-  });
-
-  it("asks the configured port in middleware mode, where it has no server of its own", async () => {
-    const root = writeProject(base);
-    const vite = await createViteServer(
-      viteConfig(root, { ssr: { lightpanda: "/nowhere/lightpanda" } }, { server: { middlewareMode: true } }),
-    );
-    const http: Server = createHttpServer(vite.middlewares);
-    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
-    closers.push(
-      () => vite.close(),
-      () => new Promise((r) => http.close(r)),
-    );
-    const { port } = http.address() as { port: number };
-    expect((await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: "text/html" } })).status).toBeLessThan(600);
   });
 });
 

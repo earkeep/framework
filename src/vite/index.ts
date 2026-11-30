@@ -16,8 +16,6 @@ export interface EarkeepOptions {
   stories?: string;
   /** Prepended to every tag, default "x". */
   tagPrefix?: string;
-  /** Render pages through Lightpanda (or Chrome) in the dev server, default false. */
-  ssr?: boolean | { browser?: "lightpanda" | "chrome"; lightpanda?: string; allowHosts?: string[]; timeout?: number };
   /** Whether the app is ever rendered on the server (\`earkeep prerender\`, the server renderer),
    * default true. With false the build leaves out hydration, state handover and the pending-task
    * events, and \`isServerRender()\` is always false. */
@@ -71,6 +69,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           annotations: options.gallery?.annotations ?? ".earkeep",
         };
   let store: AnnotationStore | null = null;
+  const serverRender = options.serverRender ?? true;
   const get = () =>
     (project ??= new Project(config.root, {
       include: options.include ?? "src/**/*.ts",
@@ -83,13 +82,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   return {
     name: "earkeep",
     enforce: "pre",
-    /** For the earkeep command. */
-    api: { gallery },
+    /** For the earkeep command, and for @earkeep/framework-ssr's plugin, which refuses an app built without server rendering. */
+    api: { gallery, serverRender },
 
     config(_, env) {
-      const serverRender = options.serverRender ?? true;
-      if (!serverRender && options.ssr)
-        throw new Error("earkeep: serverRender: false leaves server rendering out, so ssr cannot be on as well.");
       return {
         // Read by the framework's sources; outside Vite every feature stays on.
         define: {
@@ -177,43 +173,6 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           next();
         });
       }
-      if (!options.ssr) return;
-      const ssr = options.ssr === true ? {} : options.ssr;
-      let renderer: Promise<import("../server/renderer.ts").Renderer> | null = null;
-      // A renderer that failed to start was already reported by the request that started it.
-      server.httpServer?.once("close", () => void renderer?.then((r) => r.close()).catch(() => {}));
-      server.middlewares.use(async (req, res, next) => {
-        const url = req.url!;
-        const accept = req.headers.accept ?? "";
-        if (
-          req.method !== "GET" ||
-          req.headers["x-earkeep-render"] ||
-          !accept.includes("text/html") ||
-          url.startsWith("/@") ||
-          url.startsWith("/__")
-        )
-          return next();
-        try {
-          const { createRenderer } = await import("../server/renderer.ts");
-          const { handle } = await import("../server/proxy.ts");
-          renderer ??= createRenderer({
-            browser: ssr.browser,
-            lightpanda: ssr.lightpanda,
-            allowHosts: ssr.allowHosts,
-            timeout: ssr.timeout,
-          });
-          const address = server.httpServer?.address();
-          const port = typeof address === "object" && address ? address.port : config.server.port;
-          await handle(req, res, {
-            upstream: `http://127.0.0.1:${port}`,
-            renderer: await renderer,
-            log: (m, level) => config.logger[level](m, { timestamp: true }),
-          });
-        } catch (e) {
-          config.logger.error(`earkeep ssr: ${(e as Error).message}`);
-          if (!res.headersSent) next();
-        }
-      });
     },
 
     resolveId(id) {

@@ -31,10 +31,7 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
 };
 
-async function buildProject(
-  files: Files,
-  options: { mode?: string; minify?: boolean; external?: string[]; serverRender?: boolean; ssr?: boolean } = {},
-) {
+async function buildProject(files: Files, options: { mode?: string; minify?: boolean; external?: string[]; serverRender?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "earkeep-build-"));
   dirs.push(root);
   for (const [path, content] of Object.entries({ ...base, ...files })) {
@@ -53,7 +50,7 @@ async function buildProject(
         { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
       ],
     },
-    plugins: [earkeep({ external: options.external, serverRender: options.serverRender, ssr: options.ssr })],
+    plugins: [earkeep({ external: options.external, serverRender: options.serverRender })],
     build: { write: false, minify: options.minify ?? false },
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
@@ -143,8 +140,10 @@ describe("a client build leaves out what it does not use", () => {
     expect(code).not.toContain("pending-task");
   });
 
-  it("serverRender: false with ssr: true is a configuration error", async () => {
-    await expect(buildProject({}, { serverRender: false, ssr: true })).rejects.toThrow(/serverRender[\s\S]*ssr/);
+  it("tells other plugins whether the app is ever rendered on the server", () => {
+    const api = (o: { serverRender?: boolean }) => (earkeep(o) as unknown as { api: { serverRender: boolean } }).api.serverRender;
+    expect(api({})).toBe(true);
+    expect(api({ serverRender: false })).toBe(false);
   });
 });
 

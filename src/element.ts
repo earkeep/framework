@@ -81,7 +81,7 @@ abstract class BaseElement extends HTMLElement {
   }
 
   [PROPS]: Record<string, unknown>;
-  #observer = createObserver(() => scheduleRender(this.#update));
+  #observer = createObserver(() => scheduleRender(this.#update, this));
   #connected = false;
   #teardown: Promise<void> | null = null;
 

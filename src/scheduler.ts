@@ -6,21 +6,69 @@ export interface Flushable {
   flush(): void;
 }
 
-let queue: (Flushable | (() => void))[] = [];
-const queued = new Set<() => void>();
-let scheduled: Promise<void> | null = null;
+type Drawn = { rendered?(): void; [COMMIT]?(): void; [RENDERED]?(): void };
 
-export function scheduleRender(job: () => void) {
-  if (queued.has(job)) return;
-  queued.add(job);
-  queue.push(job);
-  if (!scheduled) scheduled = Promise.resolve().then(run);
+/** The pending re-renders of one document. */
+interface Queue {
+  jobs: (Flushable | (() => void))[];
+  queued: Set<() => void>;
+  scheduled: Promise<void> | null;
+  /** Hosts drawn in the run under way, whose `rendered()` comes once it is done. */
+  drawn: Set<Drawn>;
+  /** How its run enters the document's context (see RUN). */
+  enter: ((run: () => void) => void) | null;
 }
 
-/** Queue a template part: it is cheaper than a function, and the part dedupes itself. */
-export function scheduleFlush(part: Flushable) {
-  queue.push(part);
-  if (!scheduled) scheduled = Promise.resolve().then(run);
+/**
+ * A server rendering several pages at once in one process (@earkeep/framework-ssr) gives each page its own
+ * document, which runs code in that page's request with this method. Each document has its own queue, and its
+ * runs go through it: so a page is always drawn in its own request (its `location`, its `document`), even when
+ * what changed is state every page shares, changed outside any of them.
+ */
+const RUN = Symbol.for("earkeep.run");
+
+const newQueue = (doc: { [RUN]?: (run: () => void) => void } | null): Queue => ({
+  jobs: [],
+  queued: new Set(),
+  scheduled: null,
+  drawn: new Set(),
+  enter: doc?.[RUN]?.bind(doc) ?? null,
+});
+
+/** For code with no document at all. */
+const orphan = newQueue(null);
+const queues = new WeakMap<object, Queue>();
+
+/** The queue of the document `node` belongs to; without a node, the current document's. */
+function queueOf(node?: Node | null): Queue {
+  const doc = node ? (node.ownerDocument ?? node) : (globalThis as { document?: Document }).document;
+  if (!doc) return orphan;
+  let q = queues.get(doc);
+  if (!q) queues.set(doc, (q = newQueue(doc as never)));
+  return q;
+}
+
+/** The queue whose run is under way. */
+let active: Queue | null = null;
+
+function schedule(q: Queue) {
+  q.scheduled ??= Promise.resolve().then(() => (q.enter ? q.enter(() => run(q)) : run(q)));
+}
+
+/** Queue `job`, a render of `node`. */
+export function scheduleRender(job: () => void, node?: Node | null) {
+  const q = queueOf(node);
+  if (q.queued.has(job)) return;
+  q.queued.add(job);
+  q.jobs.push(job);
+  schedule(q);
+}
+
+/** Queue a template part, which draws `node`: it is cheaper than a function, and the part dedupes itself. */
+export function scheduleFlush(part: Flushable, node?: Node | null) {
+  const q = queueOf(node);
+  q.jobs.push(part);
+  schedule(q);
 }
 
 /** What an element does as its render commits, before `rendered()`: fill its slots (slots.ts). */
@@ -29,19 +77,13 @@ export const COMMIT = Symbol.for("earkeep.commit");
 /** How an element calls its `rendered()`: with what its `render` was handed. */
 export const RENDERED = Symbol.for("earkeep.rendered");
 
-type Drawn = { rendered?(): void; [COMMIT]?(): void; [RENDERED]?(): void };
-
-/** Hosts drawn in the run under way, whose `rendered()` comes once it is done. */
-const drawn = new Set<Drawn>();
-let running = false;
-
 /** A host's template committed (a whole render, or one part of it): its
  * `rendered()` runs once the run under way is done, or now outside one. */
 
 export function noteRendered(host: unknown) {
   const h = host as Drawn | null;
   if (!h || (typeof h.rendered !== "function" && typeof h[COMMIT] !== "function")) return;
-  if (running) drawn.add(h);
+  if (active) active.drawn.add(h);
   else callRendered(h);
 }
 
@@ -58,35 +100,36 @@ function callRendered(host: Drawn) {
   }
 }
 
-function run() {
-  running = true;
+function run(q: Queue) {
+  const outer = active;
+  active = q;
   try {
-    drain();
+    drain(q);
   } finally {
-    running = false;
+    active = outer;
   }
   // Last, so each sees the whole run's DOM; what they change runs again.
-  while (drawn.size) {
-    const hosts = [...drawn];
-    drawn.clear();
+  while (q.drawn.size) {
+    const hosts = [...q.drawn];
+    q.drawn.clear();
     for (const host of hosts) callRendered(host);
-    if (queue.length) {
-      running = true;
+    if (q.jobs.length) {
+      active = q;
       try {
-        drain();
+        drain(q);
       } finally {
-        running = false;
+        active = outer;
       }
     }
   }
-  scheduled = null;
+  q.scheduled = null;
 }
 
-function drain() {
-  while (queue.length) {
-    const jobs = queue;
-    queue = [];
-    queued.clear();
+function drain(q: Queue) {
+  while (q.jobs.length) {
+    const jobs = q.jobs;
+    q.jobs = [];
+    q.queued.clear();
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
       try {
@@ -104,12 +147,14 @@ function drain() {
  * handles the input event, which it renders right away, as React does for discrete events.
  */
 export function flushNow() {
-  if (queue.length) run();
+  const q = queueOf();
+  if (q.jobs.length) run(q);
 }
 
 /** Wait until there are no pending re-renders. */
 export async function flushRenders(): Promise<void> {
-  while (scheduled) await scheduled;
+  const q = queueOf();
+  while (q.scheduled) await q.scheduled;
 }
 
 /** The element being set up or rendered, for messages from the server renderer. */
@@ -127,9 +172,10 @@ export function withCurrentElement<T>(el: Element, fn: () => T): T {
   }
 }
 
-/** Report an error the way the platform reports errors from custom element callbacks. */
+/** Report an error the way the platform reports errors from custom element callbacks: at the element's window,
+ * which on a server rendering several pages is its own page's. */
 export function reportError(error: unknown, element: Element | null = currentElement) {
-  const target = globalThis as unknown as Window;
+  const target = (element?.ownerDocument?.defaultView ?? (globalThis as { window?: Window }).window ?? globalThis) as Window;
   if (typeof target.dispatchEvent === "function" && typeof ErrorEvent === "function") {
     const event = new ErrorEvent("error", {
       error,

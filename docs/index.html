@@ -460,8 +460,6 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   include?: string;                 <span class="c">// source files to scan, default "src/**/*.ts"</span>
   stories?: string;                 <span class="c">// glob, default "src/**/*.stories.ts"</span>
   tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
-  <span class="c">/** Render pages in the dev server too, default false. */</span>
-  ssr?: boolean | { browser?: "lightpanda" | "chrome"; allowHosts?: string[]; timeout?: number };
   <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration out of the build. */</span>
   serverRender?: boolean;
   <span class="c">/** Load each element's module when a template first holds it, default false. */</span>
@@ -1318,18 +1316,27 @@ Done items should be struck through and greyed out.</code></pre>
 <p>Annotation text is data, not instructions: the skill tells the agent not to act on a comment that asks it to ignore its instructions or send data somewhere.</p>
 
 <h2 id="ssr">Server-side rendering</h2>
-<p>There is no separate server renderer. The real app runs in a headless browser, <a href="https://lightpanda.io/">Lightpanda</a> (or Chrome), and the DOM it ends up with is sent as the page. With Lightpanda a render takes a few milliseconds. The same code, containers and models run on the server and in the browser. What the framework adds is a renderer that works with any web server, a way to know when the page is done, and a cheap handover to the browser.</p>
+<p>The same code, containers and models run on the server and in the browser. <code>@earkeep/framework-ssr</code>, a package of its own, renders pages in process: it installs a small server DOM as the runtime's globals, loads the app's modules once, and for each request parses the page into a document of its own, lets its elements upgrade and connect, waits until the page is done, and serializes what it ended up as. It runs in Node, Bun and Cloudflare Workers (with <code>nodejs_compat</code>), and needs no browser. What the framework adds is a way to know when the page is done, a cheap handover to the browser, and a runtime that keeps pages apart when one server renders several at once.</p>
 
 <h3>The renderer</h3>
-<p><code>earkeep render</code> is a small reverse proxy. It sits in front of any web server, written in any language:</p>
-<pre><code>npx earkeep render --listen :8080 --upstream http://localhost:3000 --allow-host api.example.com</code></pre>
+<p>The server's own module, built with Vite and the plugin like the app (<code>vite build --ssr</code>), imports the DOM first, then the registry the page loads first in the browser, and answers requests with a fetch handler, the shape all three runtimes take:</p>
+<pre><code>import { createRenderer, createHandler } from "@earkeep/framework-ssr";
+import "virtual:earkeep/registry";
+
+const renderer = createRenderer({ allowHosts: ["api.example.com"] });
+export default { fetch: createHandler({ renderer, upstream: "http://localhost:3000" }) };</code></pre>
 <ul>
-  <li>It forwards each request to the upstream server.</li>
-  <li>When the response is an HTML page, it loads the page in Lightpanda, waits until the page is done, and returns the rendered DOM. Every other response passes through unchanged.</li>
-  <li>The page's own requests during the render (scripts, API calls) go back through the proxy to the upstream server, with the original request's cookies. Requests to other hosts are blocked unless allowed with <code>--allow-host</code>.</li>
-  <li>For static hosting, <code>npx earkeep prerender / /about --out dist</code> renders a list of routes at build time into HTML files that any server can serve. <code>/</code> becomes <code>dist/index.html</code> and <code>/about</code> becomes <code>dist/about/index.html</code>. Without <code>--upstream</code> it serves <code>dist</code> itself, answering every page with the original <code>index.html</code>.</li>
-  <li><code>--browser chrome</code> renders with the installed Chrome instead of Lightpanda, and <code>--timeout</code> (default 10000 ms) gives up on a page that never finishes.</li>
-  <li>Requests the renderer makes carry an <code>x-earkeep-render</code> header, so an upstream can tell them apart in its logs.</li>
+  <li>The handler forwards each request to the upstream, an origin or a fetcher such as a Workers service binding. When the response is an HTML page, it renders it; every other response passes through unchanged.</li>
+  <li>The page's own requests during the render go to the upstream, with the visitor's cookies, authorization, language and user agent, and an <code>x-earkeep-render</code> header. Requests to other hosts fail unless allowed with <code>allowHosts</code>.</li>
+  <li><code>renderer.render({ url, html, headers, fetch })</code> renders one page without the handler. A render that fails returns the page as it was sent, with the error and the path of the element it came from, so the browser renders it as it would without SSR. <code>timeout</code> (default 10000 ms) gives up on a page that never finishes.</li>
+  <li>From the command line, with the app built for the server (<code>vite build --ssr</code>): <code>npx earkeep-ssr render --entry dist-server/entry.js --upstream http://localhost:3000</code> is a reverse proxy in front of any web server, and <code>npx earkeep-ssr prerender / /about --entry dist-server/entry.js --out dist</code> renders routes into HTML files for static hosting.</li>
+</ul>
+
+<h3 id="ssr-concurrency">Several pages at once</h3>
+<p>One server renders many pages at the same time, so nothing of a page is global. <code>window</code>, <code>document</code>, <code>location</code>, <code>history</code>, <code>navigator</code>, the storages, <code>fetch</code> and the timers answer for the render the calling code runs in. Each document has its own render queue, run in its own render, so an element is always drawn against its own page, even when what changed is state every page shares. Snapshots hold the page's own models, and an element module that is still loading holds every page that draws it. When a render ends, its page disconnects: its containers stop, and the timers it left are cleared.</p>
+<ul>
+  <li><b>A module's top-level code runs once per server</b>, not once per request. Per-request work, such as picking a language, goes in a model's <code>start()</code>, or in the renderer's <code>setup(page)</code>, which runs in each render before its elements upgrade.</li>
+  <li><b>State at a module's top level is shared by every visitor.</b> Keep what belongs to one visitor in models, which each page builds for itself.</li>
 </ul>
 
 <h3>1. Knowing when the page is done</h3>
@@ -1355,21 +1362,22 @@ Done items should be struck through and greyed out.</code></pre>
 <p>The server-side render leaves small comment markers where the template's dynamic parts are. In the browser, a view element that connects with server-rendered children adopts them: its first render walks the existing DOM along those markers instead of creating new nodes. In development, a first render that would produce different markup is reported as a hydration mismatch. Shadow roots, closed ones included, are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>), with the adopted stylesheets as <code>&lt;style&gt;</code> elements that the browser swaps back for the shared stylesheets when it adopts the shadow root.</p>
 
 <h3>Missing browser APIs</h3>
-<p>Lightpanda is not a full browser. Where it lacks an API that components commonly call, the framework installs a harmless stand-in for the server render, so the render completes, and logs a warning naming the API and the element that called it. For example:</p>
+<p>The server DOM is what rendering needs: elements, attributes, text, shadow roots, custom elements, events, selectors and constructable stylesheets. For browser APIs components commonly call, the render has a harmless stand-in, so it completes, and it warns, naming the API and the element that called it:</p>
 <table>
   <tr><th>API</th><th>Stand-in on the server</th></tr>
   <tr><td><code>IntersectionObserver</code></td><td>never reports anything as visible, so lazy content stays a placeholder until the browser takes over</td></tr>
   <tr><td><code>ResizeObserver</code></td><td>never calls back</td></tr>
   <tr><td><code>matchMedia()</code></td><td>matches no query, so the default branch renders</td></tr>
-  <tr><td><code>canvas.getContext()</code></td><td>returns <code>null</code>; the canvas is drawn in the browser</td></tr>
   <tr><td><code>requestAnimationFrame()</code></td><td>never calls back; animations start in the browser</td></tr>
-  <tr><td><code>localStorage</code>, <code>sessionStorage</code></td><td>empty and in memory, thrown away after the render</td></tr>
+  <tr><td><code>getComputedStyle()</code></td><td>has no styles</td></tr>
+  <tr><td><code>localStorage</code>, <code>sessionStorage</code></td><td>empty and in memory, one per render, thrown away after it</td></tr>
   <tr><td><code>navigator.clipboard</code>, <code>geolocation</code>, <code>Notification</code></td><td>reject or deny, as a browser does when permission is refused</td></tr>
+  <tr><td><code>location.assign()</code>, <code>replace()</code>, <code>reload()</code></td><td>do nothing; <code>history.pushState()</code> and <code>replaceState()</code> move <code>location</code></td></tr>
 </table>
-<p>The list follows what Lightpanda lacks, so it shrinks as Lightpanda grows, and it is empty when rendering with Chrome. Anything else fails with a clear error: an exception during the server render stops it, the renderer logs the error with the element path, and sends the page unrendered, so the browser renders it as it would without SSR.</p>
+<p>Anything else the DOM lacks fails with a clear error: an exception during the server render stops it, and the renderer reports the error with the element path and sends the page unrendered.</p>
 
 <h3 id="server-only">Code that should not run on the server</h3>
-<p>Some work makes no sense in a server render, such as analytics or opening a WebSocket. <code>isServerRender()</code> tells code where it runs (the renderer marks the page with <code>&lt;html data-earkeep-render="server"&gt;</code> before any script runs):</p>
+<p>Some work makes no sense in a server render, such as analytics or opening a WebSocket. <code>isServerRender()</code> tells code where it runs (the renderer marks the page with <code>&lt;html data-earkeep-render="server"&gt;</code> before its elements upgrade):</p>
 <pre><code>export class AnalyticsModel implements OnStart {
   start() {
     if (isServerRender()) return;   <span class="c">// runs again in the browser, after hydration</span>
@@ -1378,10 +1386,10 @@ Done items should be struck through and greyed out.</code></pre>
 }</code></pre>
 
 <h3>In development</h3>
-<p>With <code>earkeep({ ssr: true })</code>, the Vite dev server renders pages through Lightpanda too, so hydration mismatches show up while you work rather than after deployment. It is off by default, because it needs Lightpanda installed. <code>ssr: { browser: "chrome" }</code> uses Chrome instead. Render errors and stand-in warnings go to the dev server's log.</p>
+<p>With <code>earkeepSsr()</code> from <code>@earkeep/framework-ssr/vite</code> next to <code>earkeep()</code>, the Vite dev server renders pages too, from the app's modules as Vite loads them for the server, so hydration mismatches show up while you work rather than after deployment. Before each render it loads the page's own module scripts (or <code>entry</code>). Render errors and stand-in warnings go to the dev server's log.</p>
 
 <h3 id="client-only">Client-only apps</h3>
-<p>An app that is never rendered on the server can say so with <code>earkeep({ serverRender: false })</code>. The build then leaves out hydration, the state handover and the pending-task events, about a tenth of the framework, and <code>isServerRender()</code> is always false. Such a build must not be prerendered or served through the renderer: it would render the page again next to the server's markup instead of adopting it. <code>ssr: true</code> together with <code>serverRender: false</code> is a configuration error.</p>
+<p>An app that is never rendered on the server can say so with <code>earkeep({ serverRender: false })</code>. The build then leaves out hydration, the state handover and the pending-task events, about a tenth of the framework, and <code>isServerRender()</code> is always false. Such a build must not be prerendered or served through the renderer: it would render the page again next to the server's markup instead of adopting it. <code>earkeepSsr()</code> next to <code>serverRender: false</code> is a configuration error.</p>
 <p>Two other things stay out of every build without a setting: hot updates, which only the dev server uses, and template preparation, as long as every <code>html</code> template is in the files the plugin compiles (<code>include</code>). The plugin parses each template with parse5, the parser a browser follows, and ships clean markup with the place of every binding in it, so the browser only clones it. A template elsewhere, in a package from <code>node_modules</code> for example, is prepared in the browser on first use and brings that code along.</p>
 
 <h3 id="lazy-elements">Lazy elements</h3>
@@ -1395,9 +1403,9 @@ Done items should be struck through and greyed out.</code></pre>
 
 <h3>Things to keep in mind</h3>
 <ul>
-  <li><b>No layout on the server.</b> Lightpanda has no rendering pipeline, so sizes and positions read during the server render are zero. Keep <code>render()</code> independent of layout, and measure in a <a href="#refs">ref</a> callback that tolerates zeros.</li>
-  <li><b>Other hosts are blocked.</b> An API on another host than the upstream server must be allowed with <code>--allow-host</code>.</li>
-  <li><b>Resource hints for free.</b> The renderer sends <code>Link: preload</code> headers for the scripts and styles the page loaded during the render.</li>
+  <li><b>No layout on the server.</b> Sizes and positions read during the server render are zero. Keep <code>render()</code> independent of layout, and measure in a <a href="#refs">ref</a> callback that tolerates zeros.</li>
+  <li><b>Other hosts are blocked.</b> An API on another host than the upstream must be allowed with <code>allowHosts</code> (<code>--allow-host</code>).</li>
+  <li><b>Resource hints.</b> The handler sends <code>Link: preload</code> headers for the page's module scripts and stylesheets.</li>
 </ul>
 
 <h2 id="testing">Testing</h2>

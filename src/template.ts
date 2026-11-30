@@ -178,6 +178,9 @@ export function compiled(
 }
 
 const requested = new Set<string>();
+/** Element modules still loading, by tag: a server rendering several pages at once makes each page that draws
+ * one wait for it, not only the page that asked first. */
+const loading = new Map<string, Promise<void>>();
 
 /** Load the modules of the elements a template holds that are not defined yet. They render empty until their
  * module defines them, then upgrade in place. A server render waits for them. */
@@ -185,8 +188,23 @@ function loadElements(elements: Record<string, () => Promise<unknown>>) {
   for (const tag in elements) {
     if (requested.has(tag) || customElements.get(tag)) continue;
     requested.add(tag);
-    const loaded = elements[tag]().catch((error) => reportError(error, null));
-    if (SERVER_RENDER && isServerRender()) document.dispatchEvent(new PendingTaskEvent(loaded.then(() => flushRenders())));
+    const loaded = elements[tag]().then(
+      () => void loading.delete(tag),
+      (error) => {
+        loading.delete(tag);
+        reportError(error, null);
+      },
+    );
+    loading.set(tag, loaded);
+  }
+  if (SERVER_RENDER && loading.size && isServerRender()) waitForElements(elements);
+}
+
+/** In a server render: hold the page until the modules of the elements a template holds have loaded. */
+function waitForElements(elements: Record<string, () => Promise<unknown>>) {
+  for (const tag in elements) {
+    const loaded = loading.get(tag);
+    if (loaded) document.dispatchEvent(new PendingTaskEvent(loaded.then(() => flushRenders())));
   }
 }
 
@@ -201,7 +219,10 @@ export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Tem
 const byContent = new Map<string, Prepared>();
 
 function prepare(key: CompiledTemplate): Prepared {
-  if (key.prepared) return key.prepared;
+  if (key.prepared) {
+    if (SERVER_RENDER && loading.size && key.elements && isServerRender()) waitForElements(key.elements);
+    return key.prepared;
+  }
   if (key.elements) loadElements(key.elements);
   if (!HOT) return (key.prepared = prepareNew(key));
   const content = `${key.html}\0${JSON.stringify(key.parts)}`;
@@ -502,7 +523,7 @@ class AttrPart implements Observer {
   notify() {
     if (this.dirty || !this.src) return;
     this.dirty = true;
-    scheduleFlush(this);
+    scheduleFlush(this, this.el);
   }
 
   flush() {
@@ -695,7 +716,7 @@ class ChildPart implements Part {
   notify() {
     if (this.dirty || !this.source) return;
     this.dirty = true;
-    scheduleFlush(this);
+    scheduleFlush(this, this.host ?? this.start);
   }
 
   flush() {
