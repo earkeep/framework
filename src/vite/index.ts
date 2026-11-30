@@ -121,11 +121,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         const was = project.includes(file);
         project.scan();
         if (!was && !project.includes(file)) return;
-        const graph = server.moduleGraph;
-        for (const id of [RESOLVED_REGISTRY, RESOLVED_STORIES]) {
-          const mod = graph.getModuleById(id);
-          if (mod) graph.invalidateModule(mod);
-        }
+        // A new class can change what every module this plugin transformed registers or loads.
+        server.moduleGraph.invalidateAll();
         server.ws.send({ type: "full-reload" });
       };
       server.watcher.on("add", sourcesChanged);
@@ -265,11 +262,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       const structural = next !== signature || (before !== undefined && before !== after) || a.containers.has(file);
       signature = next;
       if (structural) {
-        // Wiring, constructors or fields changed: instances would need to be built again.
-        for (const id of [RESOLVED_REGISTRY, RESOLVED_STORIES]) {
-          const mod = graph.getModuleById(id);
-          if (mod) graph.invalidateModule(mod);
-        }
+        // Wiring, constructors or fields changed: instances would need to be built again. What this plugin
+        // wrote into every other module depends on the wiring too (which classes register themselves, what a
+        // template loads), so none of them is kept as it was transformed before.
+        graph.invalidateAll();
         ctx.server.ws.send({ type: "full-reload" });
         return [];
       }
