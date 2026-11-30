@@ -8,18 +8,22 @@ type Node = DefaultTreeAdapterMap["node"];
 type ParentNode = DefaultTreeAdapterMap["parentNode"];
 type Element = DefaultTreeAdapterMap["element"];
 type Template = DefaultTreeAdapterMap["template"];
+type Comment = DefaultTreeAdapterMap["commentNode"];
 
 const isElement = (n: Node): n is Element => "tagName" in n;
 
+/** plan() asks each node only what its kind has, as the DOM's adapter (template.ts) assumes too: data of
+ * text and comments, names and attributes of elements, children of parents. */
 const tree: Tree<Node> = {
   nodeType: (n) => (isElement(n) ? 1 : n.nodeName === "#text" ? 3 : n.nodeName === "#comment" ? 8 : 0),
-  data: (n) => ("value" in n ? n.value : "data" in n ? n.data : ""),
-  localName: (n) => (isElement(n) ? n.tagName : ""),
-  children: (n) => ("childNodes" in n ? [...(n as ParentNode).childNodes] : []),
+  data: (n) => ("value" in n ? n.value : (n as Comment).data),
+  localName: (n) => (n as Element).tagName,
+  children: (n) => [...(n as ParentNode).childNodes],
   content: (n) => (isElement(n) && n.tagName === "template" ? (n as Template).content : null),
-  attributes: (n) => (isElement(n) ? n.attrs.map((a) => ({ name: a.name, value: a.value })) : []),
+  attributes: (n) => (n as Element).attrs.map((a) => ({ name: a.name, value: a.value })),
   removeAttribute: (n, name) => {
-    if (isElement(n)) n.attrs = n.attrs.filter((a) => a.name !== name);
+    const element = n as Element;
+    element.attrs = element.attrs.filter((a) => a.name !== name);
   },
   removeChild: (parent, child) => {
     const siblings = (parent as ParentNode).childNodes;

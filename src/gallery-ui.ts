@@ -52,7 +52,8 @@ const API = "/__earkeep/annotations";
 
 function canvases(): Canvas[] {
   const list: Canvas[] = [];
-  for (const entry of registry.stories ?? []) {
+  // The gallery's entry imports the stories before it starts the gallery.
+  for (const entry of registry.stories!) {
     const meta = (entry.module as StoriesModule).default as Meta<ComponentClass> | undefined;
     if (!meta?.title || !meta.component) continue;
     const group = meta.title.includes("/") ? meta.title.slice(0, meta.title.indexOf("/")) : "Other";
@@ -81,7 +82,8 @@ export function layoutRows(entry: StoriesEntry): { label: string; items: { base:
   };
   const rows = meta.rows ? Object.entries(meta.rows).map(([label, list]) => row(label, list)) : [row("", names)];
   const rest = names.filter((n) => !used.has(n) && !isVariant(n));
-  if (rest.length) rows.push(row(meta.rows ? "Other" : "", rest));
+  // Without rows the one row takes every name: only listed rows leave any over.
+  if (rest.length) rows.push(row("Other", rest));
   // Variants whose base is not shown go last.
   const orphans = names.filter((n) => !used.has(n));
   if (orphans.length) rows.push({ label: "Other", items: orphans.map((base) => ({ base, variants: [] })) });
@@ -158,7 +160,7 @@ function componentsAround(el: Element): string[] {
   return out;
 }
 
-const textOf = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+const textOf = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -563,7 +565,8 @@ class Gallery {
   applyView() {
     if (!this.world) return;
     this.world.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.z})`;
-    if (this.zoomLabel) this.zoomLabel.textContent = `${Math.round(this.view.z * 100)}%`;
+    // The toolbar, with its zoom label, is drawn before the world it zooms.
+    this.zoomLabel!.textContent = `${Math.round(this.view.z * 100)}%`;
   }
 
   zoomAt(z: number, cx: number, cy: number) {
@@ -785,7 +788,8 @@ class Gallery {
     const save = h("button", { class: "ek-primary" }, "Save");
     const cancel = h("button", {}, "Cancel");
     const components = componentsAround(target);
-    const title = components.length ? `${components[0]} › ${describeElement(target)}` : describeElement(target);
+    // A target is inside the story's element, a component: there is always one around it.
+    const title = `${components[0]} › ${describeElement(target)}`;
     const card = h("div", { class: "ek-card", role: "dialog", "aria-label": "New annotation" }, h("div", { class: "ek-card-title" }, title));
     if (text) card.append(h("label", {}, "Text (edit to propose new copy)", textArea));
     card.append(h("label", {}, "Feedback", feedback), h("div", { class: "ek-actions" }, cancel, save));

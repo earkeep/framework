@@ -20,6 +20,12 @@ describe.runIf(inBrowser)("gallery edges", () => {
     Badge: { props: { text: "shadowed" } },
     Padded: { props: { text: "padded" }, play: (el: HTMLElement) => void (el.style.padding = "24px") },
     Broken: { props: { text: "x" }, play: () => { throw new Error("broken story"); } },
+    Thrown: { props: { text: "x" }, play: () => { throw "plain failure"; } },
+    Named: {
+      props: { text: "named" },
+      play: (el: HTMLElement) => void Object.assign(el, { id: "named" }).style.setProperty("padding", "24px"),
+    },
+    Labelless: { props: { text: "variant" }, variantOf: "Badge" },
   };
   const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const frame = (story: string) => $(`.ek-frame[data-story="${story}"]`);
@@ -47,7 +53,7 @@ describe.runIf(inBrowser)("gallery edges", () => {
       }
       return Response.json([]);
     });
-    __ekStories([{ file: "src/Edge.stories.ts", module: stories, order: ["default", "Badge", "Padded", "Broken"] }]);
+    __ekStories([{ file: "src/Edge.stories.ts", module: stories, order: ["default", "Badge", "Padded", "Broken", "Thrown", "Named", "Labelless"] }]);
     history.replaceState(null, "", route);
     gallery = startGallery({ route, picks: {}, annotations: true });
     await gallery.show();
@@ -60,11 +66,30 @@ describe.runIf(inBrowser)("gallery edges", () => {
     history.replaceState(null, "", originalUrl);
   });
 
-  it("does nothing to the view before a canvas is shown", () => {
+  it("does nothing to the view before a canvas is shown, and steps from the index to the first canvas", async () => {
     expect($(".ek-index h1").textContent).toBe("Gallery");
     gallery.applyView();
     gallery.fit();
     expect(gallery.view).toEqual({ x: 0, y: 0, z: 1 });
+    gallery.step(1);
+    await vi.waitFor(() => expect(new URLSearchParams(location.search).get("canvas")).toBe("Edge/Shadow"));
+  });
+
+  it("keeps the one stylesheet when a second gallery starts", () => {
+    const second = startGallery({ route, picks: {}, annotations: false }, undefined);
+    expect(document.querySelectorAll("#earkeep-gallery-style")).toHaveLength(1);
+    second.unmount();
+    second.root.replaceWith();
+  });
+
+  it("shows what a story threw, though it is not an Error, alone and on the canvas", async () => {
+    history.replaceState(null, "", `${route}?story=Edge/Shadow/Thrown`);
+    await gallery.show();
+    await vi.waitFor(() => expect($(".ek-error").textContent).toBe("plain failure"));
+    history.replaceState(null, "", `${route}?canvas=Edge/Shadow`);
+    await gallery.show();
+    await vi.waitFor(() => expect(frame("Thrown").querySelector(".ek-error")?.textContent).toBe("plain failure"));
+    expect(frame("Labelless").querySelector(".ek-chip")?.textContent).toBe("variant");
   });
 
   it("annotates an element inside a shadow root, recording the step into it", async () => {
@@ -98,11 +123,33 @@ describe.runIf(inBrowser)("gallery edges", () => {
     expect(posted[1].target.steps).toEqual([]);
   });
 
-  it("picks nothing in a frame whose story failed to mount", async () => {
+  it("picks nothing in a frame whose story failed to mount, and opens no card there", async () => {
     const fig = frame("Broken");
     await vi.waitFor(() => expect(fig.querySelector(".ek-error")).toBeTruthy());
-    pointer(fig.querySelector(".ek-shield")!, "pointermove", center(fig.querySelector(".ek-frame-body")!));
+    const at = center(fig.querySelector(".ek-frame-body")!);
+    pointer(fig.querySelector(".ek-shield")!, "pointermove", at);
     expect(gallery.highlight.style.display).not.toBe("block");
+    fig.querySelector(".ek-shield")!.dispatchEvent(new MouseEvent("click", { bubbles: true, ...at }));
+    expect(document.querySelector('[aria-label="New annotation"]')).toBeNull();
+  });
+
+  it("names an element by its id too", async () => {
+    gallery.setMode("comment");
+    const host = await vi.waitFor(() => frame("Named").querySelector<HTMLElement>("x-shadow-badge#named")!);
+    const r = host.getBoundingClientRect();
+    const at = { clientX: r.left + 4, clientY: r.top + 4 };
+    const shield = frame("Named").querySelector(".ek-shield")!;
+    pointer(shield, "pointermove", at);
+    shield.dispatchEvent(new MouseEvent("click", { bubbles: true, ...at }));
+    const card = $('[aria-label="New annotation"]');
+    expect(card.querySelector(".ek-card-title")!.textContent).toBe("x-shadow-badge › x-shadow-badge#named");
+    gallery.closeCard();
+  });
+
+  it("takes a shortcut pressed with nothing focused", () => {
+    gallery.view.z = 2;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }));
+    expect(gallery.view.z).toBe(1);
   });
 
   it("does not drag from an element of its own placed in the viewport", () => {

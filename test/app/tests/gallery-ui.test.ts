@@ -508,16 +508,18 @@ describe.runIf(inBrowser)("the gallery", () => {
         { ...base, id: "here" },
         { ...base, id: "gone", target: { steps: [99, 99], point: { x: 7, y: 9 } } },
         { ...base, id: "shadow", target: { steps: [0, "s", 99], point: { x: 1, y: 1 } } },
+        // A path that ends on text, not an element: placed at its saved point too.
+        { ...base, id: "text", target: { steps: [...base.target.steps, 0], point: { x: 2, y: 3 } } },
         { ...base, id: "elsewhere", canvas: "UI/Tag chip" },
         { ...base, id: "unmounted", story: "Nope" },
       ];
       await gallery.loadAnnotations();
       const pins = $$(".ek-pin").map((p) => p.dataset.annotation);
-      expect(pins).toEqual(["here", "gone", "shadow"]);
+      expect(pins).toEqual(["here", "gone", "shadow", "text"]);
       const body = frame("Empty").querySelector<HTMLElement>(".ek-frame-body")!;
       expect($('.ek-pin[data-annotation="gone"]').style.left).toBe(`${7 + body.offsetLeft}px`);
       dispatchEvent(new Event("resize"));
-      expect($$(".ek-pin")).toHaveLength(3);
+      expect($$(".ek-pin")).toHaveLength(4);
     });
 
     it("treats a failing annotations API as no annotations, and does nothing when annotations are off", async () => {
