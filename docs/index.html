@@ -39,7 +39,8 @@
   html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.6 var(--font); }
   ::selection { background: var(--sel); }
-  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); max-width: 1120px; margin: 0 auto; }
+  /* The nav at the screen's left edge, the text a fixed measure centred in the rest. */
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
   nav {
     position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
     padding: 40px 16px 40px 24px; font-size: 14px; background: var(--panel); border-right: 1px solid var(--hairline);
@@ -50,7 +51,7 @@
   nav .group { color: var(--text-3); font-weight: 700; font-size: 12px; margin: 16px 0 4px; padding: 0 8px; }
   nav a { display: block; color: var(--text-2); font-weight: 500; text-decoration: none; padding: 4px 8px; border-radius: 8px; }
   nav a:hover { background: var(--soft); color: var(--ink); }
-  main { padding: 40px 48px 120px; min-width: 0; }
+  main { box-sizing: border-box; width: 100%; max-width: 880px; justify-self: center; padding: 40px 48px 120px; min-width: 0; }
   h1 { font-size: 40px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.03em; font-weight: 700; }
   h2 { font-size: 24px; font-weight: 700; margin: 64px 0 16px; letter-spacing: -0.02em; scroll-margin-top: 24px; }
   h2 .n { color: var(--text-3); font-weight: 500; margin-right: 8px; }
