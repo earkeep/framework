@@ -71,3 +71,19 @@ describe.skipIf(browser)("containers in a build", () => {
     expect(String(errors[0])).toContain("cannot start");
   });
 });
+
+describe.skipIf(browser)("elements in a build", () => {
+  it("renders an element with no hot updates to keep track of", async () => {
+    const { UIElement } = await import("../../../src/element.ts");
+    const { html } = await import("../../../src/template.ts");
+    class FlagsHello extends UIElement {
+      render() {
+        return html`<b>hi</b>`;
+      }
+    }
+    customElements.define("x-flags-hello", FlagsHello);
+    const el = document.body.appendChild(document.createElement("x-flags-hello"));
+    await settle();
+    expect(el.textContent).toBe("hi");
+  });
+});

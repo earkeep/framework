@@ -324,7 +324,8 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
   protected teardown() {
     const vm = this.#vm;
     if (vm) {
-      const count = (connections.get(vm) ?? 1) - 1;
+      // Counted as it connected (setup()).
+      const count = connections.get(vm)! - 1;
       connections.set(vm, count);
       if (count === 0) (vm as Partial<OnDisconnect>).disconnected?.();
     }

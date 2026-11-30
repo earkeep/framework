@@ -386,3 +386,87 @@ describe("stories", () => {
   });
 });
 
+
+describe("elements, less common", () => {
+  it("wakes the elements that connected before an element above them, in page order, leaving out any gone meanwhile", async () => {
+    const parentTag = tag("late-parent");
+    const parent = document.body.appendChild(document.createElement(parentTag));
+    const childTag = define(uiClass(UIElement), { kind: "ui", props: { label: "string" } });
+    const second = Object.assign(document.createElement(childTag), { label: "second" });
+    const first = Object.assign(document.createElement(childTag), { label: "first" });
+    const gone = Object.assign(document.createElement(childTag), { label: "gone" });
+    // They connect last first, while the element above them is not yet defined: they wait for it.
+    parent.append(second);
+    parent.prepend(first);
+    parent.append(gone);
+    gone.remove();
+    define(uiClass(UIElement), { kind: "ui", props: {} }, parentTag);
+    await settle();
+    expect([first.textContent, second.textContent]).toEqual(["first", "second"]);
+    expect(gone.textContent).toBe("");
+  });
+
+  it("adopts no styles on a hot update of a shadow root whose class has none", async () => {
+    const el = document.body.appendChild(document.createElement(define(uiClass(UIElement, { shadow: true }), { kind: "ui", props: {} })));
+    await settle();
+    (el as unknown as { hotUpdate(): void }).hotUpdate();
+    expect(el.shadowRoot!.adoptedStyleSheets).toEqual([]);
+  });
+
+  it("calls no rendered() for a view element that has no view model", () => {
+    const C = class extends (ViewElement as unknown as new () => ViewElement<object>) {
+      render() {
+        return html``;
+      }
+      rendered() {
+        throw new Error("not to be called");
+      }
+    };
+    const el = document.createElement(define(C as unknown as AnyCtor, { kind: "view", token: "edge:NoVM", props: {} })) as unknown as Record<symbol, () => void>;
+    expect(() => el[Symbol.for("earkeep.rendered")]()).not.toThrow();
+  });
+
+  it("says what went wrong getting its view model, though what was thrown is not an Error", async () => {
+    const module = moduleOf({
+      vm: {
+        token: "edge:ThrowsText",
+        fn: () => {
+          throw "no view model";
+        },
+      },
+    });
+    const C = class extends (ViewElement as unknown as new () => ViewElement<object>) {
+      static container = module;
+      render() {
+        return html``;
+      }
+    };
+    const name = define(C as unknown as AnyCtor, { kind: "view", token: "edge:ThrowsText", props: {} });
+    const errors = await reported(() => document.body.append(document.createElement(name)));
+    expect(String(errors[0])).toContain(`<${name}> could not get edge:ThrowsText: no view model`);
+  });
+});
+
+describe("observable classes", () => {
+  it("makes a class observable without a token, as one no container builds", () => {
+    const Plain = class {};
+    expect(__ekObservable(Plain)).toBe(Plain);
+    expect(Object.getOwnPropertySymbols(Plain).map(String)).not.toContain("Symbol(earkeep.token)");
+  });
+
+  it("keeps no list of fields for a class whose base has none (its instances are inspected one by one)", () => {
+    const fieldsOf = (C: object) => Object.getOwnPropertySymbols(C).filter((s) => String(s) === "Symbol(earkeep.fields)");
+    const Base = __ekObservable(class {}, "edge:Base");
+    const Listed = __ekObservable(class {}, "edge:Listed", undefined, ["a"]);
+    const Child = __ekObservable(
+      class extends Base {
+        count = 0;
+      },
+      "edge:Child",
+      undefined,
+      ["count"],
+    );
+    expect(fieldsOf(Listed)).toHaveLength(1);
+    expect(fieldsOf(Child)).toEqual([]);
+  });
+});

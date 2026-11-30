@@ -35,7 +35,8 @@ async function settle(container?: ContainerImpl) {
 async function fallbacks(): Promise<Map<string, unknown>> {
   if (!registry.stories) await import("virtual:earkeep/stories");
   const map = new Map<string, unknown>();
-  for (const entry of registry.stories ?? []) {
+  // The stories module, once loaded, has registered its list.
+  for (const entry of registry.stories!) {
     const mod = entry.module as StoriesModule;
     const token = metaOf(mod.default?.component)?.token;
     if (!token || map.has(token)) continue;

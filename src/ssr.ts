@@ -16,7 +16,8 @@ export function serverState(): Record<string, unknown> | null {
   if (!SERVER_RENDER || typeof document === "undefined" || isServerRender()) return null;
   const script = document.getElementById(STATE_ID);
   if (!script) return null;
-  const text = script.textContent ?? "";
+  // An element's textContent is a string, never null.
+  const text = script.textContent!;
   const cached = parsed.get(script);
   if (cached && cached.text === text) return cached.state;
   try {

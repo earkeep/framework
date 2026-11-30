@@ -6,13 +6,14 @@ import { describe, it, expect, afterEach } from "vitest";
 import { InjectEvent, value } from "@earkeep/framework/di";
 import { mountStory } from "../../../src/stories.ts";
 import { mock, serve, createContainer } from "@earkeep/framework/testing";
-import { ContainerImpl, registerMaker, type Token } from "../../../src/container.ts";
+import { ContainerImpl, attachContainer, override, registerMaker, type Token } from "../../../src/container.ts";
 import { provide } from "../../../src/provide.ts";
 import { metaOf } from "../../../src/element.ts";
-import { effect } from "../../../src/reactivity.ts";
+import { effect, reactive } from "../../../src/reactivity.ts";
 import { compiled, htmlCompiled, planStrings, render } from "../../../src/template.ts";
-import { flushRenders, noteRendered, scheduleRender } from "../../../src/scheduler.ts";
-import { PendingTaskEvent } from "../../../src/ssr.ts";
+import { flushRenders, noteRendered, reportError, scheduleRender } from "../../../src/scheduler.ts";
+import { PendingTaskEvent, serverState, writeState } from "../../../src/ssr.ts";
+import { __ekStories, registry } from "../../../src/internal.ts";
 import { TodoList } from "../src/todos/TodoList";
 import { TodoModel, type TodoApi } from "../src/todos/TodoModel";
 import { TodoApp } from "../src/TodoApp";
@@ -191,6 +192,114 @@ describe("stories with a container", () => {
       expect(mounted.host.isConnected).toBe(false);
     } finally {
       delete proto.stop;
+    }
+  });
+});
+
+describe("containers, less common", () => {
+  /** A container module as the plugin writes it: providers and eager classes. */
+  const moduleWith = (providers: Record<string, () => unknown>, eager: string[] = []) =>
+    ({
+      __ekContainer: { providers: Object.entries(providers).map(([token, make]) => ({ token, make })), eager, file: "rare.container.ts" },
+    }) as never;
+  const binding = (token: string, v: unknown) => ({ token, value: v, __binding: true as const });
+
+  it("takes the override nearest to it, and its own over any above", () => {
+    const outer = document.body.appendChild(document.createElement("div"));
+    const inner = outer.appendChild(document.createElement("div"));
+    const el = inner.appendChild(document.createElement("div"));
+    override(outer, [binding("rare:Theme", "outer")]);
+    override(inner, [binding("rare:Theme", "inner")]);
+    expect(new ContainerImpl({ element: el }).lookup("rare:Theme", null)).toBe("inner");
+    expect(new ContainerImpl({ element: el, overrides: [binding("rare:Theme", "own")] }).lookup("rare:Theme", null)).toBe("own");
+  });
+
+  it("leaves to the containers above what it does not build, and fails when none of them does", () => {
+    const outer = document.body.appendChild(document.createElement("div"));
+    const inner = outer.appendChild(document.createElement("div"));
+    attachContainer(outer, moduleWith({}), reactive({}));
+    expect(() => new ContainerImpl({ element: inner }).require("rare:Missing", null, "a test")).toThrow(/a test needs .*Missing, and nothing provides it/);
+  });
+
+  it("keeps what a provider returns, also when it is not an object", () => {
+    const container = new ContainerImpl({ module: moduleWith({ "rare:Answer": () => 42 }) });
+    expect(container.lookup("rare:Answer", null)).toBe(42);
+    expect(container.lookup("rare:Answer", null)).toBe(42);
+  });
+
+  it("builds a lazy dependency once, on its first get()", () => {
+    let builds = 0;
+    registerMaker("rare:Heavy", () => ({ n: ++builds }));
+    registerMaker("rare:UsesHeavy", (c) => ({ heavy: c.lazy("rare:Heavy") }));
+    const user = new ContainerImpl({}).lookup("rare:UsesHeavy", null) as { heavy: { get(): { n: number } } };
+    expect(builds).toBe(0);
+    expect(user.heavy.get()).toBe(user.heavy.get());
+    expect(builds).toBe(1);
+  });
+
+  it("says what a start() threw, though it was not an Error", async () => {
+    registerMaker("rare:Stringy", () => ({
+      start() {
+        throw "plain text";
+      },
+    }));
+    await expect(new ContainerImpl({ module: moduleWith({}, ["rare:Stringy"]) }).start()).rejects.toThrow(/start\(\) failed: plain text/);
+  });
+
+  it("is started, with nothing begun, before start()", async () => {
+    registerMaker("rare:Startable", () => ({ start() {} }));
+    const container = new ContainerImpl({});
+    container.lookup("rare:Startable", null);
+    await expect(container.whenStarted()).resolves.toBeUndefined();
+  });
+});
+
+describe("server state", () => {
+  it("reads an empty state script as no state, and writes into the script already there", () => {
+    const script = document.body.appendChild(Object.assign(document.createElement("script"), { id: "earkeep-state", type: "application/json" }));
+    expect(serverState()).toEqual({});
+    writeState({ a: 1 });
+    writeState({ b: 2 });
+    expect(document.querySelectorAll("script#earkeep-state")).toHaveLength(1);
+    expect(JSON.parse(script.textContent!)).toEqual({ b: 2 });
+    script.remove();
+  });
+});
+
+describe("reporting", () => {
+  it("reports what was thrown though it is not an Error", async () => {
+    const errors: string[] = [];
+    const onError = (e: ErrorEvent) => {
+      errors.push(e.message);
+      e.preventDefault();
+    };
+    addEventListener("error", onError);
+    try {
+      reportError("plain text", null);
+    } finally {
+      removeEventListener("error", onError);
+    }
+    expect(errors).toEqual(["plain text"]);
+  });
+});
+
+describe("stories without a container", () => {
+  it("takes a story's view model from a function, or from the first story of its module that has one", async () => {
+    const fromFunction = await mountStory(TodoList, { vm: () => ({ todos: [], loading: true }) } as never);
+    expect(fromFunction.element.isConnected).toBe(true);
+    fromFunction.dispose();
+    const saved = registry.stories;
+    // A module whose stories have no view model is passed over for one that has.
+    __ekStories([
+      { file: "src/Bare.stories.ts", module: { default: { title: "Bare", component: TodoList }, Plain: {} }, order: ["default", "Plain"] },
+      ...(saved ?? []),
+    ] as never);
+    try {
+      const fallback = await mountStory(TodoList, {} as never);
+      expect(fallback.element.isConnected).toBe(true);
+      fallback.dispose();
+    } finally {
+      registry.stories = saved;
     }
   });
 });

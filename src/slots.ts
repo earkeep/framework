@@ -155,7 +155,7 @@ export class LightSlots {
       }
       // Its markers taken out one by one (the slot was a part's whole drawing, now gone): nothing
       // between them to read, so it holds what it was last given.
-      now.set(slot, n ? nodes : (assigned.get(slot) ?? []));
+      now.set(slot, n ? nodes : assigned.get(slot)!);
     }
     if (!now.size) return;
     const out: Node[] = [];
@@ -221,10 +221,11 @@ export class LightSlots {
           p.fallback = false;
         }
         // Only what is out of place moves: a node already where it goes stays.
-        let at: Node | null = p.start.nextSibling;
+        // The end marker follows the start, so there is always a node after it.
+        let at = p.start.nextSibling!;
         for (const n of nodes.flatMap(expand)) {
-          if (n === at) at = at.nextSibling;
-          else parent.insertBefore(n, at ?? p.end);
+          if (n === at) at = at.nextSibling!;
+          else parent.insertBefore(n, at);
         }
       } else if (!p.fallback) {
         // Nothing assigned: its fallback between the markers.

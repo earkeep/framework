@@ -329,3 +329,84 @@ describe("refs bound to a thunk", () => {
     expect([first.value, second.value]).toEqual([null, i]);
   });
 });
+
+describe("scanning less common markup", () => {
+  it("takes a < that starts no tag as text, also at the end of a string", () => {
+    expect(scan(["<p>1 < 2 <", "</p>"]).kinds).toEqual(["child"]);
+  });
+
+  it("reads an attribute with space after its = and an unquoted value of several characters", () => {
+    const s = scan(['<a href= "x" data-k=long title=', ">", "</a>"]);
+    expect(s.kinds).toEqual(["attr", "child"]);
+    expect(s.names[0]).toBe("title");
+  });
+});
+
+describe("less common template values", () => {
+  it("joins the values into a stylesheet's text", () => {
+    const sheet = css`p { color: ${"red"}; }`;
+    expect([...sheet.cssRules].map((r) => r.cssText).join("")).toContain("red");
+  });
+
+  it("draws null in an attribute as nothing, with one value or several", () => {
+    const el = box();
+    render(html`<p class="a ${null} b" title="${null}-${"x"}"></p>`, el, options);
+    const p = el.querySelector("p")!;
+    expect([p.className, p.title]).toEqual(["a  b", "-x"]);
+  });
+
+  it("listens once, however often an element and the document are drawn with their handlers", () => {
+    const el = box();
+    const seen: string[] = [];
+    const view = () => html`<input @input=${() => seen.push("input")} @document:keydown=${() => seen.push("key")} />`;
+    render(view(), el, options);
+    render(view(), el, options);
+    el.querySelector("input")!.dispatchEvent(new Event("input"));
+    document.dispatchEvent(new KeyboardEvent("keydown"));
+    expect(seen).toEqual(["input", "key"]);
+    unrender(el);
+  });
+
+  it("follows the thunks of an attribute that mixes them with plain values", async () => {
+    const state = reactive({ a: "A" });
+    const el = box();
+    const plan = planStrings(['<p class="', " ", '"></p>']);
+    render(htmlCompiled(compiled(plan.html, plan.parts, plan.single, [1, 0]), [() => state.a, "plain"]), el, options);
+    const p = el.querySelector("p")!;
+    expect(p.className).toBe("A plain");
+    state.a = "B";
+    await flushRenders();
+    expect(p.className).toBe("B plain");
+  });
+
+  it("checks in development a plan whose path leads past the tree", () => {
+    const deep = compiled("<p></p>", [[0, 0, [0, 3], "class", ["", ""]]], 1);
+    expect(() => render(htmlCompiled(deep, ["x"]), box(), options)).toThrow(/is not on an element/);
+  });
+});
+
+describe("hydrating less common markup", () => {
+  it("says nothing was found where text was expected", () => {
+    quiet();
+    render("text", box("<!--[--><!--]-->"), options);
+    expect(warnings()).toEqual(['Hydration mismatch: expected text "text", found nothing']);
+  });
+
+  it("adopts a list whose items hold lists, passing over comments of its own", () => {
+    const el = box("<!--[--><!--[--><!--[-->a<!--]--><!--]--><!--note--><!--]-->");
+    const a = el.childNodes[3];
+    render([["a"]], el, options);
+    expect(el.childNodes[3]).toBe(a);
+    expect(el.textContent).toBe("a");
+  });
+});
+
+describe("hydrating a part bounded by its element", () => {
+  it("reports a mismatch on the element, and draws the part afresh", () => {
+    quiet();
+    const el = box('<!--[--><p>not a list</p><!--]-->');
+    render(html`<p>${["a", "b"]}</p>`, el, options);
+    expect(el.querySelector("p")!.textContent).toBe("ab");
+    expect(warnings()[0]).toMatch(/Hydration mismatch: unexpected text "not a list" in a list/);
+  });
+});

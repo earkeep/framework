@@ -47,7 +47,7 @@ const domTree: Omit<Tree<Node>, "serialize"> = {
   data: (n) => (n as CharacterData).data,
   localName: (n) => (n as Element).localName,
   children: (n) => [...n.childNodes],
-  content: (n) => (n as Element).localName === "template" ? (n as HTMLTemplateElement).content ?? null : null,
+  content: (n) => ((n as Element).localName === "template" ? (n as HTMLTemplateElement).content : null),
   attributes: (n) => [...(n as Element).attributes],
   removeAttribute: (n, name) => (n as Element).removeAttribute(name),
   removeChild: (parent, child) => void parent.removeChild(child),
@@ -508,9 +508,9 @@ class AttrPart implements Observer {
     }
   }
 
+  /** Bound only when its one value is a thunk (anyLazy), so it is one. */
   resolveOne(): unknown {
-    const v = this.src![this.srcOffset];
-    return this.srcLazy![this.srcOffset] ? (v as () => unknown)() : v;
+    return (this.src![this.srcOffset] as () => unknown)();
   }
 
   resolve(): unknown[] {
@@ -728,8 +728,10 @@ class ChildPart implements Part {
     this.host = host;
   }
 
+  /** Where its nodes go: its host's, or its markers' parent. A part holding a single node has markers
+   * made (setNow) before anything asks where to put more. */
   private get parent(): Node {
-    return this.host ?? (this.start ?? this.node)!.parentNode!;
+    return this.host ?? this.start!.parentNode!;
   }
 
   /** The first node of the part, to insert other items before it. */

@@ -4,13 +4,14 @@
  * MutationObserver.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { given } from "@earkeep/framework";
+import { assignedNodes, given } from "@earkeep/framework";
 import { SlotCard } from "../src/slots/SlotCard";
 import { SlotRelay } from "../src/slots/SlotRelay";
 import { SlotMaybe } from "../src/slots/SlotMaybe";
+import { SlotTwice } from "../src/slots/SlotTwice";
 import { mount, settle } from "./helpers";
 
-void [SlotCard, SlotRelay, SlotMaybe];
+void [SlotCard, SlotRelay, SlotMaybe, SlotTwice];
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -159,5 +160,24 @@ describe("without the usual surroundings", () => {
     el.show = true;
     await settle();
     expect(el.querySelector(".box > p")).toBe(p);
+  });
+
+  it("gives the content to the first of two slots of a name in the page, also one drawn later before the other", async () => {
+    const el = mount<HTMLElement & { early: boolean }>("x-slot-twice", (e) => (e.innerHTML = "<i>given</i>"));
+    await settle();
+    expect(el.querySelector(".late i")?.textContent).toBe("given");
+    el.early = true;
+    await settle();
+    expect(el.querySelector(".early i")?.textContent).toBe("given");
+    expect(el.querySelector(".late i")).toBeNull();
+  });
+});
+
+describe("what slots and elements are said to hold", () => {
+  it("says a slot no element placed holds nothing, and counts text an element was given", async () => {
+    expect(assignedNodes(document.createElement("slot"))).toEqual([]);
+    const card = mount("x-slot-card", (el) => (el.innerHTML = "just text"));
+    expect(given(card).map((n) => n.textContent)).toEqual(["just text"]);
+    expect(given(card, "title")).toEqual([]);
   });
 });

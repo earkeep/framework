@@ -102,14 +102,11 @@ class ProbeEvent extends Event {
   }
 }
 
-function parentOf(node: Node): Node | null {
-  return node.parentNode instanceof ShadowRoot ? node.parentNode : node.parentNode ?? (node as unknown as ShadowRoot).host ?? null;
-}
-
+/** Ask the elements above `element` what they override. From inside a shadow root its events, being
+ * composed, go on past it to its host. */
 function probeFrom(element: Element): ProbeEvent {
   const probe = new ProbeEvent();
-  const start = parentOf(element);
-  start?.dispatchEvent(probe);
+  element.parentNode?.dispatchEvent(probe);
   return probe;
 }
 
@@ -182,8 +179,8 @@ interface Built {
   deps: object[];
   start?: Promise<void>;
   started: boolean;
+  /** Started without failing. One that failed stays not done, and what depends on it waits for its failure. */
   done?: boolean;
-  failed?: boolean;
   scope: Dispose[];
 }
 
@@ -232,7 +229,7 @@ export class ContainerImpl implements Container, Deps {
         const element = options.element;
         this.parent = (token, requester) => {
           const event = new InjectEvent(token as Token, requester ?? (element as HTMLElement));
-          parentOf(element)?.dispatchEvent(event);
+          element.parentNode?.dispatchEvent(event);
           if (event.error) throw event.error;
           return event.handled ? event.instance : NOT_FOUND;
         };
@@ -307,7 +304,8 @@ export class ContainerImpl implements Container, Deps {
     }
     if (!scoped) {
       this.instances.set(cls, instance);
-      this.track(instance, cls, builtInfo.get(instance)?.deps ?? []);
+      // Its dependencies are on the record construct() made as it built it.
+      this.track(instance, cls, []);
     }
     return instance;
   }
@@ -383,10 +381,6 @@ export class ContainerImpl implements Container, Deps {
     if (info.start) return info.start;
     const start = (info.instance as { start?(signal: AbortSignal): unknown }).start;
     const name = info.instance.constructor.name;
-    const waits = info.deps.map((d) => {
-      const depInfo = builtInfo.get(d);
-      return depInfo?.start ?? Promise.resolve();
-    });
     const run = async () => {
       if (!start || this.controller.signal.aborted) return;
       info.started = true;
@@ -397,18 +391,22 @@ export class ContainerImpl implements Container, Deps {
         throw new Error(`${name}.start() failed: ${message}`, { cause: error });
       }
     };
-    const pending = info.deps.map((d) => builtInfo.get(d)).filter((d) => d?.start && !d.done);
-    if (pending.length === 0 && !info.deps.some((d) => builtInfo.get(d)?.failed)) {
+    // Its dependencies were all built here (track() keeps only those), so each has a record; those still
+    // starting, or failed, are what it waits for.
+    const deps = info.deps.map((d) => builtInfo.get(d)!);
+    const pending = deps.filter((d) => d.start && !d.done);
+    if (pending.length === 0) {
       // Nothing to wait for: start at once, so the first render already sees `loading` and the like.
       info.start = run();
     } else {
-      info.start = Promise.all(waits).then(run, (error: Error) => {
+      info.start = Promise.all(pending.map((d) => d.start)).then(run, (error: Error) => {
         throw new Error(`${name} did not start, because a model it depends on failed. ${error.message}`, { cause: error });
       });
     }
+    // A failure is reported by whoever awaits the start (whenStarted(), attachContainer); not here as well.
     info.start.then(
       () => (info.done = true),
-      () => (info.failed = true),
+      () => {},
     );
     return info.start;
   }
