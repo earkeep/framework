@@ -431,7 +431,8 @@ class Analyzer {
         ts.isPropertyDeclaration(m) && m.name.getText() === "tag" && !!m.modifiers?.some((x) => x.kind === ts.SyntaxKind.StaticKeyword),
     );
     const customTag = tagMember?.initializer && ts.isStringLiteralLike(tagMember.initializer) ? tagMember.initializer.text : null;
-    const tag = customTag ?? `${this.project.config.tagPrefix}-${kebab(cls.name)}`;
+    // TodoListView and TagChipElement name <x-todo-list> and <x-tag-chip>: the suffix says what the class is, not what it draws.
+    const tag = customTag ?? `${this.project.config.tagPrefix}-${kebab(cls.name.replace(/(?<=.)(?:View|Element)$/, ""))}`;
     if (fb.kind === "view" && !customTag && !kebab(cls.name).includes("-")) {
       this.errors.push(
         `View element ${cls.name} (${this.rel(cls.file)}) has a one word name. A view element stands for a feature: name it after one, such as ${cls.name}Panel, or set static tag.`,

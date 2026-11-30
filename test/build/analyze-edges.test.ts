@@ -109,6 +109,22 @@ export class LooseView extends ViewElement<{ text: string }> { render() { return
   });
 });
 
+describe("tags", () => {
+  it("drop a trailing View or Element from the class name", () => {
+    const { analysis } = analyze({
+      "src/todo.ts": `
+import { UIElement, ViewElement, html } from "@earkeep/framework";
+export interface TodoListViewModel { text: string }
+export class TodoListView extends ViewElement<TodoListViewModel> { render() { return html\`\`; } }
+export class TagChipElement extends UIElement { render() { return html\`\`; } }
+export class Element extends UIElement { render() { return html\`\`; } }`,
+    });
+    const tags = Object.fromEntries(analysis.components.map((c) => [c.cls.name, c.tag]));
+    expect(tags).toMatchObject({ TodoListView: "x-todo-list", TagChipElement: "x-tag-chip", Element: "x-element" });
+    expect(analysis.errors.join("\n")).not.toContain("one word");
+  });
+});
+
 describe("classes", () => {
   it("leaves out abstract and unexported classes, and classes extending something outside the sources", () => {
     const { analysis } = analyze({

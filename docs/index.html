@@ -989,8 +989,9 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 <h2 id="tag-names">Tag names</h2>
 <p>Element names are derived from class names, with a prefix: <code>TodoList</code> becomes <code>&lt;x-todo-list&gt;</code>, <code>TagChip</code> becomes <code>&lt;x-tag-chip&gt;</code>.</p>
 <ul>
+  <li><b>Suffixes.</b> A trailing <code>View</code> or <code>Element</code> says what kind of class it is, not what it draws, so it is left out: <code>TodoListView</code> is <code>&lt;x-todo-list&gt;</code> too, and <code>TagChipElement</code> is <code>&lt;x-tag-chip&gt;</code>.</li>
   <li><b>Prefix.</b> Custom element names are global to the page, so every name gets the <code>tagPrefix</code> from the plugin options (default <code>x</code>). That keeps them apart from native elements to come and from other libraries' elements. A project would usually set its own, such as <code>acme</code>.</li>
-  <li><b>One-word view element names are build errors.</b> A view element stands for a feature, and <code>List</code> or <code>Editor</code> says too little. UI elements may be one word: <code>Button</code> becomes <code>&lt;x-button&gt;</code>.</li>
+  <li><b>One-word view element names are build errors.</b> A view element stands for a feature, and <code>List</code> or <code>Editor</code> says too little. The check reads the whole class name, so <code>EditorView</code> passes. UI elements may be one word: <code>Button</code> becomes <code>&lt;x-button&gt;</code>.</li>
   <li><b>Survives minification.</b> The plugin works on the source, before any minifier runs, and writes the name into the class as <code>static tag = "x-todo-list"</code>. A mangled class name in a release build does not change the tag.</li>
   <li><b>Collisions</b> (two <code>TodoList</code> classes in different folders) are build errors. Set <code>static tag</code> on one of them to resolve it.</li>
   <li>The derived names are also what the gallery, annotations and type declarations for templates use, so they are stable across builds.</li>
