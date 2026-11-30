@@ -68,6 +68,8 @@ export interface Analysis {
   root: ComponentInfo | null;
   stories: { file: string; order: string[] }[];
   errors: string[];
+  /** A view model an ancestor provides at runtime (`external`), which no container builds. */
+  isExternal(token: string): boolean;
 }
 
 export interface ProjectOptions {
@@ -87,6 +89,10 @@ const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.ts$/.test(fil
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
 export class Project {
+  // Plain fields, not parameter properties: Vite loads this plugin with
+  // Node's type stripping, which takes only erasable syntax.
+  readonly root: string;
+  readonly config: ProjectOptions;
   readonly srcBase: string;
   private files = new Set<string>();
   private extra = new Set<string>();
@@ -96,10 +102,9 @@ export class Project {
   private options: ts.CompilerOptions;
   private cached: { program: ts.Program; analysis: Analysis } | null = null;
 
-  constructor(
-    readonly root: string,
-    readonly config: ProjectOptions,
-  ) {
+  constructor(root: string, config: ProjectOptions) {
+    this.root = root;
+    this.config = config;
     const staticPart = config.include.split(/[*{[?]/)[0].replace(/\/$/, "");
     this.srcBase = resolve(root, staticPart || ".");
     this.options = this.readCompilerOptions();
@@ -264,10 +269,12 @@ class Analyzer {
   private byNode = new Map<ts.ClassDeclaration, ClassInfo>();
   private errors: string[] = [];
 
-  constructor(
-    private project: Project,
-    private program: ts.Program,
-  ) {
+  private project: Project;
+  private program: ts.Program;
+
+  constructor(project: Project, program: ts.Program) {
+    this.project = project;
+    this.program = program;
     this.checker = program.getTypeChecker();
   }
 
@@ -328,6 +335,7 @@ class Analyzer {
       root,
       stories,
       errors: this.errors,
+      isExternal: (token) => this.isExternal(token),
     };
     this.check(analysis, candidates);
     for (const info of containers.values()) info.eager = this.eager(analysis, info);
@@ -658,10 +666,7 @@ class Analyzer {
       if (d.kind === "props") return;
       visit(d.token, by);
     };
-    // By name, by full token, or by a prefix of the token ending in "*".
-    const listed = this.project.config.external ?? [];
-    const external = (token: string) =>
-      listed.some((e) => (e.endsWith("*") ? token.startsWith(e.slice(0, -1)) : e === token || e === display(token)));
+    const external = a.isExternal;
     for (const c of a.components) if (c.vmToken && !external(c.vmToken)) visit(c.vmToken, `<${c.tag}>`);
     for (const container of a.containers.values()) for (const p of container.providers) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
 
@@ -691,6 +696,11 @@ class Analyzer {
       return false;
     };
     for (const token of visited) dfs(token);
+  }
+
+  /** By name, by full token, or by a prefix of the token ending in "*". */
+  private isExternal(token: string): boolean {
+    return (this.project.config.external ?? []).some((e) => (e.endsWith("*") ? token.startsWith(e.slice(0, -1)) : e === token || e === display(token)));
   }
 
   /** Startable classes reachable from the elements that link a container, which it may build eagerly. */

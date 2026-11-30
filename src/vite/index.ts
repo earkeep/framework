@@ -96,6 +96,36 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       } as Record<string, unknown>;
     },
 
+    // Vitest caches transformed modules on disk by each file's own content,
+    // but what this plugin writes into a file also depends on the rest of
+    // the project: which classes the containers build, which a module loads.
+    // The wiring's digest goes into every key, so a change elsewhere (a new
+    // class, a provider) never brings back a module transformed before it.
+    configureVitest({ defineCacheKeyGenerator }: { defineCacheKeyGenerator: (generate: (input: { id: string }) => string | false) => void }) {
+      let digest: { analysis: Analysis; value: string } | null = null;
+      defineCacheKeyGenerator(() => {
+        const a = get().analysis();
+        if (digest?.analysis !== a) digest = { analysis: a, value: createHash("sha1").update(wiringSignature(a, (f) => get().fileKey(f))).digest("hex") };
+        return digest.value;
+      });
+    },
+
+    // A template's element is loaded lazily, by the template, and a class a
+    // container builds is loaded by the module of what depends on it (an
+    // import this plugin adds). When the app also imports such a module
+    // statically, or another module's added import does, the lazy load
+    // splits nothing off, and the bundler says so for every one. That is
+    // expected, and only these: an `import()` of any other module still warns.
+    onLog(_level, log) {
+      if (log.code !== "INEFFECTIVE_DYNAMIC_IMPORT" || !log.id || !project) return;
+      const a = project.analysis();
+      const plan = lazyPlan(a);
+      // The elements, the classes loaded, and what those classes' modules import for them.
+      const tokens = [...plan.loaded].flatMap((token) => [token, ...(a.recipes.get(token)?.deps ?? []).flatMap((d) => ("token" in d && d.token ? [d.token] : []))]);
+      const ours = new Set([...plan.tagFiles.values(), ...tokens.map((token) => classFile(a, token)).filter((f): f is string => !!f)].map((f) => resolve(f)));
+      if (ours.has(resolve(log.id))) return false;
+    },
+
     configResolved(resolved) {
       config = resolved;
     },
