@@ -1385,6 +1385,7 @@ Done items should be struck through and greyed out.</code></pre>
 <p>Templates name elements by tag, so the registry imports every element and every class the containers build, and everything lands in the chunk the page loads first, whatever the app imports lazily. With <code>earkeep({ lazyElements: true })</code> the registry imports only the root element. Each compiled template loads the modules of the elements it holds the first time it is used; an element's module loads its ViewModel's class, and each class the classes it depends on, so the bundler splits the app along what it shows.</p>
 <ul>
   <li><b>An element renders a moment later</b> the first time, while its module loads, and then upgrades in place. Code that reaches into a child right after rendering, such as calling a method through a ref in <code>rendered()</code>, may find it not upgraded yet.</li>
+  <li><b>What a template sets on it meanwhile is kept.</b> Props, and the element's own accessors (a select's <code>.options</code> and <code>.value</code>), set before the upgrade are set again through the class once it has upgraded, in the order they were set, before it first renders.</li>
   <li><b>Code that makes an element by tag imports its module</b> (<code>await import("./SettingsView")</code>), as with any custom element: nothing else would load it.</li>
   <li><b>A server render waits</b> for the modules it starts loading, as for any pending task.</li>
 </ul>

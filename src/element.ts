@@ -19,6 +19,16 @@ export interface ComponentMeta {
 export const META = Symbol("earkeep.meta");
 const PROPS: unique symbol = Symbol.for("earkeep.props") as never;
 
+/** The setter `key` has on `proto` or a prototype above it, short of
+ * HTMLElement's own (an element's DOM properties are no one's to re-set). */
+function setterOf(proto: object | null, key: string): ((v: unknown) => void) | undefined {
+  for (let p = proto; p && p !== HTMLElement.prototype; p = Object.getPrototypeOf(p)) {
+    const d = Object.getOwnPropertyDescriptor(p, key);
+    if (d) return d.set;
+  }
+  return undefined;
+}
+
 const attributeName = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 export function metaOf(ctor: unknown): ComponentMeta | undefined {
@@ -87,6 +97,30 @@ abstract class BaseElement extends HTMLElement {
         this[PROPS][key] = value;
       }
     }
+    // Accessors set before it was upgraded (a select's `options`, then its
+    // `value`): own data properties now, hiding the class's setters. Taken
+    // off, and set again through the setters once the subclass's fields
+    // exist (`#replay`), in the order they were set.
+    for (const key of Object.keys(this)) {
+      if (!setterOf(Object.getPrototypeOf(this), key)) continue;
+      const own = this as unknown as Record<string, unknown>;
+      (this.#early ??= []).push([key, own[key]]);
+      delete own[key];
+    }
+    if (this.#early) queueMicrotask(() => this.#replay());
+  }
+
+  /** Accessors set before the upgrade, not yet set again. */
+  #early: [string, unknown][] | null = null;
+
+  /** Set the accessors set before the upgrade again, now through their
+   * setters: on connecting (before the first render), or a moment after the
+   * upgrade for an element not in the page. */
+  #replay(): void {
+    const early = this.#early;
+    if (!early) return;
+    this.#early = null;
+    for (const [key, value] of early) (this as unknown as Record<string, unknown>)[key] = value;
   }
 
   attributeChangedCallback(name: string, _old: string | null, value: string | null) {
@@ -116,6 +150,7 @@ abstract class BaseElement extends HTMLElement {
     }
     this.#connected = true;
     this.#teardown = null;
+    this.#replay();
     if (HOT) live.add(this);
     try {
       withCurrentElement(this, () => {

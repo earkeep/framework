@@ -7,6 +7,7 @@ import { TagChip } from "../src/ui/TagChip";
 import { Button } from "../src/ui/Button";
 import { CustomTagged } from "../src/components/CustomTagged";
 import { ProfileCard, profileCardRenders } from "../src/components/ProfileCard";
+import { LatePicker } from "../src/components/LatePicker";
 import { CounterPanel, counterPanelRenders } from "../src/components/CounterPanel";
 import { presenceLog } from "../src/components/PresenceBadgeViewModel";
 import { captureErrors, mount, mountRoot, settle, text } from "./helpers";
@@ -101,6 +102,21 @@ describe("UI elements", () => {
     el.name = "Early";
     document.body.append(el);
     expect(text(el, ".name")).toBe("Early");
+  });
+
+  // happy-dom does not upgrade an element made before its definition.
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))("keeps accessors set before the element's module loaded, in the order set", async () => {
+    // A tag of its own, defined only after the host has set it up, as an
+    // element whose module comes in late (a lazy template's) is.
+    const el = document.createElement("x-late-picker-upgraded") as HTMLElement & { options: string[]; value: string };
+    el.options = ["a", "b", "c"];
+    el.value = "b";
+    document.body.append(el);
+    customElements.define("x-late-picker-upgraded", class extends LatePicker {});
+    await flush();
+    expect(el.value).toBe("b");
+    expect(text(el, ".chosen")).toBe("b");
+    expect(el.querySelectorAll("li").length).toBe(3);
   });
 
   it("reports what happened with ordinary DOM events", () => {
