@@ -4,8 +4,8 @@ import { render, flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
 import { RenderedHost } from "../src/templates/RenderedHost";
 import { captureErrors, mount, settle, text } from "./helpers";
-import { RefConnected } from "../src/templates/RefConnected";
-import { SvgShapes } from "../src/templates/SvgShapes";
+import { RefConnected, type RefConnectedProps } from "../src/templates/RefConnected";
+import { SvgShapes, type SvgShapesProps } from "../src/templates/SvgShapes";
 import { RefInRendered } from "../src/templates/RefInRendered";
 import { RefParent } from "../src/templates/RefParent";
 void [RefInRendered, RefParent];
@@ -589,7 +589,7 @@ describe("re-rendering", () => {
   });
 
   it("runs a ref's callback once its element is in the page, a template deeper too", async () => {
-    const el = mount<RefConnected & HTMLElement>("x-ref-connected");
+    const el = mount<RefConnected & RefConnectedProps & HTMLElement>("x-ref-connected");
     await settle();
     el.open = true;
     await settle();
@@ -597,7 +597,7 @@ describe("re-rendering", () => {
   });
 
   it("draws SVG content as SVG elements, and draws it again when it changes", async () => {
-    const el = mount<SvgShapes & HTMLElement>("x-svg-shapes", (e) => (e.shapes = `<rect width="5" height="5"></rect>`));
+    const el = mount<SvgShapes & SvgShapesProps & HTMLElement>("x-svg-shapes", (e) => (e.shapes = `<rect width="5" height="5"></rect>`));
     await settle();
     const rect = el.querySelector("svg > rect");
     expect(rect?.namespaceURI).toBe("http://www.w3.org/2000/svg");

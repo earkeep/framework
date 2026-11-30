@@ -1,5 +1,6 @@
 /** Edge cases of the wiring analysis (src/vite/analyze.ts), run on a Project directly instead of through vite build. */
 import { describe, it, expect, afterAll } from "vitest";
+import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "../../src/vite/analyze.ts";
 import { cleanup, writeProject, type Files } from "./helpers.ts";
@@ -35,6 +36,17 @@ function analyze(files: Files, drop: string[] = []) {
 }
 
 describe("files and tokens", () => {
+  it("goes on with its own settings when the project's tsconfig.json cannot be read", () => {
+    const root = writeProject({ ...base, "tsconfig.json": "{}" });
+    chmodSync(join(root, "tsconfig.json"), 0o000);
+    try {
+      const project = new Project(root, options);
+      expect(project.analysis().components.map((c) => c.tag)).toContain("x-hello-app");
+    } finally {
+      chmodSync(join(root, "tsconfig.json"), 0o644);
+    }
+  });
+
   it("reads the project's tsconfig.json", () => {
     const { analysis } = analyze({ "tsconfig.json": JSON.stringify({ compilerOptions: { strict: false, experimentalDecorators: true } }) });
     expect(analysis.errors).toEqual([]);

@@ -19,7 +19,7 @@ export function installRenderHooks(timeout: number) {
   const warnings: string[] = [];
   const pending = new Set<Promise<unknown>>();
   let failed = false;
-  let finish: () => void = () => {};
+  let finish!: () => void;
   const finished = new Promise<void>((resolve) => (finish = resolve));
 
   const pathOf = (el: Element | null | undefined): string => {

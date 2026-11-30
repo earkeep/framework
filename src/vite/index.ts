@@ -297,6 +297,9 @@ function depsCode(list: DepSpec[], props: string): string {
           return `c.lazy(${JSON.stringify(d.token)})`;
         case "factory":
           return `c.factory(${JSON.stringify(d.token)})`;
+        // Never reached: every caller leaves out recipes with an unresolved dependency, and the analysis
+        // reports a provider's as an error before any code is written. A guard against a caller that forgets.
+        /* v8 ignore next 2 */
         case "unresolved":
           throw new Error(`unresolved dependency ${d.text} has no code`);
       }
@@ -628,8 +631,6 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
     if (ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && local.has(node.tag.text) && !node.typeArguments) {
       const tpl = node.template;
       const strings = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.text] : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
-      const raw = ts.isNoSubstitutionTemplateLiteral(tpl) ? [tpl.rawText] : [tpl.head.rawText, ...tpl.templateSpans.map((s) => s.literal.rawText)];
-      if (raw.some((r) => r === undefined) || strings.some((s) => s === undefined)) return void ts.forEachChild(node, visit);
       let planned;
       try {
         planned = planMarkup(scan(strings));

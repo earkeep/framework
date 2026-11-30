@@ -243,3 +243,50 @@ export default defineConfig({
     expect(readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
   }, 60_000);
 });
+
+describe("a renderer whose browser misbehaves", () => {
+  /** A page that sends one script request through the renderer's route, and whose every way out fails. */
+  function fakeBrowser(opts: { newPage?: () => Promise<unknown> } = {}) {
+    const fail = (what: string) => () => Promise.reject(new Error(`${what} failed`));
+    let handler: ((route: unknown) => Promise<unknown>) | null = null;
+    const route = {
+      request: () => ({
+        url: () => "http://page.test/app.js",
+        isNavigationRequest: () => false,
+        frame: () => null,
+        resourceType: () => "script",
+        method: () => "GET",
+        headers: () => ({}),
+        postDataBuffer: () => null,
+      }),
+      abort: fail("abort"),
+    };
+    const page = {
+      route: async (_pattern: string, h: (route: unknown) => Promise<unknown>) => void (handler = h),
+      mainFrame: () => ({}),
+      goto: async () => void (await handler!(route)),
+      evaluate: async () => ({ ok: false, errors: ["did not render"], warnings: [] }),
+      close: fail("page close"),
+    };
+    const context = { newPage: opts.newPage ?? (async () => page), close: fail("context close") };
+    return { newContext: async () => context, contexts: () => [context], close: fail("browser close") };
+  }
+  // The upstream refuses connections, so the script's fetch fails.
+  const request = { url: "http://page.test/", upstream: "http://127.0.0.1:9/", html: "<p>as sent</p>" };
+
+  it("answers with the page as it was sent, though the page and its context fail to close", async () => {
+    const renderer = new Renderer(fakeBrowser() as never, null, {});
+    const result = await renderer.render(request);
+    expect(result).toMatchObject({ ok: false, html: "<p>as sent</p>", errors: ["did not render"] });
+    await expect(renderer.close()).resolves.toBeUndefined();
+  });
+
+  it("keeps rendering one page at a time with a browser process, after a render that failed", async () => {
+    let opened = 0;
+    const browser = fakeBrowser({ newPage: () => (opened++ === 0 ? Promise.reject(new Error("no page")) : fakeBrowser().newContext().then((c) => (c as { newPage(): Promise<unknown> }).newPage())) });
+    const renderer = new Renderer(browser as never, { kill: () => true } as never, {});
+    await expect(renderer.render(request)).rejects.toThrow("no page");
+    await expect(renderer.render(request)).resolves.toMatchObject({ ok: false });
+    await renderer.close();
+  });
+});

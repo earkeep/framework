@@ -3,7 +3,7 @@
  * mismatches of every kind, value types, compiled templates with thunks, and scanner states.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { html, css, styleMap, unsafeHTML, repeat, render, unrender, compiled, htmlCompiled, planStrings } from "../../../src/template.ts";
+import { html, css, styleMap, unsafeHTML, repeat, render, unrender, compiled, htmlCompiled, planStrings, createRef } from "../../../src/template.ts";
 import { scan, ScanError } from "../../../src/scan.ts";
 import { reactive } from "../../../src/reactivity.ts";
 import { flushRenders } from "../../../src/scheduler.ts";
@@ -297,5 +297,35 @@ describe("removing what was rendered", () => {
     // Rendering again starts fresh.
     render(html`<p>${"three"}</p>`, el, options);
     expect(shown(el)).toBe("<p>three</p>");
+  });
+});
+
+describe("refs in nested templates", () => {
+  it("moves a ref inside a nested template to its new holder once the outer part is set", () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const first = createRef<HTMLElement>();
+    const second = createRef<HTMLElement>();
+    const view = (ref: typeof first) => html`<div>${html`<i ref=${ref}></i>`}</div>`;
+    render(view(first), el, options);
+    const i = el.querySelector("i");
+    expect(first.value).toBe(i);
+    render(view(second), el, options);
+    expect([first.value, second.value]).toEqual([null, i]);
+  });
+});
+
+describe("refs bound to a thunk", () => {
+  it("moves the ref at once when its thunk re-runs on its own", async () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const first = createRef<HTMLElement>();
+    const second = createRef<HTMLElement>();
+    const state = reactive({ ref: first });
+    const plan = planStrings(["<i ref=", "></i>"]);
+    render(htmlCompiled(compiled(plan.html, plan.parts, plan.single, [1]), [() => state.ref]), el, options);
+    const i = el.querySelector("i");
+    expect(first.value).toBe(i);
+    state.ref = second;
+    await flushRenders();
+    expect([first.value, second.value]).toEqual([null, i]);
   });
 });

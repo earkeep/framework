@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { GlobalKeys } from "../src/events/GlobalKeys";
+import { GlobalKeys, type GlobalKeysProps } from "../src/events/GlobalKeys";
 import { mount, settle } from "./helpers";
 
 void GlobalKeys;
@@ -8,7 +8,7 @@ describe("document and window events bound in a template", () => {
   afterEach(() => document.body.replaceChildren());
 
   it("hears the document's and the window's events while the part is drawn", async () => {
-    const el = mount<GlobalKeys & HTMLElement>("x-global-keys");
+    const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     window.dispatchEvent(new Event("resize"));
@@ -17,7 +17,7 @@ describe("document and window events bound in a template", () => {
   });
 
   it("stops hearing them when the part is no longer drawn", async () => {
-    const el = mount<GlobalKeys & HTMLElement>("x-global-keys");
+    const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     el.listening = false;
     await settle();
@@ -28,7 +28,7 @@ describe("document and window events bound in a template", () => {
   });
 
   it("stops hearing them when the element leaves the page, and not while it is moved", async () => {
-    const el = mount<GlobalKeys & HTMLElement>("x-global-keys");
+    const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     // Moved within the page: still listening.
     const other = document.createElement("div");

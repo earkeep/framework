@@ -108,15 +108,18 @@ describe("UI elements", () => {
   it.skipIf(navigator.userAgent.includes("HappyDOM"))("keeps accessors set before the element's module loaded, in the order set", async () => {
     // A tag of its own, defined only after the host has set it up, as an
     // element whose module comes in late (a lazy template's) is.
-    const el = document.createElement("x-late-picker-upgraded") as HTMLElement & { options: string[]; value: string };
+    const el = document.createElement("x-late-picker-upgraded") as HTMLElement & { options: string[]; value: string; note: string };
     el.options = ["a", "b", "c"];
     el.value = "b";
+    // A property the class has no setter for stays as it was set.
+    el.note = "kept";
     document.body.append(el);
     customElements.define("x-late-picker-upgraded", class extends LatePicker {});
     await flush();
     expect(el.value).toBe("b");
     expect(text(el, ".chosen")).toBe("b");
     expect(el.querySelectorAll("li").length).toBe(3);
+    expect(Object.hasOwn(el, "note") && el.note).toBe("kept");
   });
 
   it("reports what happened with ordinary DOM events", () => {

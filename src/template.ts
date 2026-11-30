@@ -12,7 +12,7 @@ import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { flushNow, flushRenders, noteRendered, reportError, scheduleFlush } from "./scheduler.ts";
 import { isServerRender, PendingTaskEvent } from "./ssr.ts";
-import { HOT, SERVER_RENDER } from "./flags.ts";
+import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Plan {
@@ -192,10 +192,6 @@ function loadElements(elements: Record<string, () => Promise<unknown>>) {
 }
 
 const lazyOf = (result: TemplateResult) => result.strings.lazy;
-
-/** Development builds check more; Vite replaces this with false in production. */
-// @ts-ignore: import.meta.env is Vite's; outside Vite it is undefined and checks stay on.
-const DEV: boolean = import.meta.env?.DEV !== false;
 
 /** Called by code the Vite plugin generates in place of an `html` tagged template. */
 export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Template {

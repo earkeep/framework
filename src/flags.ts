@@ -10,3 +10,7 @@ export const SERVER_RENDER: boolean = import.meta.env?.EARKEEP_SERVER_RENDER !==
 /** On in the dev server only: builds leave hot updates out. */
 // @ts-ignore: import.meta.env is Vite's.
 export const HOT: boolean = import.meta.env?.EARKEEP_HOT !== false;
+
+/** Development builds check more; Vite replaces this with false in production. */
+// @ts-ignore: import.meta.env is Vite's; outside Vite it is undefined and checks stay on.
+export const DEV: boolean = import.meta.env?.DEV !== false;

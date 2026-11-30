@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { assignedNodes, given } from "@earkeep/framework";
-import { SlotCard } from "../src/slots/SlotCard";
-import { SlotParent } from "../src/slots/SlotParent";
+import { SlotCard, type SlotCardProps } from "../src/slots/SlotCard";
+import { SlotParent, type SlotParentProps } from "../src/slots/SlotParent";
 import { SlotRelay } from "../src/slots/SlotRelay";
-import { SlotSwitch } from "../src/slots/SlotSwitch";
+import { SlotSwitch, type SlotSwitchProps } from "../src/slots/SlotSwitch";
 import { mount, settle } from "./helpers";
 
 // Referenced so the modules load and define their elements.
@@ -50,7 +50,7 @@ describe("slots in light DOM", () => {
   });
 
   it("keeps a parent template's parts updating among the slotted content", async () => {
-    const parent = mount<SlotParent & HTMLElement>("x-slot-parent", (el) => {
+    const parent = mount<SlotParent & SlotParentProps & HTMLElement>("x-slot-parent", (el) => {
       el.title = "First";
       el.body = "One";
     });
@@ -67,7 +67,7 @@ describe("slots in light DOM", () => {
   });
 
   it("puts the same nodes back when a slot is drawn again", async () => {
-    const el = card(`<p class="given">Body</p>`) as SlotCard & HTMLElement;
+    const el = card(`<p class="given">Body</p>`) as SlotCard & SlotCardProps & HTMLElement;
     await settle();
     const given = el.querySelector(".given");
     el.open = false;
@@ -79,7 +79,7 @@ describe("slots in light DOM", () => {
   });
 
   it("says what a slot holds, and tells when it changes", async () => {
-    const el = card(`<b slot="title">T</b>`) as SlotCard & HTMLElement;
+    const el = card(`<b slot="title">T</b>`) as SlotCard & SlotCardProps & HTMLElement;
     await settle();
     const slot = el.body.value!;
     expect(slot.isConnected).toBe(false);
@@ -94,7 +94,7 @@ describe("slots in light DOM", () => {
   });
 
   it("keeps what a parent's part straight in a slot shows next to it when the slot is filled again", async () => {
-    const sw = mount<SlotSwitch & HTMLElement>("x-slot-switch");
+    const sw = mount<SlotSwitch & SlotSwitchProps & HTMLElement>("x-slot-switch");
     await settle();
     expect(sw.querySelector(".body > p.a")).not.toBeNull();
     sw.which = "b";
