@@ -419,7 +419,8 @@ class Analyzer {
 
   private component(cls: ClassInfo): ComponentInfo | null {
     const fb = this.frameworkBase(cls);
-    if (!fb) return null;
+    // An abstract class is a base for elements, not an element: it gets no tag and is not defined.
+    if (!fb || cls.abstract) return null;
     const node = cls.node;
     const tagMember = node.members.find(
       (m): m is ts.PropertyDeclaration =>

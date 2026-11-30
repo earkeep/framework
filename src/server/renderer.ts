@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { chromium, type Browser, type BrowserContext, type Route } from "playwright-core";
-import { installRenderHooks, serializeDocument, type PageOutcome } from "./page.ts";
+import { installRenderHooks, renderOutcome, serializeDocument, type PageOutcome } from "./page.ts";
 
 export type BrowserName = "lightpanda" | "chrome";
 
@@ -41,12 +41,19 @@ export interface RenderResult extends PageOutcome {
 }
 
 const FORWARDED = ["cookie", "authorization", "accept-language", "user-agent"];
+/**
+ * Chrome's local network access checks would block every request from the rendered page to an allowed host
+ * on a loopback or private address (an internal API, assets on the same machine), since the page it renders
+ * counts as public. The renderer's own allow list decides which hosts a page may reach, so they are off.
+ */
+const CHROME_NETWORK_FLAGS =
+  "--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults";
 const DROPPED_RESPONSE_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"]);
 
 export async function createRenderer(options: RendererOptions = {}): Promise<Renderer> {
   const name = options.browser ?? "lightpanda";
   if (name === "chrome") {
-    const browser = await chromium.launch({ channel: "chrome", headless: true });
+    const browser = await chromium.launch({ channel: "chrome", headless: true, args: [CHROME_NETWORK_FLAGS] });
     return new Renderer(browser, null, options);
   }
   const port = await freePort();
@@ -149,9 +156,7 @@ export class Renderer {
         }
       });
       await page.goto(request.url, { waitUntil: "commit", timeout });
-      const outcome = (await page.evaluate(
-        () => (window as unknown as { __earkeepRender?: Promise<PageOutcome> }).__earkeepRender ?? { ok: false, errors: ["The render hooks did not run"], warnings: [] },
-      )) as PageOutcome;
+      const outcome = await page.evaluate(renderOutcome);
       if (!outcome.ok) return { ...outcome, html: request.html, preload: [] };
       const html = await page.evaluate(serializeDocument, ["script[data-earkeep-renderer]", ...(this.#options.strip ?? [])]);
       return { ...outcome, html, preload };

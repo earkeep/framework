@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { storyState } from "./page.ts";
 
 export interface ScreenshotOptions {
   /** "<title>/<story>", e.g. "Components/Todo list/WithItems". */
@@ -32,8 +33,8 @@ export async function screenshot(options: ScreenshotOptions): Promise<string> {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${port}${route}?${params}`);
-    await page.waitForFunction(() => document.documentElement.dataset.earkeepStory, null, { timeout: 30_000 });
-    if ((await page.evaluate(() => document.documentElement.dataset.earkeepStory)) !== "ready") {
+    await page.waitForFunction(storyState, null, { timeout: 30_000 });
+    if ((await page.evaluate(storyState)) !== "ready") {
       throw new Error(`Could not render ${options.story}: ${(await page.textContent("body"))?.trim() ?? ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
     }
     const slug = options.story.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();

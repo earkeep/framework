@@ -30,11 +30,12 @@ function tagOf(view: ComponentClass): string {
 
 /** Render a view element with a mock ViewModel. The mock is made observable. */
 export function render<VM extends object, P extends object>(view: ViewElementClass<VM, P>, vm: VM, props?: P): HTMLElement {
+  const tag = tagOf(view);
   const host = document.createElement("div");
   document.body.append(host);
   const token = metaOf(view)!.token!;
   override(host, [{ token, value: observeMock(vm), __binding: true }]);
-  const el = document.createElement(tagOf(view));
+  const el = document.createElement(tag);
   Object.assign(el, props ?? {});
   host.append(el);
   return el;

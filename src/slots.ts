@@ -70,12 +70,12 @@ function rangeNodes(p: Placed): Node[] {
   return out;
 }
 
-/** Whether `node` is in the range, or inside a node of it. */
-function inRange(p: Placed, node: Node): boolean {
-  if (node === p.start || node === p.end || !p.start.parentNode) return node === p.start || node === p.end;
-  const after = p.start.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
-  const before = node.compareDocumentPosition(p.end) & Node.DOCUMENT_POSITION_FOLLOWING;
-  return !!after && !!before;
+/** Whether `node` is between `start` and `end`, or inside a node between them, or one of them. In
+ * two trees (a range held out of the page) it is not: the order a browser gives them is arbitrary. */
+function between(start: Node, end: Node, node: Node): boolean {
+  const from = start.compareDocumentPosition(node);
+  if (from & Node.DOCUMENT_POSITION_DISCONNECTED) return false;
+  return node === start || node === end || (!!(from & Node.DOCUMENT_POSITION_FOLLOWING) && !!(node.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING));
 }
 
 /** A given node as it is in the page: a slot passed on (re-projection), once
@@ -106,15 +106,14 @@ export class LightSlots {
     for (const n of this.nodes) {
       if (n === node || n.contains(node)) return true;
       const p = n instanceof HTMLSlotElement ? placed.get(n) : undefined;
-      if (p && inRange(p, node)) return true;
+      if (p && between(p.start, p.end, node)) return true;
     }
-    // A child added outside the element's rendered content, not yet assigned.
+    // A child added outside the element's rendered content, not yet assigned: under one of its own
+    // children that is not part of its drawing.
     const range = renderedRange(this.host);
-    if (!range) return false;
     let child: Node | null = node;
     while (child && child.parentNode !== this.host) child = child.parentNode;
-    if (!child || child === range[0] || child === range[1]) return false;
-    return !(range[0].compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING && child.compareDocumentPosition(range[1]) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!range && !!child && !between(range[0], range[1], child);
   }
 
   /** The slots the element's templates drew: those placed whose markers are
@@ -146,14 +145,17 @@ export class LightSlots {
       const p = placed.get(slot);
       if (!p || p.fallback) continue;
       const nodes: Node[] = [];
-      for (let n = p.start.nextSibling; n && n !== p.end; n = n.nextSibling) {
+      let n = p.start.nextSibling;
+      for (; n && n !== p.end; n = n.nextSibling) {
         const passed = n.nodeType === 8 ? slotAt.get(n as Comment) : undefined;
         if (passed) {
           nodes.push(passed);
           n = placed.get(passed)!.end;
         } else nodes.push(n);
       }
-      now.set(slot, nodes);
+      // Its markers taken out one by one (the slot was a part's whole drawing, now gone): nothing
+      // between them to read, so it holds what it was last given.
+      now.set(slot, n ? nodes : (assigned.get(slot) ?? []));
     }
     if (!now.size) return;
     const out: Node[] = [];
@@ -199,8 +201,11 @@ export class LightSlots {
         if (!list) groups.set(slot, (list = []));
         list.push(node);
       } else {
-        // No slot takes it: out of the page, as a shadow root renders it not.
-        for (const n of expand(node)) n.parentNode?.removeChild(n);
+        // No slot takes it: out of the page, as a shadow root renders it not. A slot passed on goes with
+        // its markers and content held together, so drawn again it is found between them.
+        const nodes = expand(node);
+        if (nodes.length > 1) document.createDocumentFragment().append(...nodes);
+        else nodes[0].parentNode?.removeChild(nodes[0]);
       }
     }
     for (const slot of slots) {

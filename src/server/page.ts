@@ -177,6 +177,16 @@ export function installRenderHooks(timeout: number) {
   });
 }
 
+/** The outcome the render hooks resolve with, or a failure when they did not run. */
+export function renderOutcome(): Promise<PageOutcome> | PageOutcome {
+  return (window as unknown as { __earkeepRender?: Promise<PageOutcome> }).__earkeepRender ?? { ok: false, errors: ["The render hooks did not run"], warnings: [] };
+}
+
+/** How the gallery's single story view ended up: "ready", "error", or undefined while it renders. */
+export function storyState(): string | undefined {
+  return document.documentElement.dataset.earkeepStory;
+}
+
 /** The rendered document as HTML, with shadow roots as declarative shadow DOM. */
 export function serializeDocument(strip: string[]): string {
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);

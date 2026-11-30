@@ -324,3 +324,14 @@ describe("InjectEvent", () => {
     expect(event.instance).toBeUndefined();
   });
 });
+
+describe("abstract bases of elements", () => {
+  it("are not defined as elements, while elements extending them are, with the base's props and state", async () => {
+    expect(customElements.get("x-base-counter-chip")).toBeUndefined();
+    const el = mount("x-counter-chip", (e) => e.setAttribute("label", "Likes"));
+    expect(el.querySelector("button")!.textContent).toBe("Likes: 0");
+    el.querySelector("button")!.click();
+    await settle();
+    expect(el.querySelector("button")!.textContent).toBe("Likes: 1");
+  });
+});

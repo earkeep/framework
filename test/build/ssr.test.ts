@@ -1,14 +1,14 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { execFile, execFileSync } from "node:child_process";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import type { AddressInfo } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { build, preview, type PreviewServer } from "vite";
 import earkeep from "../../src/vite/index.ts";
 import { createRenderer, type Renderer } from "../../src/server/renderer.ts";
 import { createRenderProxy } from "../../src/server/proxy.ts";
 import { prerender } from "../../src/server/prerender.ts";
+import { main } from "../../src/cli.ts";
 import { chrome, cleanup, closeChrome, startDev, viteConfig, writeProject } from "./helpers.ts";
 import { files, itemsApi, type Hits } from "./ssr-app.ts";
 
@@ -142,10 +142,44 @@ describe("earkeep prerender", () => {
   });
 
   it("runs from the command line", async () => {
-    const run = promisify(execFile);
-    const { stderr } = await run("node", [join(import.meta.dirname, "../../bin/earkeep.js"), "prerender", "/cli", "--out", join(root, "dist"), "--upstream", upstreamUrl, "--browser", "chrome"]);
-    expect(stderr).toContain("/cli →");
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((m: string) => void errors.push(m));
+    try {
+      expect(await main(["prerender", "/cli", "--out", join(root, "dist"), "--upstream", upstreamUrl, "--browser", "chrome", "--timeout", "10000"])).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(errors.join("\n")).toContain("/cli →");
     expect(strip(readFileSync(join(root, "dist/cli/index.html"), "utf8"))).toContain("Hello nobody");
+  });
+});
+
+describe("earkeep render from the command line", () => {
+  it("listens, renders through the proxy, and stops on SIGINT", async () => {
+    const port = await new Promise<number>((resolve) => {
+      const probe = createServer().listen(0, "127.0.0.1", () => {
+        const { port } = probe.address() as AddressInfo;
+        probe.close(() => resolve(port));
+      });
+    });
+    const handlers = new Map<string, () => void>();
+    vi.spyOn(process, "once").mockImplementation(((event: string, handler: () => void) => (handlers.set(event, handler), process)) as never);
+    const exited = new Promise<void>((resolve) => vi.spyOn(process, "exit").mockImplementation((() => resolve()) as never));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      void main(["render", "--upstream", upstreamUrl, "--listen", `127.0.0.1:${port}`, "--browser", "chrome"]);
+      let html = "";
+      for (let i = 0; i < 100 && !html; i++) {
+        html = await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: "text/html" } }).then((r) => r.text(), () => "");
+        if (!html) await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(strip(html)).toContain("<h1>Items</h1>");
+      expect([...handlers.keys()].sort()).toEqual(["SIGINT", "SIGTERM"]);
+      handlers.get("SIGINT")!();
+      await exited;
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
 

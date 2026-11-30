@@ -164,7 +164,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!options.ssr) return;
       const ssr = options.ssr === true ? {} : options.ssr;
       let renderer: Promise<import("../server/renderer.ts").Renderer> | null = null;
-      server.httpServer?.once("close", () => void renderer?.then((r) => r.close()));
+      // A renderer that failed to start was already reported by the request that started it.
+      server.httpServer?.once("close", () => void renderer?.then((r) => r.close()).catch(() => {}));
       server.middlewares.use(async (req, res, next) => {
         const url = req.url ?? "/";
         const accept = req.headers.accept ?? "";

@@ -17,13 +17,14 @@
   },
   "scripts": {
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json",
     "dev": "vite test/app"
   },
   "dependencies": {
     "parse5": "^8.1.0",
-    "typescript": "5.9.3",
-    "playwright-core": "^1.65.1"
+    "playwright-core": "^1.65.1",
+    "typescript": "5.9.3"
   },
   "peerDependencies": {
     "vite": "^8.0.0"
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@types/node": "^24.19.4",
     "@vitest/browser-playwright": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "happy-dom": "^21.0.4",
     "playwright": "^1.65.1",
     "vite": "^8.4.0",

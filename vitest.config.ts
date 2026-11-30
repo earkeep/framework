@@ -3,6 +3,13 @@ import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
   test: {
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.d.ts"],
+      reporter: ["text", "json-summary"],
+      reportOnFailure: true,
+    },
     projects: [
       // The black-box suite in happy-dom.
       "test/app/vite.config.ts",

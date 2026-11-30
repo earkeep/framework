@@ -72,8 +72,8 @@ export async function main(argv: string[]): Promise<number> {
       };
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
-      await new Promise(() => {});
-      return 0;
+      // Serve until a signal ends the process.
+      return new Promise<number>(() => {});
     }
     case "prerender": {
       if (!args.positional.length) throw new Error(`earkeep prerender needs at least one route.\n\n${USAGE}`);

@@ -259,7 +259,12 @@ const SHORTCUTS: [string, string][] = [
   ["?", "These shortcuts"],
 ];
 
-export function startGallery(config: GalleryConfig) {
+/** The part of Vite's HMR client the gallery listens on. */
+export interface HotChannel {
+  on(event: string, cb: () => void): void;
+}
+
+export function startGallery(config: GalleryConfig, hot: HotChannel | undefined = (import.meta as unknown as { hot?: HotChannel }).hot) {
   if (!document.getElementById("earkeep-gallery-style")) {
     const style = document.createElement("style");
     style.id = "earkeep-gallery-style";
@@ -271,7 +276,7 @@ export function startGallery(config: GalleryConfig) {
   gallery.show();
   onStoriesChange(() => gallery.storiesChanged());
   addEventListener("popstate", () => gallery.show());
-  const hot = (import.meta as unknown as { hot?: { on(event: string, cb: () => void): void } }).hot;
+  // The Vite plugin sends this when a file in .earkeep/ changes.
   hot?.on("earkeep:annotations", () => void gallery.loadAnnotations());
   return gallery;
 }

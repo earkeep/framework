@@ -8,6 +8,13 @@ import earkeep, { type EarkeepOptions } from "../../src/vite/index.ts";
 
 export const framework = fileURLToPath(new URL("../../src/", import.meta.url));
 
+/** The node_modules that holds vite: the package's own when it is developed
+ * on its own, the workspace root's when a monorepo holds it (npm hoists). */
+export const nodeModules = (() => {
+  const vite = fileURLToPath(import.meta.resolve("vite"));
+  return vite.slice(0, vite.lastIndexOf("/node_modules/") + "/node_modules".length);
+})();
+
 export type Files = Record<string, string>;
 
 const dirs: string[] = [];
