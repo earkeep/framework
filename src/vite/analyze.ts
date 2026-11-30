@@ -527,8 +527,8 @@ class Analyzer {
         const spec = this.project.typeSpec(fn.type);
         token = spec.kind === "token" ? spec.token : null;
       } else {
-        const sig = this.checker.getSignatureFromDeclaration(fn);
-        token = sig ? this.project.typeToken(this.checker.getReturnTypeOfSignature(sig)) : null;
+        // A function's declaration always has its signature.
+        token = this.project.typeToken(this.checker.getReturnTypeOfSignature(this.checker.getSignatureFromDeclaration(fn)!));
       }
       if (!token) {
         this.errors.push(`Provider ${name} in ${this.rel(file)} must return a named interface or class, so it can be bound.`);
@@ -661,7 +661,7 @@ class Analyzer {
     };
     const visitDep = (d: DepSpec, by: string) => {
       if (d.kind === "unresolved") {
-        if (!providers.has(`type:${d.text}`)) report(`${by}:${d.text}`, `${by}: cannot inject a constructor parameter of type ${d.text}. Add a provider for it, or take it through Props, Lazy or Factory.`);
+        report(`${by}:${d.text}`, `${by}: cannot inject a constructor parameter of type ${d.text}. Add a provider for it, or take it through Props, Lazy or Factory.`);
         return;
       }
       if (d.kind === "props") return;

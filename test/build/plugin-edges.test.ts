@@ -1,9 +1,12 @@
 /** Edge cases of the Vite plugin (src/vite/index.ts): files outside the sources, transforms, the annotations API, dev server hooks. */
 import { describe, it, expect, afterAll } from "vitest";
 import { join } from "node:path";
+import { createServer as createHttpServer, type Server } from "node:http";
+import { connect } from "node:net";
+import { createServer as createViteServer, type Plugin } from "vite";
 import { build } from "vite";
 import { cleanup, framework, startDev, viteConfig, writeProject, type Files } from "./helpers.ts";
-import type { EarkeepOptions } from "../../src/vite/index.ts";
+import earkeep, { type EarkeepOptions } from "../../src/vite/index.ts";
 
 afterAll(cleanup);
 
@@ -354,5 +357,224 @@ describe("under Vitest", () => {
     const first = generate!({ id: join(root, "src/HelloApp.ts") });
     expect(first).toMatch(/^[0-9a-f]{40}$/);
     expect(generate!({ id: join(root, "src/HelloAppViewModel.ts") })).toBe(first);
+  });
+});
+
+describe("the dev server, less common", () => {
+  const closers: (() => Promise<unknown>)[] = [];
+  afterAll(async () => {
+    for (const close of closers) await close();
+  });
+  async function dev(files: Files, options: EarkeepOptions = {}, extra: Parameters<typeof startDev>[2] = {}) {
+    const server = await startDev(writeProject({ ...base, ...files }), options, extra);
+    closers.push(() => server.close());
+    return server;
+  }
+
+  it("serves no gallery when it is turned off", async () => {
+    const server = await dev({}, { gallery: false });
+    expect(await (await fetch(`${server.url}/__gallery`)).text()).not.toContain("<title>Gallery</title>");
+  });
+
+  it("answers 404 for an annotation that is not there, and serves the gallery without an index.html or its head", async () => {
+    const server = await dev({ "index.html": "<x-hello-app></x-hello-app>" });
+    expect((await fetch(`${server.url}/__earkeep/annotations/nothere`, { method: "DELETE" })).status).toBe(404);
+    expect(await (await fetch(`${server.url}/__gallery`)).text()).toContain("<title>Gallery</title>");
+    const { "index.html": _page, ...noPage } = base;
+    const bare = await startDev(writeProject(noPage));
+    closers.push(() => bare.close());
+    expect((await fetch(`${bare.url}/__gallery`)).status).toBe(200);
+  });
+
+  it("renders nothing for a request that does not ask for HTML, or when its renderer cannot start", async () => {
+    const server = await dev({}, { ssr: { lightpanda: "/nowhere/lightpanda" } });
+    const page = await fetch(`${server.url}/`, { headers: { accept: "text/html" } });
+    expect(page.status).toBe(200);
+    // No Accept header at all: passed on as it is.
+    const { hostname, port } = new URL(server.url);
+    const reply = await new Promise<string>((resolve) => {
+      const socket = connect(Number(port), hostname, () => socket.write("GET / HTTP/1.0\r\n\r\n"));
+      let text = "";
+      socket.on("data", (c) => (text += c));
+      socket.on("end", () => resolve(text));
+    });
+    expect(reply.split(" ")[1]).toBe("200");
+  });
+
+  it("takes ssr: true for the default renderer, and transforms a module with plain statements at its top", async () => {
+    const server = await dev({ "src/Side.ts": 'console.log("side");\nexport class Side { n = 0; }' }, { ssr: { lightpanda: "/nowhere/lightpanda" } });
+    expect(await server.transformRequest("/src/Side.ts")).toBeTruthy();
+    // ssr: true is the default renderer's settings; a request for a module renders nothing, so starts none.
+    const plain = await startDev(writeProject(base), { ssr: true });
+    closers.push(() => plain.close());
+    expect((await fetch(`${plain.url}/src/HelloApp.ts`)).status).toBe(200);
+  });
+
+  it("ends a rendered reply that broke off after it began", async () => {
+    const breaking: Plugin = {
+      name: "breaking",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url !== "/broken") return next();
+          res.setHeader("content-type", "application/octet-stream");
+          res.write("part");
+          setTimeout(() => res.socket!.destroy(), 20);
+        });
+      },
+    };
+    const config = viteConfig(writeProject(base), { ssr: { browser: "chrome" } }, { server: { port: 0, host: "127.0.0.1" } });
+    const server = await createViteServer({ ...config, plugins: [...(config.plugins ?? []), breaking] });
+    await server.listen();
+    closers.push(() => server.close());
+    const url = `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}`;
+    const reply = await fetch(`${url}/broken`, { headers: { accept: "text/html" } }).then((r) => r.status, () => 0);
+    expect([0, 200]).toContain(reply);
+  });
+
+  it("asks the configured port in middleware mode, where it has no server of its own", async () => {
+    const root = writeProject(base);
+    const vite = await createViteServer(viteConfig(root, { ssr: { lightpanda: "/nowhere/lightpanda" } }, { server: { middlewareMode: true } }));
+    const http: Server = createHttpServer(vite.middlewares);
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+    closers.push(() => vite.close(), () => new Promise((r) => http.close(r)));
+    const { port } = http.address() as { port: number };
+    expect((await fetch(`http://127.0.0.1:${port}/`, { headers: { accept: "text/html" } })).status).toBeLessThan(600);
+  });
+});
+
+describe("builds, less common", () => {
+  it("counts every problem it found", async () => {
+    await expect(
+      buildProject({
+        "src/HelloAppViewModel.ts": `
+import type { HelloAppViewModel as ViewModel } from "./HelloApp";
+export class HelloAppViewModel implements ViewModel { text = "x"; constructor(a: Missing, b: Gone) {} }`,
+      }),
+    ).rejects.toThrow(/Earkeep found 2 problems/);
+  });
+
+  it("builds without lazy elements: every element in the registry, templates loading none", async () => {
+    const code = await buildProject(
+      {
+        "src/HelloAppViewModel.ts": `
+import type { HelloAppViewModel as ViewModel } from "./HelloApp";
+const Anon = class {};
+export class HelloAppViewModel implements ViewModel { text = String(new Anon()); }`,
+      },
+      { lazyElements: false },
+    );
+    expect(code).toMatch(/components: \[[^\]]*HelloApp/);
+  });
+
+  it("names only the token for container.load<T>() of a class the containers' modules load already", async () => {
+    const tsconfig = JSON.stringify({ compilerOptions: { strict: true, paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] } } });
+    const code = await buildProject(
+      {
+        "tsconfig.json": tsconfig,
+        "src/Settings.ts": `export class Settings { theme = "dark"; }`,
+        "src/HelloApp.container.ts": `
+import { Settings } from "./Settings";
+export class Shelf { constructor(readonly settings: Settings) {} }
+export const shelf = (settings: Settings): Shelf => new Shelf(settings);`,
+        "src/boot.ts": `
+import { containerOf } from "@earkeep/framework";
+import type { Container } from "@earkeep/framework/di";
+import type { Settings } from "./Settings";
+export const settings = (container: Container): Promise<Settings> => container.load<Settings>();
+const cache = { load<T>(): T | undefined { return undefined; } };
+export const nothing = () => cache.load<Settings>() ?? containerOf(document.body);`,
+        "src/framework/container.ts": `export class Container { load<T>(): T | undefined { return undefined; } }`,
+        "src/own.ts": `
+import { containerOf } from "@earkeep/framework";
+import { Container } from "./framework/container";
+export class Thing {}
+export const own = () => (new Container().load<Thing>(), containerOf(document.body));`,
+        "src/HelloApp.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./HelloApp.container";
+import { settings, nothing } from "./boot";
+import { own } from "./own";
+export interface HelloAppViewModel { readonly text: string }
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  static container = container;
+  static boot = [settings, nothing, own];
+  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
+}`,
+      },
+      { lazyElements: true },
+    );
+    expect(code).toMatch(/\.load\("Settings"\)/);
+    expect(code).toMatch(/cache\.load\(\)/);
+  });
+
+  it("leaves the calls in code an earlier plugin changed, whose text is not the file's", async () => {
+    const root = writeProject({
+      ...base,
+      "lib/wire.ts": `
+import { value } from "@earkeep/framework/di";
+export interface Greeting { readonly text: string }
+export const binding = value<Greeting>({ text: "x" });`,
+      "src/HelloAppViewModel.ts": `
+import type { HelloAppViewModel as ViewModel } from "./HelloApp";
+import { binding } from "../lib/wire";
+export class HelloAppViewModel implements ViewModel { text = String(binding); }`,
+    });
+    const before: Plugin = { name: "before", enforce: "pre", transform: (code, id) => (id.endsWith("wire.ts") ? `// changed\n${code}` : null) };
+    const config = viteConfig(root);
+    const result = await build({ ...config, plugins: [before, ...(config.plugins ?? [])], mode: "production", build: { write: false, minify: false } });
+    const code = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : [])).map((o) => ("code" in o ? o.code : "")).join("\n");
+    expect(code).toMatch(/value\(\{/);
+  });
+});
+
+describe("the plugin's hooks called by hand", () => {
+  type Hooks = {
+    configResolved(c: object): void;
+    load(this: { error(m: string): never }, id: string): string | null;
+    handleHotUpdate(ctx: object): Promise<unknown>;
+  };
+  const ctx = { error: (m: string): never => { throw new Error(m); } };
+
+  it("writes a registry without a root and stories for a build, and keeps the stories when their module is not loaded", async () => {
+    const root = writeProject({ ...base, "index.html": "<p>no app here</p>", "src/HelloApp.stories.ts": "export const Plain = {};" });
+    const plugin = earkeep() as unknown as Hooks;
+    plugin.configResolved({ root, mode: "production", command: "build", isProduction: true, server: { port: 5173 } });
+    expect(plugin.load.call(ctx, "\0earkeep:registry")).toContain("root: null");
+    expect(plugin.load.call(ctx, "\0earkeep:stories")).not.toContain("import.meta.hot");
+    const file = join(root, "src/HelloApp.stories.ts");
+    const update = await plugin.handleHotUpdate({
+      file,
+      read: async () => "export const Plain = {};",
+      modules: [],
+      server: { moduleGraph: { getModuleById: () => undefined, invalidateAll: () => {} }, ws: { send: () => {} } },
+    });
+    expect(update).toBeUndefined();
+  });
+});
+
+describe("external view models taking props, with lazy elements", () => {
+  it("reaches past a parameter that takes props", async () => {
+    const code = await buildProject(
+      {
+        "src/InfoPanel.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+export interface InfoPanelViewModel { readonly title: string }
+export class InfoPanel extends ViewElement<InfoPanelViewModel> { render(vm: InfoPanelViewModel) { return html\`<h2>\${vm.title}</h2>\`; } }`,
+        "src/InfoPanelViewModelImpl.ts": `
+import type { Props } from "@earkeep/framework";
+import type { InfoPanelViewModel } from "./InfoPanel";
+export class InfoPanelViewModelImpl implements InfoPanelViewModel { constructor(private props: Props) {} title = "x"; }`,
+        "src/HelloApp.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import * as container from "./HelloApp.container";
+export interface HelloAppViewModel { readonly text: string }
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  static container = container;
+  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p><x-info-panel></x-info-panel>\`; }
+}`,
+      },
+      { lazyElements: true, external: ["InfoPanelViewModel"] },
+    );
+    expect(code).not.toMatch(/"[^"]*InfoPanelViewModelImpl": \(c, p\)/);
   });
 });

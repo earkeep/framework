@@ -9,9 +9,10 @@ import { SlotCard } from "../src/slots/SlotCard";
 import { SlotRelay } from "../src/slots/SlotRelay";
 import { SlotMaybe } from "../src/slots/SlotMaybe";
 import { SlotTwice } from "../src/slots/SlotTwice";
+import { TagChip } from "../src/ui/TagChip";
 import { mount, settle } from "./helpers";
 
-void [SlotCard, SlotRelay, SlotMaybe, SlotTwice];
+void [SlotCard, SlotRelay, SlotMaybe, SlotTwice, TagChip];
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -179,5 +180,15 @@ describe("what slots and elements are said to hold", () => {
     const card = mount("x-slot-card", (el) => (el.innerHTML = "just text"));
     expect(given(card).map((n) => n.textContent)).toEqual(["just text"]);
     expect(given(card, "title")).toEqual([]);
+  });
+});
+
+describe("given elements inserted with their element", () => {
+  it("draws the given elements its slots take, and none it holds out", async () => {
+    const card = document.createElement("x-slot-card");
+    card.innerHTML = `<x-tag-chip label="kept"></x-tag-chip><x-tag-chip slot="nope" label="out"></x-tag-chip>`;
+    document.body.append(card);
+    await settle();
+    expect([...card.querySelectorAll("x-tag-chip")].map((c) => c.textContent?.trim())).toEqual(["kept"]);
   });
 });

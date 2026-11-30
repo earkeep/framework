@@ -9,9 +9,9 @@ export default defineConfig({
       exclude: ["src/**/*.d.ts"],
       reporter: ["text", "json-summary"],
       reportOnFailure: true,
-      // Every statement, function and line: what a change adds comes with the test that runs it. Enforced
-      // by the pre-commit hook when the framework changes (.githooks/pre-commit).
-      thresholds: { statements: 100, functions: 100, lines: 100 },
+      // Every statement, branch, function and line: what a change adds comes with the test that runs it.
+      // Enforced by the pre-commit hook when the framework changes (.githooks/pre-commit).
+      thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
     projects: [
       // The black-box suite in happy-dom.

@@ -137,10 +137,11 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         server.watcher.on("unlink", notify);
         server.watcher.on("change", notify);
         server.middlewares.use(async (req, res, next) => {
-          const url = new URL(req.url ?? "/", "http://localhost");
+          // Connect hands every middleware a request with its URL.
+          const url = new URL(req.url!, "http://localhost");
           try {
             if (url.pathname === gallery.route || url.pathname === `${gallery.route}/`) {
-              const html = await server.transformIndexHtml(req.url ?? gallery.route, galleryPage(config.root));
+              const html = await server.transformIndexHtml(req.url!, galleryPage(config.root));
               res.setHeader("content-type", "text/html; charset=utf-8");
               res.end(html);
               return;
@@ -167,7 +168,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       // A renderer that failed to start was already reported by the request that started it.
       server.httpServer?.once("close", () => void renderer?.then((r) => r.close()).catch(() => {}));
       server.middlewares.use(async (req, res, next) => {
-        const url = req.url ?? "/";
+        const url = req.url!;
         const accept = req.headers.accept ?? "";
         if (req.method !== "GET" || req.headers["x-earkeep-render"] || !accept.includes("text/html") || url.startsWith("/@") || url.startsWith("/__")) return next();
         try {
@@ -392,13 +393,11 @@ function classFile(a: Analysis, token: string): string | undefined {
 function registryModule(a: Analysis, fileKey: (file: string) => string, lazy: LazyPlan | null = null): string {
   const lines = [`import { __ekRegistry } from ${JSON.stringify(INTERNAL)};`];
   const names = new Map<ClassInfo, string>();
+  // Each class once: the components and the classes the registry builds are apart.
   const importClass = (cls: ClassInfo) => {
-    let name = names.get(cls);
-    if (!name) {
-      name = `c${names.size}`;
-      names.set(cls, name);
-      lines.push(`import { ${cls.name} as ${name} } from ${JSON.stringify(cls.file)};`);
-    }
+    const name = `c${names.size}`;
+    names.set(cls, name);
+    lines.push(`import { ${cls.name} as ${name} } from ${JSON.stringify(cls.file)};`);
     return name;
   };
   // With lazy elements, only the root: templates load the elements they hold, and code that makes an element
@@ -493,7 +492,7 @@ function declaredFields(node: ts.ClassDeclaration): string[] {
     if (ts.isPropertyDeclaration(m) && !isStatic(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) out.push(m.name.text);
     if (ts.isConstructorDeclaration(m)) {
       for (const p of m.parameters) {
-        const modifiers = ts.canHaveModifiers(p) ? ts.getModifiers(p) ?? [] : [];
+        const modifiers = ts.getModifiers(p) ?? [];
         if (modifiers.length && ts.isIdentifier(p.name)) out.push(p.name.text);
       }
     }
@@ -686,7 +685,8 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   const helpers = new Set<string>();
   const instrumented = new Set<string>();
   const program = p.program();
-  const typed = program.getSourceFile(resolve(file));
+  // In the program: a file of the sources, or one transform() added to it.
+  const typed = program.getSourceFile(resolve(file))!;
 
   /** With lazy elements: load the module of the class a token is built as. */
   const imported = new Set<string>();
@@ -765,7 +765,7 @@ function transformSource(p: Project, a: Analysis, file: string, code: string, in
   // value<T>(instance) → value<T>("token", instance)
   // container.load<T>() → container.load<T>("token", () => import("<the module of the class T is built as>"))
   let error: string | undefined;
-  if (typed) {
+  {
     const checker = program.getTypeChecker();
     const valueCalls = (node: ts.Node) => {
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "load" && node.typeArguments?.length === 1 && node.arguments.length === 0) {

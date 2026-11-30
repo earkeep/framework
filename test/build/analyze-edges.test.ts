@@ -1,6 +1,6 @@
 /** Edge cases of the wiring analysis (src/vite/analyze.ts), run on a Project directly instead of through vite build. */
 import { describe, it, expect, afterAll } from "vitest";
-import { chmodSync } from "node:fs";
+import { chmodSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "../../src/vite/analyze.ts";
 import { cleanup, writeProject, type Files } from "./helpers.ts";
@@ -217,5 +217,86 @@ describe("the root element", () => {
   it("skips custom elements that are not components", () => {
     const { analysis } = analyze({ "index.html": `<html><body><x-other-thing></x-other-thing><x-hello-app></x-hello-app></body></html>` });
     expect(analysis.root?.tag).toBe("x-hello-app");
+  });
+});
+
+describe("less common sources", () => {
+  const vmFile = (name: string, vm: string, ctor: string, imports = "") => `
+import type { ${vm} as ViewModel } from "./${name}";
+${imports}
+export class ${vm} implements ViewModel { text = "x"; constructor(${ctor}) {} }`;
+
+  it("scans from the project's root when the include has no folder of its own", () => {
+    const root = writeProject(base);
+    const project = new Project(root, { ...options, include: "**/*.ts" });
+    expect(project.analysis().components.map((c) => c.tag)).toContain("x-hello-app");
+  });
+
+  it("goes on when a source file it scanned is deleted", () => {
+    const { root, project } = analyze({ "src/Extra.ts": "export const extra = 1;" });
+    unlinkSync(join(root, "src/Extra.ts"));
+    project.changed(join(root, "src/Extra.ts"));
+    expect(project.analysis().errors).toEqual([]);
+  });
+
+  it("reports a parameter of a type it cannot find, once though it is taken twice", () => {
+    const { analysis } = analyze({ "src/HelloAppViewModel.ts": vmFile("HelloApp", "HelloAppViewModel", "a: Missing, b: Missing") });
+    expect(analysis.errors.filter((e) => e.includes("Missing"))).toHaveLength(1);
+  });
+
+  it("reads a type named through a namespace, and Props with no type of its own", () => {
+    const { analysis } = analyze({
+      "src/models.ts": "export class Clock { now = 0; }",
+      "src/HelloAppViewModel.ts": vmFile("HelloApp", "HelloAppViewModel", "clock: models.Clock, props: Props", `import * as models from "./models";\nimport type { Props } from "@earkeep/framework";`),
+    });
+    expect(analysis.errors).toEqual([]);
+    expect(analysis.recipes.get([...analysis.recipes.keys()].find((t) => t.endsWith("HelloAppViewModel"))!)!.deps.map((d) => d.kind)).toEqual(["token", "props"]);
+  });
+
+  it("links one container module to the two views that share it", () => {
+    const { analysis } = analyze({
+      "src/OtherApp.ts": view("OtherApp", "OtherAppViewModel", "", `import * as container from "./HelloApp.container";`),
+      "src/OtherAppViewModel.ts": `
+import type { OtherAppViewModel as ViewModel } from "./OtherApp";
+export class OtherAppViewModel implements ViewModel { text = "other"; }`,
+    });
+    expect([...analysis.containers.values()][0].linkedBy.map((c) => c.cls.name).sort()).toEqual(["HelloApp", "OtherApp"]);
+  });
+
+  it("reports a container module imported by a .ts path that is not there", () => {
+    const { analysis } = analyze({ "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", `import * as container from "./Gone.container.ts";`) });
+    expect(analysis.errors.join("\n")).toMatch(/Gone\.container\.ts/);
+  });
+
+  it("takes a container module that exports nothing as one with no providers", () => {
+    const { analysis } = analyze({ "src/HelloApp.container.ts": "" });
+    expect([...analysis.containers.values()][0].providers).toEqual([]);
+  });
+
+  it("orders stories by the exported names it can read, and finds the root in a page without a body tag", () => {
+    const { analysis } = analyze({
+      "index.html": "<x-hello-app></x-hello-app>",
+      "src/HelloApp.stories.ts": `const pair = { a: {}, b: {} };\nexport const { a } = pair;\nexport const Plain = {};`,
+    });
+    expect(analysis.root?.tag).toBe("x-hello-app");
+    expect(analysis.stories[0].order).toEqual(["Plain"]);
+  });
+
+  it("follows a UI element's default and namespace imports, and a provider that takes props", () => {
+    const { analysis } = analyze({
+      "src/ui/BadgeChip.ts": `
+import { UIElement, html } from "@earkeep/framework";
+import shout from "./shout";
+import * as words from "./words";
+export class BadgeChip extends UIElement { render() { return html\`<b>\${shout(words.hi)}</b><x-not-ours></x-not-ours>\`; } }`,
+      "src/ui/shout.ts": "export default (s: string) => s.toUpperCase();",
+      "src/ui/words.ts": "export const hi = 'hi';",
+      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "<x-badge-chip></x-badge-chip>", `import * as container from "./HelloApp.container";`),
+      "src/HelloApp.container.ts": `
+import type { Props } from "@earkeep/framework";
+export class Settings { theme = "dark"; }
+export const settings = (props: Props): Settings => new Settings();`,
+    });
+    expect(analysis.errors).toEqual([]);
   });
 });
