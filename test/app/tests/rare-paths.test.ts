@@ -218,7 +218,8 @@ describe("containers, less common", () => {
     const outer = document.body.appendChild(document.createElement("div"));
     const inner = outer.appendChild(document.createElement("div"));
     attachContainer(outer, moduleWith({}), reactive({}));
-    expect(() => new ContainerImpl({ element: inner }).require("rare:Missing", null, "a test")).toThrow(/a test needs .*Missing, and nothing provides it/);
+    const below = new ContainerImpl({ element: inner }) as unknown as { require(token: string, requester: null, by: string): unknown };
+    expect(() => below.require("rare:Missing", null, "a test")).toThrow(/a test needs .*Missing, and nothing provides it/);
   });
 
   it("keeps what a provider returns, also when it is not an object", () => {
