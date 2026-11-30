@@ -1,12 +1,12 @@
 import ts from "typescript";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError } from "../scan.ts";
 import { planMarkup } from "./plan.ts";
 import { readFileSync, existsSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
+import { filePath } from "./paths.ts";
 import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
 
 export interface EarkeepOptions {
@@ -54,7 +54,7 @@ const RESOLVED_ELEMENTS = "\0earkeep:elements";
 const RESOLVED_GALLERY = "\0earkeep:gallery";
 const ANNOTATIONS_API = "/__earkeep/annotations";
 const INTERNAL = "@earkeep/framework/internal";
-const FRAMEWORK_SRC = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const FRAMEWORK_SRC = filePath(fileURLToPath(new URL("..", import.meta.url)));
 
 export default function earkeep(options: EarkeepOptions = {}): Plugin {
   let config: ResolvedConfig;
@@ -145,7 +145,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         store = new AnnotationStore(config.root, gallery.annotations);
         server.watcher.add(store.dir);
         const notify = (file: string) => {
-          if (store?.contains(resolve(file))) server.ws.send({ type: "custom", event: "earkeep:annotations" });
+          if (store?.contains(filePath(file))) server.ws.send({ type: "custom", event: "earkeep:annotations" });
         };
         server.watcher.on("add", notify);
         server.watcher.on("unlink", notify);
@@ -267,7 +267,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       const usesLoad = /from\s+["']@earkeep\/framework["']/.test(code) && /\.load\s*</.test(code);
       if (!inSources && !usesValue && !usesLoad) return null;
       if (!inSources) p.addFile(file);
-      if (inSources) shapes.set(resolve(file), classShapes(file, code));
+      if (inSources) shapes.set(filePath(file), classShapes(file, code));
       const result = transformSource(p, p.analysis(), file, code, inSources, {
         compileTemplates: options.compileTemplates ?? true,
         hot: config.command === "serve" && !config.isProduction,
@@ -285,7 +285,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     async handleHotUpdate(ctx) {
       if (!project) return;
-      const file = resolve(ctx.file);
+      const file = filePath(ctx.file);
       project.changed(file);
       if (!file.endsWith(".ts") || !project.includes(file)) return;
       const graph = ctx.server.moduleGraph;
@@ -303,7 +303,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         ctx.server.ws.send({ type: "full-reload" });
         return [];
       }
-      if (a.stories.some((s) => resolve(s.file) === file)) {
+      if (a.stories.some((s) => filePath(s.file) === file)) {
         const stories = graph.getModuleById(RESOLVED_STORIES);
         if (stories) {
           graph.invalidateModule(stories);
@@ -488,7 +488,7 @@ function storiesModule(a: Analysis, hot: boolean): string {
 
 /** The gallery page: the app's stylesheets from index.html, then the gallery. */
 function galleryPage(root: string): string {
-  const index = resolve(root, "index.html");
+  const index = filePath(root, "index.html");
   const source = existsSync(index) ? readFileSync(index, "utf8") : "";
   const head = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(source)?.[1] ?? "";
   const styles = [
@@ -657,7 +657,7 @@ function importedHere(source: ts.SourceFile, file: string, options: ts.CompilerO
     }
     if (!used) continue;
     const target = ts.resolveModuleName(st.moduleSpecifier.text, file, options, ts.sys).resolvedModule?.resolvedFileName;
-    if (target) out.add(resolve(target));
+    if (target) out.add(filePath(target));
   }
   return out;
 }
@@ -708,8 +708,8 @@ function compileTemplates(
             .filter(
               (tag) =>
                 lazy.tagFiles.has(tag) &&
-                resolve(lazy.tagFiles.get(tag)!) !== resolve(file) &&
-                !imported.has(resolve(lazy.tagFiles.get(tag)!)),
+                filePath(lazy.tagFiles.get(tag)!) !== filePath(file) &&
+                !imported.has(filePath(lazy.tagFiles.get(tag)!)),
             )
             .map((tag) => `${JSON.stringify(tag)}: () => import(${JSON.stringify(lazy.tagFiles.get(tag))})`)
         : [];
@@ -758,20 +758,20 @@ function transformSource(
   const instrumented = new Set<string>();
   const program = p.program();
   // In the program: a file of the sources, or one transform() added to it.
-  const typed = program.getSourceFile(resolve(file))!;
+  const typed = program.getSourceFile(filePath(file))!;
 
   /** With lazy elements: load the module of the class a token is built as. */
   const imported = new Set<string>();
   const importClassOf = (token: string) => {
     const target = classFile(a, token);
-    if (!target || resolve(target) === resolve(file) || imported.has(target)) return;
+    if (!target || filePath(target) === filePath(file) || imported.has(filePath(target))) return;
     imported.add(target);
     edits.push({ pos: 0, text: `import ${JSON.stringify(target)};\n` });
   };
 
   if (inSources) {
     const visit = (node: ts.Node) => {
-      if (ts.isClassDeclaration(node) && node.name) instrumentClass(node, a.byFileAndName.get(`${resolve(file)}#${node.name.text}`));
+      if (ts.isClassDeclaration(node) && node.name) instrumentClass(node, a.byFileAndName.get(`${filePath(file)}#${node.name.text}`));
       ts.forEachChild(node, visit);
     };
     const instrumentClass = (node: ts.ClassDeclaration, info: ClassInfo | undefined) => {
@@ -819,7 +819,7 @@ function transformSource(
     };
     visit(source);
 
-    const container = a.containers.get(resolve(file));
+    const container = a.containers.get(filePath(file));
     if (container && options.lazy) {
       for (const pr of container.providers)
         for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
@@ -909,7 +909,7 @@ function transformSource(
       options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
     );
   const swappable = hotSwappable(source, instrumented);
-  if (inSources && options.hot && !a.containers.has(resolve(file)) && swappable) {
+  if (inSources && options.hot && !a.containers.has(filePath(file)) && swappable) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });
   }
   if (inSources && options.hot && instrumented.size) {

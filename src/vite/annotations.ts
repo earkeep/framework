@@ -1,6 +1,7 @@
 /** Annotations from the gallery, one Markdown file each in `.earkeep/`. Deleting a file resolves it. */
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { filePath } from "./paths.ts";
 import { randomBytes } from "node:crypto";
 
 export interface AnnotationInput {
@@ -110,6 +111,7 @@ export class AnnotationStore {
   }
 
   contains(file: string): boolean {
-    return file.startsWith(this.dir + "/") || file === this.dir;
+    const dir = filePath(this.dir);
+    return file.startsWith(dir + "/") || file === dir;
   }
 }

@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { existsSync, readFileSync, globSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { filePath } from "./paths.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
 
@@ -109,13 +110,13 @@ export class Project {
     this.root = root;
     this.config = config;
     const staticPart = config.include.split(/[*{[?]/)[0].replace(/\/$/, "");
-    this.srcBase = resolve(root, staticPart || ".");
+    this.srcBase = filePath(root, staticPart || ".");
     this.options = this.readCompilerOptions();
     this.scan();
     const host: ts.LanguageServiceHost = {
       getProjectVersion: () => String(this.projectVersion),
       getScriptFileNames: () => [...this.files, ...this.extra],
-      getScriptVersion: (f) => String(this.versions.get(resolve(f)) ?? 0),
+      getScriptVersion: (f) => String(this.versions.get(filePath(f)) ?? 0),
       getScriptSnapshot: (f) => (existsSync(f) ? ts.ScriptSnapshot.fromString(readFileSync(f, "utf8")) : undefined),
       getCurrentDirectory: () => root,
       getCompilationSettings: () => this.options,
@@ -152,20 +153,20 @@ export class Project {
   scan() {
     this.files = new Set(
       globSync(this.config.include, { cwd: this.root })
-        .map((f) => resolve(this.root, f))
-        .filter((f) => !f.includes(`${sep}node_modules${sep}`) && f.endsWith(".ts") && !f.endsWith(".d.ts")),
+        .map((f) => filePath(this.root, f))
+        .filter((f) => !f.includes("/node_modules/") && f.endsWith(".ts") && !f.endsWith(".d.ts")),
     );
     this.cached = null;
     this.projectVersion++;
   }
 
   includes(file: string) {
-    return this.files.has(resolve(file));
+    return this.files.has(filePath(file));
   }
 
   /** Make the type checker see a file outside `include` (tests that call value<T>()). */
   addFile(file: string) {
-    const f = resolve(file);
+    const f = filePath(file);
     if (this.files.has(f) || this.extra.has(f)) return;
     this.extra.add(f);
     this.projectVersion++;
@@ -173,7 +174,7 @@ export class Project {
   }
 
   changed(file: string) {
-    const f = resolve(file);
+    const f = filePath(file);
     this.versions.set(f, (this.versions.get(f) ?? 0) + 1);
     this.projectVersion++;
     this.cached = null;
@@ -323,7 +324,9 @@ class Analyzer {
     }
 
     const root = this.rootComponent(components);
-    const stories = sources.filter((s) => /\.stories\.ts$/.test(s.fileName)).map((s) => ({ file: s.fileName, order: this.exportOrder(s) }));
+    const stories = sources
+      .filter((s) => /\.stories\.ts$/.test(s.fileName))
+      .map((s) => ({ file: filePath(s.fileName), order: this.exportOrder(s) }));
 
     const analysis: Analysis = {
       classes: this.classes,
@@ -349,7 +352,7 @@ class Analyzer {
         const mods = ts.getModifiers(node) ?? [];
         const info: ClassInfo = {
           name: node.name.text,
-          file: source.fileName,
+          file: filePath(source.fileName),
           token: this.project.tokenFor(source.fileName, node.name.text),
           node,
           exported: mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) && node.parent === source,
@@ -457,7 +460,9 @@ class Analyzer {
       const spec = ns?.parent.parent.moduleSpecifier;
       if (spec && ts.isStringLiteral(spec)) {
         const resolved = ts.resolveModuleName(spec.text, cls.file, this.program.getCompilerOptions(), ts.sys).resolvedModule;
-        containerFile = resolved?.resolvedFileName ?? resolve(dirname(cls.file), spec.text.endsWith(".ts") ? spec.text : `${spec.text}.ts`);
+        containerFile = filePath(
+          resolved?.resolvedFileName ?? join(dirname(cls.file), spec.text.endsWith(".ts") ? spec.text : `${spec.text}.ts`),
+        );
       } else {
         this.errors.push(
           `${cls.name}: static container must be a module imported with \`import * as container from "./${cls.name}.container"\`.`,
