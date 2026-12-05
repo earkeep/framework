@@ -1,0 +1,32 @@
+/** What the app's entry supplies: a boundary. */
+export interface Backend {
+  load(): Promise<string[]>;
+  readonly name: string;
+}
+
+export interface Greeter {
+  greet(name: string): string;
+}
+
+export interface ShelfOptions {
+  readonly title: string;
+}
+
+export interface ShelfViewModel {
+  readonly names: readonly string[];
+  readonly greeting: string;
+  readonly started: string;
+  readonly title: string;
+}
+
+export interface ShelfRowViewModel {
+  readonly text: string;
+}
+
+export interface ShelfRowProps {
+  name: string;
+}
+
+export interface ColdViewModel {
+  readonly text: string;
+}

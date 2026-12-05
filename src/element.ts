@@ -5,6 +5,7 @@ import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
+import { EMPTY_SPEC, Overlay, PROPS_OVERLAY, missingHint, overlaySpecOf } from "./overlay.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
 
@@ -303,6 +304,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
   #vm: VM | null = null;
   #release: (() => void) | undefined;
   #container: ContainerImpl | null = null;
+  #overlay: Overlay | null = null;
 
   abstract render(vm: VM, props: P): Template;
 
@@ -331,20 +333,21 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     if (ctor.container && !this.#container) {
       this.#container = attachContainer(this, ctor.container, this[PROPS]);
     }
+    // A view that provides services has an overlay for them, made as it connects.
+    const spec = overlaySpecOf(ctor);
+    if (spec && !this.#overlay) this.#overlay = new Overlay(this, spec, { props: this[PROPS] });
     void this.renderRoot;
     const event = new InjectEvent<VM>(meta.token as Token<VM>, this);
     this.dispatchEvent(event);
     if (event.error) {
-      this.#container?.stop();
-      this.#container = null;
+      this.#drop();
       const message = event.error instanceof Error ? event.error.message : String(event.error);
       throw new Error(`<${this.localName}> could not get ${meta.token}: ${message}`, { cause: event.error });
     }
     if (!event.handled) {
-      this.#container?.stop();
-      this.#container = null;
+      this.#drop();
       throw new Error(
-        `<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?`,
+        `<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?${missingHint(meta.token)}`,
       );
     }
     if (event.pending) {
@@ -352,6 +355,19 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
       return;
     }
     this.#adopt(event);
+  }
+
+  /** The overlay that holds what is built for this view's props: its own when it provides services, else one made now. */
+  [PROPS_OVERLAY](): Overlay {
+    return (this.#overlay ??= new Overlay(this, EMPTY_SPEC, { props: this[PROPS] }));
+  }
+
+  /** Stop what setup() started, when it fails. */
+  #drop() {
+    this.#container?.stop();
+    this.#container = null;
+    this.#overlay?.dispose();
+    this.#overlay = null;
   }
 
   #adopt(event: InjectEvent<VM>) {
@@ -420,6 +436,9 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     const container = this.#container;
     this.#container = null;
     if (container) container.stop().catch((e) => reportError(e, this));
+    const overlay = this.#overlay;
+    this.#overlay = null;
+    void overlay?.dispose();
   }
 
   protected renderTemplate(): Template {

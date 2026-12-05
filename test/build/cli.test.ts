@@ -77,6 +77,21 @@ describe("earkeep screenshot", () => {
   });
 });
 
+describe("earkeep needs", () => {
+  it("prints each view's derived Needs as the declaration that matches, with the reasons", async () => {
+    const root = project();
+    const { code, stdout } = await earkeep("needs", "--root", root);
+    expect(code).toBe(0);
+    expect(stdout).toContain("ShelfView (src/overlays/shelf_view.ts)");
+    expect(stdout).toMatch(/@container<\[[^\]]*\], \[[^\]]*\]>\(\)/);
+  }, 60_000);
+
+  it("fails when the project does not use the plugin", async () => {
+    const root = project("[]");
+    await expect(earkeep("needs", "--root", root)).rejects.toThrow(/plugin is not in this project/);
+  }, 60_000);
+});
+
 describe("earkeep skill", () => {
   it("installs the annotations skill", async () => {
     const root = writeProject({});

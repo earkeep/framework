@@ -28,6 +28,8 @@ export interface StoryOptions {
   component?: ComponentClass;
   /** Drive the mounted story (animations, fake streams). Returns cleanup. */
   play?: (el: HTMLElement) => Dispose | void;
+  /** Mount the story itself, over the real and fake services it lists: what `story()` makes. */
+  mount?: (parent: Element) => Promise<{ element: HTMLElement; host: HTMLElement; dispose(): void }>;
 }
 
 /** A story of a view element. Exactly one of `vm` and `container` is set. */

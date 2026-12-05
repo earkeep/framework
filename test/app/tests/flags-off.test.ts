@@ -118,3 +118,30 @@ describe.skipIf(browser)("elements in a build", () => {
     expect(el.textContent).toBe("loaded");
   });
 });
+
+describe.skipIf(browser)("overlays in a build", () => {
+  it("builds and starts what its services file holds, with no server state to restore and none to write", async () => {
+    const { Overlay } = await import("../../../src/overlay.ts");
+    class Counter {
+      n = 0;
+      restore() {
+        this.n = -1;
+      }
+    }
+    const member = {
+      token: "flags#Counter",
+      label: "Counter",
+      kind: "class" as const,
+      provides: ["flags#Counter"],
+      module: 0,
+      name: "Counter",
+      deps: [],
+    };
+    const host = document.createElement("x-flags-overlay");
+    box().append(host);
+    const overlay = new Overlay(host, { imports: [() => Promise.resolve({ Counter })], files: [], members: [member] });
+    await overlay.whenStarted();
+    expect((overlay.resolve("flags#Counter") as Counter).n).toBe(0);
+    await overlay.dispose();
+  });
+});

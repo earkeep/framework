@@ -58,6 +58,7 @@ export function storyNames(entry: StoriesEntry): string[] {
 }
 
 export async function mountStory(component: ComponentClass, story: AnyStory, parent: Element = document.body): Promise<MountedStory> {
+  if (story.mount) return story.mount(parent);
   const view = story.component ?? component;
   const meta = metaOf(view);
   const host = document.createElement("div");

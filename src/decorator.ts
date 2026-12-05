@@ -56,29 +56,19 @@ type Items<P extends readonly unknown[]> = Union<{ [I in keyof P]: ItemsOf<P[I]>
 
 /** The view model type, from the target's `ViewElement<VM, Props>` base. */
 type VmOf<C> = C extends abstract new (...a: Any) => { "~types"?: { vm: infer VM } } ? VM : never;
-type PropsOf<C> = C extends abstract new (...a: Any) => { "~types"?: { props: infer P } } ? P : never;
 
 type Met<S, T> = [Extract<S, T>] extends [never] ? false : true;
 type Both<S, T, A, O> = Met<S, T> extends true ? never : Met<S, A> extends true ? never : { unmet: T; of: O };
-/** The unmet entries, each as an object so tsc prints `{ unmet: FilesBackend; of: "FilesModel" }`. */
-type Unmet<R, S, Props> = R extends { need: infer T; alt: infer A; of: infer O }
-  ? [T] extends [Props]
-    ? [Props] extends [T]
-      ? never // the view's own props: a `Props<P>` need is the view's own
-      : Both<S, T, A, O>
-    : Both<S, T, A, O>
-  : never;
+/** The unmet entries, each as an object so tsc prints `{ unmet: FilesBackend; of: "FilesModel" }`. A `Props<P>` need is
+ * never unmet here: the props are those of the view that asks for the service, which a child's template decides and
+ * the plugin checks. */
+type Unmet<R, S> = R extends { need: infer T; alt: infer A; of: infer O } ? ([T] extends [PropsBranded] ? never : Both<S, T, A, O>) : never;
+type PropsBranded = import("./index.ts").Props<Any>;
 
 type Own<C, P extends readonly unknown[]> = Item<[VmOf<C>], "the view model"> | Items<P>;
-/** The view's own `Props<P>` (never when it has none, so nothing is skipped). */
-type Have<C> = unknown extends PropsOf<C> ? never : PropsOfBranded<PropsOf<C>>;
-type PropsOfBranded<P> = import("./index.ts").Props<P & object>;
-
-type Check<C, P extends readonly unknown[], N extends readonly unknown[]> = [Unmet<Own<C, P>, Provided<P> | Union<N>, Have<C>>] extends [
-  never,
-]
+type Check<C, P extends readonly unknown[], N extends readonly unknown[]> = [Unmet<Own<C, P>, Provided<P> | Union<N>>] extends [never]
   ? unknown
-  : { unmet: Unmet<Own<C, P>, Provided<P> | Union<N>, Have<C>> };
+  : { unmet: Unmet<Own<C, P>, Provided<P> | Union<N>> };
 
 /** `@container<[…provides], [needs…]>()` on a view class. */
 export function container<P extends readonly unknown[], N extends readonly unknown[]>() {
@@ -88,9 +78,9 @@ export function container<P extends readonly unknown[], N extends readonly unkno
 }
 
 /** The unmet entries of one view's declaration (without a decorator), or never. */
-export type UnmetOf<C, P extends readonly unknown[], N extends readonly unknown[]> = Unmet<Own<C, P>, Provided<P> | Union<N>, Have<C>>;
+export type UnmetOf<C, P extends readonly unknown[], N extends readonly unknown[]> = Unmet<Own<C, P>, Provided<P> | Union<N>>;
 /** What the declared Needs must cover after Provides alone (before the children a template renders). */
-export type NeedsOf<C, P extends readonly unknown[]> = Unmet<Own<C, P>, Provided<P>, Have<C>>;
+export type NeedsOf<C, P extends readonly unknown[]> = Unmet<Own<C, P>, Provided<P>>;
 /** Declared Needs that nothing in the view itself asks for. Exact only for a view with no children. */
 export type UnusedNeeds<C, P extends readonly unknown[], N extends readonly unknown[]> = {
   [I in keyof N]: true extends (

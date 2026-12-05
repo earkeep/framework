@@ -8,6 +8,8 @@ import { mountStory } from "./stories.ts";
 import type { StoriesModule, Story, UIStory } from "./gallery.ts";
 
 export { mountStory };
+export { fake, testServices, mount, container, story } from "./fakes.ts";
+export type { Entries, StoryEntries, Fake, TestServices, Mounted, Provider } from "./fakes.ts";
 
 /** A plain object made observable in place: a mock the test or story
  * changes itself, with the view following. (A mock handed to `render` is

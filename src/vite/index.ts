@@ -1,13 +1,24 @@
 import ts from "typescript";
+import { dirname, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError } from "../scan.ts";
 import { planMarkup } from "./plan.ts";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import { filePath } from "./paths.ts";
 import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
+import {
+  declarationsFile,
+  eraseContainerImport,
+  eraseDecorator,
+  fnMarkers,
+  manifestModule,
+  overlayModules,
+  registration,
+  report,
+} from "./overlays.ts";
 
 export interface EarkeepOptions {
   /** Source files to scan, default "src/**\/*.ts". */
@@ -30,6 +41,12 @@ export interface EarkeepOptions {
    * need an implementation of its own. Named as the interface is, as its
    * full token, or by a prefix of tokens ending in "*" ("packages/*"). */
   external?: string[];
+  /** Tokens the app's entry supplies to its root view, which the root's Needs may list and nothing on the path
+   * provides: named as the interface is, as its full token, or by a prefix of tokens ending in "*". */
+  boundaries?: string[];
+  /** Where to write the generated declarations that type `mount()` and `story()` against each view's declared
+   * Needs (a `.d.ts` the project's tsconfig includes), relative to the root. Not written when unset. */
+  declarations?: string;
   gallery?:
     | false
     | {
@@ -48,6 +65,9 @@ const GALLERY = "virtual:earkeep/gallery";
 /** Every element and every class the containers build, loaded at once: for tests and the gallery, which mount
  * elements by tag. */
 const ELEMENTS = "virtual:earkeep/elements";
+/** Every service and view as data, for tests and stories to work out what a view reaches. */
+const MANIFEST = "virtual:earkeep/manifest";
+const RESOLVED_MANIFEST = "\0earkeep:manifest";
 const RESOLVED_ELEMENTS = "\0earkeep:elements";
 const RESOLVED_GALLERY = "\0earkeep:gallery";
 const ANNOTATIONS_API = "/__earkeep/annotations";
@@ -70,6 +90,15 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         };
   let store: AnnotationStore | null = null;
   const serverRender = options.serverRender ?? true;
+  /** The generated declarations, written when they change. */
+  const writeDeclarations = () => {
+    if (!options.declarations) return;
+    const path = filePath(config.root, options.declarations);
+    const text = declarationsFile(get().analysis(), path);
+    if (existsSync(path) && readFileSync(path, "utf8") === text) return;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  };
   const get = () =>
     (project ??= new Project(config.root, {
       include: options.include ?? "src/**/*.ts",
@@ -77,13 +106,14 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       tagPrefix: options.tagPrefix ?? "x",
       mode: config.mode,
       external: options.external,
+      boundaries: options.boundaries,
     }));
 
   return {
     name: "earkeep",
     enforce: "pre",
     /** For the earkeep command, and for @earkeep/framework-ssr's plugin, which refuses an app built without server rendering. */
-    api: { gallery, serverRender },
+    api: { gallery, serverRender, report: () => report(get().analysis(), (f) => relative(config.root, f).split(sep).join("/")) },
 
     config(_, env) {
       return {
@@ -122,6 +152,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     configResolved(resolved) {
       config = resolved;
+    },
+
+    buildStart() {
+      writeDeclarations();
     },
 
     configureServer(server) {
@@ -180,6 +214,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (id === STORIES) return RESOLVED_STORIES;
       if (id === GALLERY) return RESOLVED_GALLERY;
       if (id === ELEMENTS) return RESOLVED_ELEMENTS;
+      if (id === MANIFEST) return RESOLVED_MANIFEST;
       return null;
     },
 
@@ -191,6 +226,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
         return registryModule(a, (f) => get().fileKey(f), options.lazyElements !== false ? lazyPlan(a) : null);
       }
+      if (id === RESOLVED_MANIFEST) return manifestModule(get().analysis(), (f) => get().fileKey(f));
       if (id === RESOLVED_ELEMENTS) {
         const a = get().analysis();
         const files = new Set([...a.components.map((c) => c.cls.file), ...[...a.recipes.values()].map((r) => r.cls.file)]);
@@ -224,7 +260,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       // Outside the sources, a file the plugin still has to name types in: `value<T>()`, or `container.load<T>()`.
       const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
       const usesLoad = /from\s+["']@earkeep\/framework["']/.test(code) && /\.load\s*</.test(code);
-      if (!inSources && !usesValue && !usesLoad) return null;
+      const usesFake = /from\s+["']@earkeep\/framework\/testing["']/.test(code) && /\bfake\s*</.test(code);
+      if (!inSources && !usesValue && !usesLoad && !usesFake) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(filePath(file), classShapes(file, code));
       const result = transformSource(p, p.analysis(), file, code, inSources, {
@@ -327,6 +364,8 @@ function buildsBelow(a: Analysis, providerTokens: Set<string>): string[] {
 interface LazyPlan {
   /** Component files by tag. */
   tagFiles: Map<string, string>;
+  /** The modules each element's overlay loads, which its loader starts together with the element. */
+  tagServices: Map<string, string[]>;
   /** Classes whose modules what depends on them imports: the ViewModels of elements, what those depend on, and
    * what containers need. */
   loaded: Set<string>;
@@ -371,7 +410,13 @@ function lazyPlan(a: Analysis): LazyPlan {
     for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") reach(d.token);
   };
   for (const c of a.components) if (c.vmToken && a.isExternal(c.vmToken)) reach(c.vmToken);
-  plan = { tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])), loaded, withContainers, handedOver };
+  plan = {
+    tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])),
+    tagServices: new Map(a.components.map((c) => [c.tag, overlayModules(c)])),
+    loaded,
+    withContainers,
+    handedOver,
+  };
   lazyPlans.set(a, plan);
   return plan;
 }
@@ -405,6 +450,8 @@ function registryModule(a: Analysis, fileKey: (file: string) => string, lazy: La
   if (a.root) {
     if (a.root.containerFile) lines.push(`import * as root from ${JSON.stringify(a.root.containerFile)};`);
     root = `{ tag: ${JSON.stringify(a.root.tag)}, module: ${a.root.containerFile ? "root" : "undefined"} }`;
+    // The root's services load with the entry: nothing else could be on screen before them.
+    for (const file of overlayModules(a.root)) lines.push(`import ${JSON.stringify(file)};`);
   }
   lines.push(
     `__ekRegistry({`,
@@ -431,6 +478,10 @@ function wiringSignature(a: Analysis, fileKey: (file: string) => string): string
       c.layerFile,
     ]),
     components: a.components.map((c) => [c.cls.file, c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
+    declared: a.components.map(
+      (c) => c.declared && [c.cls.name, c.declared.needs, c.declared.members.map((m) => [m.module, m.exportName, m.service])],
+    ),
+    services: [...a.services.files].map(([f, members]) => [f, members.map((m) => m.service.key)]),
   });
 }
 
@@ -670,7 +721,12 @@ function compileTemplates(
                 filePath(lazy.tagFiles.get(tag)!) !== filePath(file) &&
                 !imported.has(filePath(lazy.tagFiles.get(tag)!)),
             )
-            .map((tag) => `${JSON.stringify(tag)}: () => import(${JSON.stringify(lazy.tagFiles.get(tag))})`)
+            .map((tag) => {
+              const load = `import(${JSON.stringify(lazy.tagFiles.get(tag))})`;
+              // The element's services start loading with it; a failure is the overlay's to report, not this loader's.
+              const services = lazy.tagServices.get(tag)!.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
+              return `${JSON.stringify(tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load}`;
+            })
         : [];
       const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
       hoisted.push(
@@ -755,6 +811,15 @@ function transformSource(
       const fields = declaredFields(node);
       // Readonly fields, then every declared field: instances are observed without inspecting each one.
       const readonlyArg = readonly.length || fields.length ? `, ${JSON.stringify(readonly)}, ${JSON.stringify(fields)}` : "";
+      if (component?.declared) {
+        eraseDecorator(p, info, edits);
+        // After the class is defined (this edit is pushed first, so it lands after the next one at the same place).
+        const overlay = registration(name, component, (f) => relative(p.root, f).split(sep).join("/"));
+        if (overlay) {
+          helpers.add("__ekOverlay");
+          edits.push({ pos: node.end, text: overlay });
+        }
+      }
       if (component) {
         helpers.add("__ekComponent");
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
@@ -777,6 +842,12 @@ function transformSource(
       }
     };
     visit(source);
+    eraseContainerImport(source, edits);
+    const markers = fnMarkers(a, file);
+    if (markers) {
+      helpers.add("__ekFn");
+      edits.push({ pos: code.length, text: markers });
+    }
 
     const container = a.containers.get(filePath(file));
     if (container && options.lazy) {
@@ -839,11 +910,11 @@ function transformSource(
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
         node.typeArguments?.length &&
-        p.frameworkName(node.expression) === "value"
+        ["value", "fake"].includes(p.frameworkName(node.expression) ?? "")
       ) {
         const spec = p.typeSpec(node.typeArguments[0]);
         if (spec.kind !== "token") {
-          error = `value<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
+          error = `${node.expression.getText()}<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
         } else {
           edits.push({ pos: node.arguments.pos, text: `${JSON.stringify(spec.token)}, ` });
         }

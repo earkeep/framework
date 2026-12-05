@@ -133,14 +133,14 @@ export class ViewN extends ViewElement<Model> {
     return html``;
   }
 }
-// A Props need is the view's own props.
+// A Props need is never unmet: the props are those of the view that asks (a row of the view that provides it).
 @container<[typeof NeedsProps, typeof Impl], []>()
 export class ViewO extends ViewElement<Model, VmProps> {
   render() {
     return html``;
   }
 }
-// @ts-expect-error a view without these props cannot meet Props<VmProps>
+// Not the view's own props either: a child view asks, and the plugin checks which.
 @container<[typeof NeedsProps, typeof Impl], []>()
 export class ViewP extends ViewElement<Model> {
   render() {

@@ -566,9 +566,13 @@ export function attachContainer(
   return container;
 }
 
-/** Collect snapshot() of every live model, keyed by token. */
+/** Other holders of instances (the overlays) that add their state to the snapshot. */
+export const snapshotSources = new Set<(state: Record<string, unknown>) => void>();
+
+/** Collect snapshot() of every live model, keyed by token (a container) or overlay path and token (an overlay). */
 export function writeSnapshots() {
   const state: Record<string, unknown> = {};
+  for (const source of snapshotSources) source(state);
   for (const container of live) {
     // A server rendering several pages at once: only this page's.
     if (container.element && container.element.ownerDocument !== document) continue;

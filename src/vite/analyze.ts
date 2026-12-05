@@ -2,6 +2,7 @@ import ts from "typescript";
 import { existsSync, readFileSync, globSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
+import { analyzeServices, declareComponents, type Declared, type ServicesAnalysis, type ServicesContext } from "./services.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
 
@@ -10,6 +11,7 @@ export type DepSpec =
   | { kind: "props"; token?: string }
   | { kind: "lazy"; token: string }
   | { kind: "factory"; token: string }
+  | { kind: "started"; token: string }
   | { kind: "unresolved"; text: string };
 
 export interface ClassInfo {
@@ -28,6 +30,8 @@ export interface ClassInfo {
   ownImplements: string[];
   ownDeps: DepSpec[] | null;
   ownStartable: boolean;
+  /** `static eager = true`: created and started when the overlay that provides it is ready. */
+  ownEager: boolean;
 }
 
 export interface ComponentInfo {
@@ -40,6 +44,8 @@ export interface ComponentInfo {
   props: Record<string, PropKind>;
   containerFile?: string;
   templateTags: string[];
+  /** The `@container<Provides, Needs>()` declaration, when the view has one (the overlay design). */
+  declared?: Declared;
 }
 
 export interface ProviderInfo {
@@ -69,6 +75,8 @@ export interface Analysis {
   root: ComponentInfo | null;
   stories: { file: string; order: string[] }[];
   errors: string[];
+  /** Services files, declared containers and the Needs derived for every element. */
+  services: ServicesAnalysis;
   /** A view model an ancestor provides at runtime (`external`), which no container builds. */
   isExternal(token: string): boolean;
 }
@@ -80,6 +88,8 @@ export interface ProjectOptions {
   mode: string;
   /** View-model tokens an ancestor provides at runtime: by name, full token, or a token prefix ending in "*". */
   external?: string[];
+  /** Tokens the app's entry supplies to the root view (`override(document.body, [value<Backend>(api)])`). */
+  boundaries?: string[];
 }
 
 const FRAMEWORK = "@earkeep/framework";
@@ -251,10 +261,10 @@ export class Project {
         const inner = arg ? this.typeSpec(arg) : null;
         return { kind: "props", token: inner?.kind === "token" ? inner.token : undefined };
       }
-      if (fw === "Lazy" || fw === "Factory") {
+      if (fw === "Lazy" || fw === "Factory" || fw === "Started") {
         const inner = this.typeSpec(arg);
         if (inner.kind !== "token") return { kind: "unresolved", text: node.getText() };
-        return { kind: fw === "Lazy" ? "lazy" : "factory", token: inner.token };
+        return { kind: fw === "Lazy" ? "lazy" : fw === "Factory" ? "factory" : "started", token: inner.token };
       }
       const token = this.symbolToken(this.resolveSymbol(id));
       if (token) return { kind: "token", token };
@@ -323,6 +333,20 @@ class Analyzer {
       info.linkedBy.push(component);
     }
 
+    // What the decorated views declare, before the root is looked at (a declared root needs no static container).
+    const services: ServicesContext = {
+      project: this.project,
+      program: this.program,
+      checker: this.checker,
+      analysis: undefined as never,
+      byNode: this.byNode,
+      deps: (cls) => this.deps(cls),
+      implementsOf: (cls) => this.implementsOf(cls),
+      eager: (cls) => this.eagerClass(cls),
+      errors: this.errors,
+      rel: (file) => this.rel(file),
+    };
+    const catalog = declareComponents(services, components);
     const root = this.rootComponent(components);
     const stories = sources
       .filter((s) => /\.stories\.ts$/.test(s.fileName))
@@ -339,8 +363,11 @@ class Analyzer {
       root,
       stories,
       errors: this.errors,
+      services: undefined as never,
       isExternal: (token) => this.isExternal(token),
     };
+    services.analysis = analysis;
+    analysis.services = analyzeServices(services, catalog);
     this.check(analysis, candidates);
     for (const info of containers.values()) info.eager = this.eager(analysis, info);
     return analysis;
@@ -362,10 +389,13 @@ class Analyzer {
           ownImplements: [],
           ownDeps: null,
           ownStartable: false,
+          ownEager: false,
         };
         for (const clause of node.heritageClauses ?? []) {
           if (clause.token !== ts.SyntaxKind.ImplementsKeyword) continue;
           for (const t of clause.types) {
+            // OnStart, OnStop and Snapshot say how a model is run, not what it is: nothing is injected by them.
+            if (this.project.frameworkName(t.expression)) continue;
             const token = this.project.symbolToken(this.project.resolveSymbol(t.expression));
             if (token) info.ownImplements.push(token);
           }
@@ -373,6 +403,13 @@ class Analyzer {
         const ctor = node.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body);
         if (ctor) info.ownDeps = ctor.parameters.map((p) => this.project.typeSpec(p.type));
         info.ownStartable = node.members.some((m) => ts.isMethodDeclaration(m) && m.name.getText() === "start");
+        info.ownEager = node.members.some(
+          (m) =>
+            ts.isPropertyDeclaration(m) &&
+            m.name.getText() === "eager" &&
+            m.initializer?.kind === ts.SyntaxKind.TrueKeyword &&
+            !!ts.getModifiers(m)?.some((x) => x.kind === ts.SyntaxKind.StaticKeyword),
+        );
         this.classes.push(info);
         this.byNode.set(node, info);
       }
@@ -414,6 +451,11 @@ class Analyzer {
     const out: string[] = [];
     for (let c: ClassInfo | undefined = cls; c; c = c.base) out.push(...c.ownImplements);
     return out;
+  }
+
+  eagerClass(cls: ClassInfo): boolean {
+    for (let c: ClassInfo | undefined = cls; c; c = c.base) if (c.ownEager) return true;
+    return false;
   }
 
   startable(cls: ClassInfo): boolean {
@@ -471,7 +513,8 @@ class Analyzer {
       }
     }
 
-    const text = cls.node.getSourceFile().text;
+    // A decorated view says what it needs, exactly: only the tags of its own class count, not the file's.
+    const text = ts.getDecorators(node)?.length ? node.getText() : cls.node.getSourceFile().text;
     const templateTags = [...new Set([...text.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))];
 
     return {
@@ -582,7 +625,7 @@ class Analyzer {
     for (const m of body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)) {
       const component = components.find((c) => c.tag === m[1]);
       if (!component) continue;
-      if (!component.containerFile) {
+      if (!component.containerFile && !component.declared) {
         this.errors.push(
           `<${component.tag}> is the root element in index.html, so it must link a container: add \`static container = container\` to ${component.cls.name}.`,
         );
@@ -705,7 +748,7 @@ class Analyzer {
       visit(d.token, by);
     };
     const external = a.isExternal;
-    for (const c of a.components) if (c.vmToken && !external(c.vmToken)) visit(c.vmToken, `<${c.tag}>`);
+    for (const c of a.components) if (c.vmToken && !c.declared && !external(c.vmToken)) visit(c.vmToken, `<${c.tag}>`);
     for (const container of a.containers.values())
       for (const p of container.providers) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
 

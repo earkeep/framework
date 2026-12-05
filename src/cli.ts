@@ -4,6 +4,8 @@
 const USAGE = `Usage:
   earkeep screenshot <title>/<story> [--out <file.png>] [--<pick> <value>]... [--width <px>] [--root <dir>]
       Render one gallery story headlessly into a PNG.
+  earkeep needs [--root <dir>]
+      Print each view's derived Needs as the @container<Provides, Needs>() that matches it, with the reason for each.
   earkeep skill [--dir <dir>]
       Install the agent skill for gallery annotations (default .claude/skills).`;
 
@@ -57,6 +59,11 @@ export async function main(argv: string[]): Promise<number> {
         root: one(args, "root") ?? process.cwd(),
       });
       console.log(file);
+      return 0;
+    }
+    case "needs": {
+      const { needs } = await import("./server/needs.ts");
+      console.log(await needs(one(args, "root") ?? process.cwd()));
       return 0;
     }
     case "skill": {

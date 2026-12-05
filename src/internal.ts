@@ -2,6 +2,7 @@
 import { computeGetters, observeInstance } from "./reactivity.ts";
 import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
 export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
+export { registerOverlay as __ekOverlay, markFunction as __ekFn } from "./overlay.ts";
 import { registerMaker, registerMakers, TOKEN, type ContainerModule, type Make } from "./container.ts";
 import { HOT } from "./flags.ts";
 
