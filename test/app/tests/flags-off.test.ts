@@ -96,4 +96,25 @@ describe.skipIf(browser)("elements in a build", () => {
     await settle();
     expect(el.textContent).toBe("hi");
   });
+
+  it("waits for a model that is still loading, with no server render to tell", async () => {
+    const { ViewElement, defineComponent } = await import("../../../src/element.ts");
+    const { InjectEvent } = await import("../../../src/container.ts");
+    const { html } = await import("../../../src/template.ts");
+    class FlagsWaiting extends ViewElement<{ label: string }> {
+      render(vm: { label: string }) {
+        return html`<b>${vm.label}</b>`;
+      }
+    }
+    defineComponent(FlagsWaiting as never, { kind: "view", tag: "x-flags-waiting", token: "flags:Waiting", props: {} });
+    customElements.define("x-flags-waiting", FlagsWaiting);
+    const host = box();
+    host.addEventListener(InjectEvent.type, (e) => {
+      (e as InstanceType<typeof InjectEvent>).answer(Promise.resolve({ label: "loaded" }));
+      e.stopPropagation();
+    });
+    const el = host.appendChild(document.createElement("x-flags-waiting"));
+    await settle();
+    expect(el.textContent).toBe("loaded");
+  });
 });

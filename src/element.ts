@@ -1,8 +1,8 @@
 import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
-import { render as renderTemplate, renderedRange, SLOT_HOST, unrender, whenRefsSet, type Template } from "./template.ts";
-import { COMMIT, RENDERED, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { render as renderTemplate, renderedRange, serverDrawn, SLOT_HOST, unrender, whenRefsSet, type Template } from "./template.ts";
+import { COMMIT, RENDERED, flushRenders, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
-import { isServerRender } from "./ssr.ts";
+import { isServerRender, PendingTaskEvent } from "./ssr.ts";
 import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
 
@@ -56,6 +56,9 @@ export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {
 }
 
 const waiting = new WeakMap<BaseElement, Set<BaseElement>>();
+/** What `renderTemplate` returns to leave the server's markup as it is. */
+const KEEP = Symbol("earkeep.keep") as unknown as Template;
+const NOTHING = "" as unknown as Template;
 /** Elements that are set up, for hot updates. */
 const live = new Set<BaseElement>();
 
@@ -159,12 +162,21 @@ abstract class BaseElement extends HTMLElement {
     } catch (error) {
       reportError(error, this);
     }
+    this.releaseWaiters();
+  }
+
+  /** Set up the descendants that connected while this element was not set up yet. */
+  protected releaseWaiters() {
     const waiters = waiting.get(this);
     if (waiters) {
       waiting.delete(this);
       const ordered = [...waiters].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
       for (const el of ordered) if (el.isConnected && !el.isSetUp) el.connectedCallback();
     }
+  }
+
+  protected dropWaiters() {
+    waiting.delete(this);
   }
 
   disconnectedCallback() {
@@ -240,6 +252,7 @@ abstract class BaseElement extends HTMLElement {
     if (!this.#connected) return;
     withCurrentElement(this, () => {
       const result = runTracked(this.#observer, () => this.renderTemplate());
+      if (result === KEEP) return;
       const root = this.renderRoot;
       // Events are delegated to the root the template's elements live in: this element's shadow root, or the
       // tree this element is in.
@@ -293,6 +306,24 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
 
   abstract render(vm: VM, props: P): Template;
 
+  /** Drawn in place of `render` while the ViewModel is loading. A view without it uses the nearest view
+   * above that has one; with none on the way, it draws nothing. Handed the view that is waiting. */
+  renderLoading?(waiting: HTMLElement): Template;
+
+  /** Drawn in place of `render` when loading the ViewModel failed; cascades like `renderLoading`. */
+  renderError?(error: unknown, waiting: HTMLElement): Template;
+
+  /** "ready" once `#vm` is set. Reactive: a change renders again. */
+  #phase = reactive<{ state: "ready" | "loading" | "error"; error?: unknown }>({ state: "ready" });
+  /** Bumped when a load is given up on (teardown), so its late answer is dropped. */
+  #load = 0;
+  /** The server's markup is left in place, waiting for the model. */
+  #kept: Template | null = null;
+
+  get isSetUp() {
+    return super.isSetUp && this.#phase.state === "ready";
+  }
+
   protected setup() {
     const ctor = this.constructor as typeof ViewElement;
     const meta = metaOf(ctor);
@@ -316,11 +347,60 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
         `<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?`,
       );
     }
+    if (event.pending) {
+      this.#wait(event);
+      return;
+    }
+    this.#adopt(event);
+  }
+
+  #adopt(event: InjectEvent<VM>) {
     this.#vm = event.instance!;
     this.#release = event.release;
     const count = connections.get(this.#vm) ?? 0;
     connections.set(this.#vm, count + 1);
     if (count === 0) (this.#vm as Partial<OnConnect>).connected?.();
+  }
+
+  /** The answer is a promise: draw the loading content, and set up when it resolves. */
+  #wait(event: InjectEvent<VM>) {
+    const load = ++this.#load;
+    this.#phase.state = "loading";
+    const settled = event.pending!.then(
+      (instance) => {
+        if (load !== this.#load) return event.release?.(); // disconnected meanwhile: let go of it
+        this.#kept = null;
+        event.instance = instance;
+        withCurrentElement(this, () =>
+          untracked(() => {
+            this.#adopt(event);
+            this.#phase.state = "ready";
+          }),
+        );
+        this.releaseWaiters();
+      },
+      (error) => {
+        if (load !== this.#load) return;
+        // The markup can no longer be made live: the error content takes its place.
+        if (this.#kept) this.renderRoot.replaceChildren();
+        this.#kept = null;
+        this.#phase.error = error;
+        this.#phase.state = "error";
+        this.dropWaiters();
+        reportError(error, this);
+      },
+    );
+    // The server render waits for it, then for the renders it caused.
+    if (SERVER_RENDER) this.dispatchEvent(new PendingTaskEvent(settled.then(() => flushRenders())));
+  }
+
+  /** `method` of this view, or of the nearest view above that has it (through shadow roots too). */
+  #cascade(method: "renderLoading" | "renderError", ...args: unknown[]): Template {
+    for (let n: Node | null = this; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
+      const fn = (n as Partial<Record<typeof method, (...a: unknown[]) => Template>>)[method];
+      if (n instanceof ViewElement && fn) return fn.call(n, ...args, this);
+    }
+    return NOTHING;
   }
 
   protected teardown() {
@@ -333,12 +413,23 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     }
     this.#release?.();
     this.#vm = null;
+    this.#load++;
+    this.#kept = null;
+    this.#phase.state = "ready";
+    this.#phase.error = undefined;
     const container = this.#container;
     this.#container = null;
     if (container) container.stop().catch((e) => reportError(e, this));
   }
 
   protected renderTemplate(): Template {
+    if (this.#phase.state === "loading") {
+      // Hydrating: the server's markup stays as it is until the model is there to make it live.
+      const root = this.renderRoot;
+      if (!renderedRange(root) && serverDrawn(root)) return (this.#kept = KEEP);
+      return this.#cascade("renderLoading");
+    }
+    if (this.#phase.state === "error") return this.#cascade("renderError", this.#phase.error);
     return this.render(this.#vm!, this[PROPS] as P);
   }
 

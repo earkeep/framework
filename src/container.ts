@@ -82,6 +82,9 @@ export const NOT_FOUND = Symbol("not found");
 export class InjectEvent<T = unknown> extends Event {
   static readonly type = "earkeep:inject" as const;
   instance?: T;
+  /** Set instead of `instance` when the answer is still loading (its services files are being imported):
+   * resolves with the instance, rejects when loading fails. */
+  pending?: Promise<T>;
   /** Set by whoever answered; false means nothing provides the token. */
   handled = false;
   /** Called by the element when it no longer uses an instance built for it. */
@@ -95,7 +98,16 @@ export class InjectEvent<T = unknown> extends Event {
   ) {
     super(InjectEvent.type, { bubbles: true, composed: true });
   }
+
+  /** Answer now, with the instance (no extra microtask), or later, with a promise of it. */
+  answer(result: T | PromiseLike<T>): void {
+    this.handled = true;
+    if (isThenable(result)) this.pending = Promise.resolve(result);
+    else this.instance = result;
+  }
 }
+
+const isThenable = (v: unknown): v is PromiseLike<unknown> => typeof (v as PromiseLike<unknown> | null)?.then === "function";
 
 /** Asks whether a container exists above, and collects override bindings. */
 class ProbeEvent extends Event {

@@ -2,6 +2,10 @@ export { ViewElement, UIElement } from "./element.ts";
 export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass } from "./element.ts";
 export type { ContainerModule } from "./container.ts";
 export { override, containerOf } from "./container.ts";
+import type { PROPS_BRAND } from "./di.ts";
+export { container } from "./decorator.ts";
+export type { ViewGraph, DeclaredOf, UnmetOf, NeedsOf, UnusedNeeds } from "./decorator.ts";
+export type { Lazy, Factory, Started } from "./di.ts";
 export { provide } from "./provide.ts";
 export { assignedNodes, given } from "./slots.ts";
 export { watch, effect, selector, batch } from "./reactivity.ts";
@@ -14,7 +18,7 @@ export type { SpreadAttributes } from "./spread.ts";
 export { isServerRender } from "./ssr.ts";
 
 /** The props of the view element an instance is created for. Observable at runtime. */
-export type Props<P extends object> = Readonly<P>;
+export type Props<P extends object> = Readonly<P> & { readonly [PROPS_BRAND]: P };
 
 export interface OnStart {
   /** First work: loading, listeners, sockets. Runs after the start() of the models this one depends on.
