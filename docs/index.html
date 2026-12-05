@@ -112,6 +112,7 @@
     <a href="#overview">Overview</a>
     <a href="#interaction">How you use it</a>
     <a href="#api">Framework API</a>
+    <a href="#overlays">Services and overlays</a>
     <div class="group">Building an app</div>
     <a href="#container">1. Container</a>
     <a href="#view">2. View element</a>
@@ -346,6 +347,12 @@ provide(view, DocEditor, doc);</code></pre>
 <p>The instance of <code>T</code> (a class, or an interface the container builds), its module loaded first. Code outside the framework that asks a container for something names it by type only, with <code>import type</code>: a value import of the class only to name it would put its module, and all it imports, in the asking module's chunk. The Vite plugin passes the token and the module's <code>import()</code>, as it does for <a href="#api-value"><code>value</code></a>. <code>resolve(Class)</code> stays for tests, which import the class anyway.</p>
 <pre><code>const settings = await container.load&lt;SettingsModel&gt;();</code></pre>
 
+<h4 id="api-container-decorator"><code>container</code></h4>
+<p>Declares what a view provides and what it takes from above. Types only: the plugin erases it. See <a href="#overlays">Services and overlays</a>.</p>
+<pre><code>export function container&lt;Provides extends readonly unknown[], Needs extends readonly unknown[]&gt;(): ClassDecorator;
+<span class="c">/** For types that follow the generated declarations (module augmentation of ViewGraph). */</span>
+export type DeclaredOf&lt;V&gt;;</code></pre>
+
 <h3>@earkeep/framework/di</h3>
 <p>Types used in constructors, plus <code>value</code> for stories and tests. The Vite plugin reads their type arguments at build time.</p>
 
@@ -446,7 +453,17 @@ export type Layout = "inline" | "fullscreen" | "page";</code></pre>
 ): Nested;</code></pre>
 
 <h3>@earkeep/framework/testing</h3>
-<pre><code>export function render&lt;VM extends object, P extends object&gt;(view: ViewElementClass&lt;VM, P&gt;, vm: VM, props?: P): HTMLElement;
+<pre><code><span class="c">// Fake by default: build a view over the services listed real, fakes for the rest</span>
+export function mount(view, entries?: { services?: TestServices[]; real?: Provider[]; fakes?: Fake[]; props?: object }, parent?: Element): Promise&lt;Mounted&gt;;
+export function story(view, entries?: Entries &amp; { layout?; after?(mounted): void | Promise&lt;void&gt; }): Story;   <span class="c">// for the gallery</span>
+export function container(view, entries?: Entries): Mounted;   <span class="c">// the overlays without the DOM</span>
+export function fake&lt;T&gt;(replacement: T): Fake;            <span class="c">// T named by the plugin</span>
+export function fake(original: Provider | string, replacement: unknown): Fake;
+export function testServices(services: { real?: Provider[]; fakes?: Fake[] }): TestServices;
+interface Mounted { element; host; get&lt;T&gt;(token: Class&lt;T&gt; | string): T; settle(): Promise&lt;void&gt;; dispose(): void }
+
+<span class="c">// Deprecated, with the static container:</span>
+export function render&lt;VM extends object, P extends object&gt;(view: ViewElementClass&lt;VM, P&gt;, vm: VM, props?: P): HTMLElement;
 <span class="c">/** The container of a view element, without the DOM. */</span>
 export function createContainer(view: ViewElementClass, options?: { props?: object; overrides?: Binding[] }): Container;
 export function serve(host: Element, container: Container): () =&gt; void;   <span class="c">// the views under host answered from it</span>
@@ -456,6 +473,7 @@ export function composeStories(module: StoriesModule): Record&lt;string, () =&gt
 export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pending re-renders</span></code></pre>
 
 <h3>@earkeep/framework/vite</h3>
+<p>The command line has one more command: <code>npx earkeep needs [--root dir]</code> prints each view's derived Needs as the <code>@container</code> line that matches it, with the reason for each need.</p>
 <pre><code>export default function earkeep(options?: {
   include?: string;                 <span class="c">// source files to scan, default "src/**/*.ts"</span>
   stories?: string;                 <span class="c">// glob, default "src/**/*.stories.ts"</span>
@@ -468,6 +486,10 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   <span class="c">/** View-model interfaces an ancestor provides as the page runs, so the build wants no implementation:
    * by name, by token, or by a token prefix ending in "*". */</span>
   external?: string[];
+  <span class="c">/** What an app's entry supplies to the root view (the Needs of the root), by name, token or prefix ending in "*". */</span>
+  boundaries?: string[];
+  <span class="c">/** Write the declarations that map each view to its Provides and Needs, e.g. "src/earkeep.generated.d.ts". */</span>
+  declarations?: string;
   gallery?: false | {
     route?: string;                 <span class="c">// default "/__gallery"</span>
     <span class="c">/** Ways to draw every frame, each a data-* attribute and a URL parameter. */</span>
@@ -476,7 +498,82 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   };
 }): Plugin;</code></pre>
 
+<h2 id="overlays">Services and overlays</h2>
+<p>This is the way to provide services. A view says what it provides and what it takes from above; its services live in a <b>services file</b> that loads with the view; and the build checks that the declaration is exactly what the view needs. The <a href="#container">static container</a> below still works and is deprecated: an app can move one view at a time.</p>
+
+<h3>A services file</h3>
+<p>A <code>*.services.ts</code> file exports what builds the app's services: classes, and functions that construct an interface. <code>export *</code> composes files. Nothing else is exported from it except types.</p>
+<p class="file">src/todos/todos.services.ts</p>
+<pre><code>export { TodoModel } from "./TodoModel";                 <span class="c">// a class: built from its constructor</span>
+export { TodoListViewModel } from "./TodoListViewModel";
+export const api = (config: Config): TodoApi =&gt; new HttpTodoApi(config.apiUrl);   <span class="c">// a function: its return type is what it provides</span></code></pre>
+<p>A service is a class or a function, keyed by its token (a class) or <code>file#name</code> (a function). A constructor parameter is a class or an interface (injected), <code>Props&lt;P&gt;</code> (the props of the view the instance is built for), <code>Lazy&lt;T&gt;</code>, <code>Factory&lt;T, P&gt;</code> or <code>Started&lt;T&gt;</code> (the instance and a promise of its <code>start()</code>).</p>
+
+<h3><code>@container&lt;Provides, Needs&gt;()</code></h3>
+<p>The decorator is types only. The plugin erases it and the import, and writes after the class a registration that imports the services files when the view first connects.</p>
+<p class="file">src/todos/TodoList.ts</p>
+<pre><code>import { ViewElement, container, html } from "@earkeep/framework";
+import type { TodoApi } from "./TodoApi";
+import type { TodoItemViewModel } from "./TodoItemViewModel";
+
+@container&lt;[typeof import("./todos.services.ts"), typeof TodoItemViewModel], [Config]&gt;()
+export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
+  render(vm: TodoListViewModel) { return html`&lt;x-todo-item …&gt;&lt;/x-todo-item&gt;`; }
+}</code></pre>
+<ul>
+  <li><b>Provides</b>: classes (<code>typeof Impl</code>; the instance type works too), functions (<code>typeof api</code>) and services files (<code>typeof import("./x.services.ts")</code>).</li>
+  <li><b>Needs</b>: the classes and interfaces the view takes from above: its own view model if nothing it provides makes it, what the services it provides take, and what the elements in its template need. <b>It must be exactly that.</b> The build fails on a missing or an unused entry (naming the chain to the element that needs it), on a need nothing on the path provides, on two provided services that fit one need, and on a service in two services files that do not nest.</li>
+  <li><b>tsc</b> checks the parts it can see (the view model and every constructor parameter of a provided service are met); the plugin checks the template.</li>
+  <li><b>The root</b> needs only the app's boundaries: what its entry supplies with <code>override(document.body, [value&lt;Backend&gt;(api)])</code>, listed in the plugin's <code>boundaries</code> option.</li>
+</ul>
+
+<h3>Overlays at runtime</h3>
+<ul>
+  <li>A view with a declaration gets an <b>overlay</b> when it connects and disposes it when it disconnects (a moment later, cancelled when the view is put back, so moving it keeps its services). The overlays follow the element tree.</li>
+  <li>An instance lives in the overlay of the <b>nearest view that provides it</b>; a service that takes <code>Props</code> is held by the view that asked, so each row gets its own.</li>
+  <li><b>Start order</b>: a service's <code>start()</code> runs after the dependencies it was built with; <code>Started&lt;T&gt;</code> waits for one. <code>static eager = true</code> builds and starts a service when the overlay is ready. <b>Stop</b> runs in the reverse order of creation.</li>
+  <li><b>Asynchronous injection.</b> A view whose services are still loading draws <code>renderLoading()</code>, then the view; if loading fails, <code>renderError(error)</code> and <code>reportError</code>. Both cascade to the nearest ancestor that has the method. During hydration the server's markup stays until the view is ready.</li>
+  <li><b>Server render</b>: a pending overlay is a <code>pending-task</code>, so the renderer waits for it. Snapshots are keyed by the overlay's path in the element tree and the token. The renderer's <code>chunks</code> option (<code>chunksFrom(manifest, base)</code>) preloads the chunks of the services files the page drew.</li>
+  <li><b>Coexistence.</b> When no overlay on the path has a token, the injection goes on to the older containers, <code>override()</code> and <code>provide()</code>, so both kinds can be mixed in one tree.</li>
+</ul>
+
+<h3>Moving a view over</h3>
+<ol>
+  <li>Run <code>npx earkeep needs</code>. It prints each view with the <code>@container&lt;Provides, Needs&gt;()</code> that matches it, and why each need is there:
+<pre><code>TodoList (src/todos/TodoList.ts)
+  @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
+    TodoListViewModel: its view model
+    TodoItemViewModel: its view model &lt; x-todo-item</code></pre></li>
+  <li>Move the providers the view's container held into a services file, and name what the view provides in Provides. Those needs fall out of Needs.</li>
+  <li>Paste the line, delete <code>static container</code> and the container module, and build: the plugin names whatever is still off.</li>
+  <li>Give stories and tests <code>story(View, { real, fakes })</code> and <code>mount(View, …)</code> in place of <code>vm</code>, <code>container</code> overrides and <code>createContainer</code>.</li>
+</ol>
+
+<h3>Tests and stories: fake by default</h3>
+<p>A test builds only what it lists. <code>real</code> names services to run (a class, a function, or <code>import * as files</code>); <code>fakes</code> takes the place of services; everything the view reaches must be one or the other. The reach is computed from the plugin's manifest.</p>
+<pre><code>import { mount, story, container, fake, testServices } from "@earkeep/framework/testing";
+import * as todos from "./todos.services";
+
+const shared = testServices({ real: [todos], fakes: [fake&lt;Config&gt;({ apiUrl: "x" })] });
+
+it("lists the todos", async () =&gt; {
+  const { element, get } = await mount(TodoList, {
+    services: [shared],
+    fakes: [fake&lt;TodoApi&gt;({ list: async () =&gt; [{ id: "1", title: "Read" }] })],   <span class="c">// an own entry wins over shared</span>
+  });
+  expect(element.textContent).toContain("Read");
+});
+
+export const Loaded = story(TodoList, { services: [shared], fakes: [fake&lt;TodoApi&gt;(…)] });   <span class="c">// the gallery mounts it</span></code></pre>
+<ul>
+  <li><code>fake&lt;T&gt;(value)</code> names an interface through the plugin (it is rewritten to the token); <code>fake(original, replacement)</code> replaces a class or function with a value, or with a class that is built with the needs it has.</li>
+  <li>Real services that a view in the tree provides are built in that view's overlay, the rest in the test's own overlay; the container starts and stops them. <code>container(View, …)</code> is the same with no DOM; <code>get(Class)</code> reads what the tree built and <code>settle()</code> waits for starts.</li>
+  <li><b>Errors</b>: what is missing (the chain from the view and the production provider), an entry nothing reaches (own entries only), and the same service in a story's own <code>real</code> and <code>fakes</code>. Entries of <code>testServices</code> are trimmed to what is reached.</li>
+</ul>
+<p>The plugin option <code>declarations: "src/earkeep.generated.d.ts"</code> writes a registry from each view to its Provides and Needs, for types that follow it.</p>
+
 <h2 id="container"><span class="n">1.</span>Container</h2>
+<p><b>Deprecated:</b> <code>static container</code> and the container modules still work, and stay until every view has moved to <a href="#overlays">services and overlays</a>.</p>
 <p>Start with the container. It is the one place that decides which implementation backs each interface. Views and ViewModels never import it.</p>
 <p>A container belongs to a view element, and the element says so: it imports the container module and sets it as <code>static container</code>. <code>&lt;x-todo-app&gt;</code>, the root of the app, links <code>TodoApp.container.ts</code>, and that container serves everything inside the element:</p>
 <p class="file">src/TodoApp.ts</p>
@@ -1332,6 +1429,8 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
   <li><code>renderer.render({ url, html, headers, fetch })</code> renders one page without the handler. A render that fails returns the page as it was sent, with the error and the path of the element it came from, so the browser renders it as it would without SSR. <code>timeout</code> (default 10000 ms) gives up on a page that never finishes.</li>
   <li>From the command line, with the app built for the server (<code>vite build --ssr</code>): <code>npx earkeep-ssr render --entry dist-server/entry.js --upstream http://localhost:3000</code> is a reverse proxy in front of any web server, and <code>npx earkeep-ssr prerender / /about --entry dist-server/entry.js --out dist</code> renders routes into HTML files for static hosting.</li>
 </ul>
+
+<p>The renderer's <code>chunks</code> option takes <code>chunksFrom(manifest, base)</code> over a Vite build manifest (<code>build.manifest: true</code>): the page's result lists, as <code>preload</code>, the chunks of the services files that the views it drew loaded, so the browser fetches them with the page's own scripts. An overlay announces itself as a pending task, so the render waits until its services have loaded and started.</p>
 
 <h3 id="ssr-concurrency">Several pages at once</h3>
 <p>One server renders many pages at the same time, so nothing of a page is global. <code>window</code>, <code>document</code>, <code>location</code>, <code>history</code>, <code>navigator</code>, the storages, <code>fetch</code> and the timers answer for the render the calling code runs in. Each document has its own render queue, run in its own render, so an element is always drawn against its own page, even when what changed is state every page shares. Snapshots hold the page's own models, and an element module that is still loading holds every page that draws it. When a render ends, its page disconnects: its containers stop, and the timers it left are cleared.</p>

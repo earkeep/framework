@@ -295,7 +295,8 @@ const connections = new WeakMap<object, number>();
 
 /** A component that renders a ViewModel and its props. */
 export abstract class ViewElement<VM extends object, P extends object = {}> extends BaseElement {
-  /** The container this element owns: a module of provider functions, `import * as container from "./TodoApp.container"`. */
+  /** The container this element owns: a module of provider functions, `import * as container from "./TodoApp.container"`.
+   * @deprecated Declare `container<Provides, Needs>()` on the class and provide the services from a services file. */
   static container?: ContainerModule;
 
   /** Type-only: lets TypeScript infer VM and P from a view element class. */

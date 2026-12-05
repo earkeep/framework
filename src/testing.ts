@@ -30,7 +30,8 @@ function tagOf(view: ComponentClass): string {
   return meta.tag;
 }
 
-/** Render a view element with a mock ViewModel. The mock is made observable. */
+/** Render a view element with a mock ViewModel. The mock is made observable.
+ * @deprecated `mount(View, { real, fakes })` builds the view over fakes of the services it reaches. */
 export function render<VM extends object, P extends object>(view: ViewElementClass<VM, P>, vm: VM, props?: P): HTMLElement {
   const tag = tagOf(view);
   const host = document.createElement("div");
@@ -43,14 +44,17 @@ export function render<VM extends object, P extends object>(view: ViewElementCla
   return el;
 }
 
-/** The container of a view element, without the DOM. */
+/** The container of a view element, without the DOM.
+ * @deprecated `container(View, { real, fakes })` builds the overlays of a view without the DOM. */
 export function createContainer(view: ViewElementClass<any, any>, options: { props?: object; overrides?: Binding[] } = {}): Container {
   const module = (view as unknown as { container?: ContainerModule }).container;
   if (!module) throw new Error(`${view.name} has no static container`);
   return new ContainerImpl({ module, props: reactive({ ...(options.props ?? {}) }), overrides: options.overrides });
 }
 
-/** Answer the view elements under `host` from `container` (one made by
+/** @deprecated Mount the views with `mount`, `story` or `container` from this module.
+ *
+ * Answer the view elements under `host` from `container` (one made by
  * `createContainer`, without the DOM), as the element linking it would:
  * a test or a story mounts views under a container it also reads models
  * from. Returns how to stop. */

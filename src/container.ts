@@ -5,7 +5,8 @@ import { SERVER_RENDER } from "./flags.ts";
 
 export type Token<T = unknown> = string & { readonly __type?: T };
 
-/** A module whose exports are provider functions. The plugin replaces it with the generated container. */
+/** A module whose exports are provider functions. The plugin replaces it with the generated container.
+ * @deprecated Provide services from a services file with `container<Provides, Needs>()` on the view. */
 export type ContainerModule = { readonly [provider: string]: (...deps: never[]) => unknown };
 
 /** What generated code asks the container for while it builds an instance. */
@@ -129,6 +130,7 @@ function probeFrom(element: Element): ProbeEvent {
 
 // Bindings.
 
+/** @deprecated In a test or story, `fake<T>(value)`; at the app's entry, `override()` of the boundaries stays. */
 export function value<T>(token: string, instance: T): Binding<T>;
 export function value<T>(instance: T): Binding<T>;
 export function value<T>(tokenOrInstance: unknown, instance?: T): Binding<T> {
@@ -152,7 +154,8 @@ function propsOf(requester: HTMLElement | null): object {
   return (requester as unknown as Record<symbol, object> | null)?.[PROPS] ?? reactive({});
 }
 
-/** Replace bindings for everything inside `root`. Used by the gallery and tests. */
+/** Replace bindings for everything inside `root`. Used by the gallery and tests, and by an app's entry for its boundaries.
+ * @deprecated In a test or story, `mount`, `story` and `container` from `@earkeep/framework/testing` with `fakes`. */
 export function override(root: Element, bindings: Binding[]): Dispose {
   const map = new Map(bindings.map((b) => [b.token, b]));
   const onInject = (e: Event) => {
@@ -512,7 +515,8 @@ export class ContainerImpl implements Container, Deps {
   }
 }
 
-/** Attach a container to an element: it answers injections from inside it and starts at once. */
+/** Attach a container to an element: it answers injections from inside it and starts at once.
+ * @deprecated Views provide services with `container<Provides, Needs>()`, built in an overlay. */
 /** The container an element owns (a view element's `static container`), while it runs. For code outside the
  * framework that has to reach it, such as an app answering its older views from it while they move over. */
 export function containerOf(element: Element): Container | undefined {
