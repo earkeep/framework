@@ -362,7 +362,9 @@ export function analyzeServices(ctx: ServicesContext, catalog: Catalog): Service
   const reported = new Set<string>();
   for (const [key, list] of holders) {
     const nested = (x: string, y: string) => catalog.files.get(y)!.every((m) => catalog.files.get(x)!.some((n) => n.service === m.service));
-    const apart = list.some((x) => list.some((y) => x !== y && !nested(x, y) && !nested(y, x)));
+    // Files may share a service through one file they all `export *`: that file is its home.
+    const home = list.some((h) => list.every((x) => nested(x, h)));
+    const apart = !home && list.some((x) => list.some((y) => x !== y && !nested(x, y) && !nested(y, x)));
     const id = [...list].sort().join();
     if (apart && !reported.has(id)) {
       reported.add(id);

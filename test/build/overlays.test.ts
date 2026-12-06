@@ -342,6 +342,17 @@ export class TwinViewModel implements AppViewModel { text = "twin"; }`,
     });
 });
 
+describe("a service shared through one services file", () => {
+  it("builds when two services files export * the file that holds it", async () => {
+    const { code } = await buildProject({
+      "src/shared.services.ts": `export { AppViewModelImpl } from "./models";`,
+      "src/app.services.ts": `import type { Clock } from "./types";\nexport * from "./shared.services.ts";\nexport const clock = (): Clock => ({ now: () => 1 });`,
+      "src/other.services.ts": `import type { Clock } from "./types";\nexport * from "./shared.services.ts";\nexport const other = (): Clock => ({ now: () => 2 });`,
+    });
+    expect(code).toContain("AppViewModelImpl");
+  });
+});
+
 describe("a constructing function provided on its own", () => {
   it("is built by the overlay and named for a test by its key", async () => {
     const { code } = await buildProject({
