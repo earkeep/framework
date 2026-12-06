@@ -5,10 +5,9 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { UIElement, ViewElement, html } from "@earkeep/framework";
-import { render as renderView, createContainer } from "@earkeep/framework/testing";
 import { defineComponent, refreshLive, type ComponentMeta } from "../../../src/element.ts";
-import { ContainerImpl, attachContainer, registerMaker, value as bindValue, type ContainerModule } from "../../../src/container.ts";
-import { __ekObservable, onStoriesChange } from "../../../src/internal.ts";
+import { InjectEvent, tokenOf } from "../../../src/container.ts";
+import { __ekModule, __ekObservable, onStoriesChange } from "../../../src/internal.ts";
 import { effect, observeInstance, observeMock, reactive, toRaw, trackDep, isProxy } from "../../../src/reactivity.ts";
 import { flushRenders, reportError, scheduleRender } from "../../../src/scheduler.ts";
 import { mountStory, type AnyStory } from "../../../src/stories.ts";
@@ -63,32 +62,7 @@ async function reported(fn: () => unknown): Promise<unknown[]> {
   return errors;
 }
 
-/** A container module as the plugin would generate it. */
-function moduleOf(providers: Record<string, { token: string; fn: (...args: never[]) => unknown }>, eager: string[] = []): ContainerModule {
-  const mod: Record<string, unknown> = {};
-  for (const [name, p] of Object.entries(providers)) mod[name] = p.fn;
-  mod.__ekContainer = {
-    providers: Object.entries(providers).map(([name, p]) => ({
-      token: p.token,
-      make: (_c: unknown, m: Record<string, () => unknown>) => m[name](),
-    })),
-    eager,
-    file: "edge.container.ts",
-  };
-  return mod as ContainerModule;
-}
-
 describe("using the framework without the Vite plugin", () => {
-  it("value() needs its type argument", () => {
-    const untyped = bindValue as unknown as (...args: unknown[]) => unknown;
-    expect(() => untyped({})).toThrow(/needs its type argument/);
-    expect(() => untyped(1, {})).toThrow(/needs its type argument/);
-  });
-
-  it("a container module must be processed", () => {
-    expect(() => new ContainerImpl({ module: {} })).toThrow(/not processed by the Earkeep Vite plugin/);
-  });
-
   it("a view element must be processed", async () => {
     const C = class extends (ViewElement as unknown as new () => ViewElement<object>) {
       render() {
@@ -110,12 +84,8 @@ describe("using the framework without the Vite plugin", () => {
     expect((el as unknown as { label?: string }).label).toBeUndefined();
   });
 
-  it("stories and createContainer need processed classes", async () => {
+  it("stories need processed classes", async () => {
     await expect(mountStory(class Plain {} as never, {} as AnyStory)).rejects.toThrow(/Plain was not processed/);
-    expect(() => createContainer(TagChip as never)).toThrow(/TagChip has no static container/);
-    const before = document.body.childElementCount;
-    expect(() => renderView(class Plain {} as never, {})).toThrow(/Plain was not processed by the Earkeep Vite plugin/);
-    expect(document.body.childElementCount).toBe(before);
   });
 });
 
@@ -198,72 +168,70 @@ describe("elements", () => {
       document.documentElement.removeAttribute("data-earkeep-render");
     }
   });
-
-  it("reports a container that fails to stop when its element goes away", async () => {
-    const module = moduleOf({
-      vm: {
-        token: "edge:StopVM",
-        fn: () => ({
-          start() {},
-          stop() {
-            throw new Error("stop failed");
-          },
-        }),
-      },
-    });
-    const C = class extends (ViewElement as unknown as new () => ViewElement<object>) {
-      static container = module;
-      render() {
-        return html`<p>vm</p>`;
-      }
-    };
-    const name = define(C as unknown as AnyCtor, { kind: "view", token: "edge:StopVM", props: {} });
-    const el = document.createElement(name);
-    document.body.append(el);
-    await settle();
-    expect(el.textContent).toBe("vm");
-    const errors = await reported(() => el.remove());
-    expect(String(errors[0])).toContain("stop failed");
-  });
 });
 
-describe("containers", () => {
-  it("reports a start() that fails in a container attached to an element", async () => {
-    class Failer {
-      start() {
-        throw new Error("cannot start");
-      }
-    }
-    registerMaker("edge:Failer", () => new Failer());
-    const el = document.createElement("div");
-    document.body.append(el);
-    const errors = await reported(() => attachContainer(el, moduleOf({}, ["edge:Failer"]), reactive({})));
-    expect(String(errors[0])).toContain("Failer.start() failed: cannot start");
+describe("elements and readonly fields", () => {
+  it("a class inherits the readonly fields of the class it extends", () => {
+    class Base {}
+    __ekObservable(Base, "edge:ReadBase", ["id"]);
+    class Derived extends Base {}
+    __ekObservable(Derived, "edge:ReadDerived");
+    expect(Object.getOwnPropertySymbols(Derived).length).toBeGreaterThan(0);
   });
 
-  it("passes on an error from the container above", () => {
-    registerMaker("edge:Broken", () => {
-      throw new Error("Broken cannot be built");
-    });
-    const outer = document.createElement("div");
-    const inner = document.createElement("div");
-    outer.append(inner);
-    document.body.append(outer);
-    attachContainer(outer, undefined, reactive({}));
-    const below = new ContainerImpl({ element: inner });
-    expect(() => below.lookup("edge:Broken", null)).toThrow(/Broken cannot be built/);
-  });
+  it.skipIf(!navigator.userAgent.includes("HappyDOM"))(
+    "an element is defined once the registry has run, whether its module loaded before or after",
+    async () => {
+      vi.resetModules();
+      const fw = await import("@earkeep/framework");
+      const internal = await import("../../../src/internal.ts");
+      const make = () =>
+        class extends (fw.UIElement as unknown as new () => HTMLElement) {
+          render() {
+            return fw.html``;
+          }
+        };
+      const early = tag("early");
+      const late = tag("late");
+      internal.__ekComponent(make() as never, { kind: "ui", tag: early, props: {} });
+      expect(customElements.get(early)).toBeUndefined();
+      internal.__ekRegistry({ components: [] });
+      expect(customElements.get(early)).toBeDefined();
+      internal.__ekComponent(make() as never, { kind: "ui", tag: late, props: {}, token: "edge:LateToken" });
+      expect(customElements.get(late)).toBeDefined();
+      // A registry that lists what is defined already leaves it be.
+      internal.__ekRegistry({ components: [customElements.get(early)!] });
+    },
+  );
+});
 
-  it("builds nothing once stopped, and stops once", async () => {
-    const container = new ContainerImpl({ module: moduleOf({ p: { token: "edge:Q", fn: () => ({}) } }) });
-    const stopping = container.stop();
-    expect(container.stop()).toBe(stopping);
-    await stopping;
-    expect(() => container.lookup("edge:Q", null)).toThrow("This container has stopped");
+describe("tokens", () => {
+  it("are read from a string as it is, from a class by its mark, and from anything else as none", () => {
+    expect(tokenOf("a/B#C")).toBe("a/B#C");
+    expect(tokenOf(__ekObservable(class Marked {}, "edge:Marked"))).toBe("edge:Marked");
+    expect(tokenOf(undefined)).toBeUndefined();
+    expect(tokenOf({})).toBeUndefined();
   });
 });
 
 describe("hot updates", () => {
+  it.skipIf(!navigator.userAgent.includes("HappyDOM"))("reloads the page for a changed module that cannot be swapped", () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    try {
+      __ekModule("edge/a.ts", false);
+      const first = __ekObservable(class Fixed {}, "edge:Fixed");
+      __ekModule("edge/b.ts", false);
+      expect(__ekObservable(class Fixed {}, "edge:Fixed")).toBe(first);
+      expect(reload).toHaveBeenCalledTimes(1);
+      // Run again without a change (a module it imports changed): the class in use stays, with no reload.
+      expect(__ekObservable(class Fixed {}, "edge:Fixed")).toBe(first);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      __ekModule(null);
+    }
+  });
+
   it("patches the class in use with the new methods and statics, then renders live elements again", async () => {
     const first = __ekObservable(
       (() =>
@@ -459,22 +427,16 @@ describe("elements, less common", () => {
   });
 
   it("says what went wrong getting its view model, though what was thrown is not an Error", async () => {
-    const module = moduleOf({
-      vm: {
-        token: "edge:ThrowsText",
-        fn: () => {
-          throw "no view model";
-        },
-      },
-    });
     const C = class extends (ViewElement as unknown as new () => ViewElement<object>) {
-      static container = module;
       render() {
         return html``;
       }
     };
     const name = define(C as unknown as AnyCtor, { kind: "view", token: "edge:ThrowsText", props: {} });
-    const errors = await reported(() => document.body.append(document.createElement(name)));
+    const host = document.body.appendChild(document.createElement("div"));
+    // Whatever answers may fail with anything.
+    host.addEventListener(InjectEvent.type, (e) => void ((e as InjectEvent).error = "no view model"));
+    const errors = await reported(() => host.append(document.createElement(name)));
     expect(String(errors[0])).toContain(`<${name}> could not get edge:ThrowsText: no view model`);
   });
 });

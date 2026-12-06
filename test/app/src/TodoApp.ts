@@ -1,13 +1,12 @@
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./TodoApp.container";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { TodoApi } from "./todos/TodoModel";
 
 export interface TodoAppViewModel {
   readonly editing: string | null; // id of the todo open in the editor
 }
 
+@container<[typeof import("./TodoApp.services.ts")], [TodoApi]>()
 export class TodoApp extends ViewElement<TodoAppViewModel> {
-  static container = container;
-
   render(vm: TodoAppViewModel) {
     return html`
       <h1>Todos</h1>

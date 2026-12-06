@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { InjectEvent } from "@earkeep/framework/di";
-import { render, flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework/testing";
 import { TodoList } from "../src/todos/TodoList";
 import { TodoListCompact } from "../src/todos/TodoList.variants";
 import { TagChip } from "../src/ui/TagChip";
@@ -10,7 +10,7 @@ import { ProfileCard, profileCardRenders } from "../src/components/ProfileCard";
 import { LatePicker } from "../src/components/LatePicker";
 import { CounterPanel, counterPanelRenders } from "../src/components/CounterPanel";
 import { presenceLog } from "../src/components/PresenceBadgeViewModel";
-import { captureErrors, mount, mountRoot, settle, text } from "./helpers";
+import { captureErrors, mount, mountRoot, render, settle, text } from "./helpers";
 
 beforeEach(() => {
   profileCardRenders.count = 0;

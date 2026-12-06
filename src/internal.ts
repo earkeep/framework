@@ -3,7 +3,7 @@ import { computeGetters, observeInstance } from "./reactivity.ts";
 import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
 export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
 export { registerOverlay as __ekOverlay, markFunction as __ekFn } from "./overlay.ts";
-import { registerMaker, registerMakers, TOKEN, type ContainerModule, type Make } from "./container.ts";
+import { TOKEN } from "./container.ts";
 import { HOT } from "./flags.ts";
 
 const INSTRUMENTED = Symbol("earkeep.instrumented");
@@ -105,15 +105,9 @@ export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, 
   Object.defineProperty(ctor, INSTRUMENTED, { value: true });
   setReadonly(ctor, readonly, fields);
   defineComponent(ctor as never, meta);
-  const use = HOT ? hotSwap(`element:${meta.token ?? ""}:${metaOf(ctor)?.tag ?? meta.tag}`, ctor) : ctor;
+  const use = HOT ? hotSwap(`element:${meta.token ?? ""}:${meta.tag}`, ctor) : ctor;
   define(use as unknown as CustomElementConstructor);
   return use;
-}
-
-/** After a class the containers may build, in its own module: how to build it. Only with lazy elements, where
- * the registry does not import every class; the module is loaded by what depends on it. */
-export function __ekMake(token: string, make: Make) {
-  registerMaker(token, make);
 }
 
 /** Elements loaded before the registry ran, defined once it has. */
@@ -135,23 +129,13 @@ export interface StoriesEntry {
 }
 
 interface RegistryState {
-  root: { tag: string; module: ContainerModule | undefined } | null;
   stories: StoriesEntry[] | null;
 }
 
-export const registry: RegistryState = { root: null, stories: null };
+export const registry: RegistryState = { stories: null };
 
-/** The generated registry: how to build every class, then every custom element is defined. */
-export function __ekRegistry(input: {
-  components: CustomElementConstructor[];
-  make: Record<string, Make>;
-  perElement: string[];
-  builds: Record<string, string[]>;
-  aliases: Record<string, string>;
-  root: { tag: string; module: ContainerModule | undefined } | null;
-}) {
-  registerMakers(input.make, input.perElement, input.aliases, input.builds);
-  registry.root = input.root;
+/** The generated registry: every custom element is defined. */
+export function __ekRegistry(input: { components: CustomElementConstructor[] }) {
   ready = true;
   // The components the registry imported defined themselves as their modules ran, waiting for this.
   for (const component of [...input.components, ...pending.splice(0)]) define(component);

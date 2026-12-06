@@ -12,10 +12,10 @@ import {
   renderNow,
   type Template,
 } from "@earkeep/framework";
-import { render, flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/TemplateHost";
 import { RenderedHost } from "../src/templates/RenderedHost";
-import { captureErrors, mount, settle, text } from "./helpers";
+import { captureErrors, mount, render, settle, text } from "./helpers";
 import { RefConnected, type RefConnectedProps } from "../src/templates/RefConnected";
 import { SvgShapes, type SvgShapesProps } from "../src/templates/SvgShapes";
 import { RefInRendered } from "../src/templates/RefInRendered";

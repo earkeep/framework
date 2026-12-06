@@ -1,4 +1,4 @@
-import { ViewElement, html } from "@earkeep/framework";
+import { container, ViewElement, html } from "@earkeep/framework";
 
 export const counterPanelRenders = { count: 0 };
 
@@ -8,6 +8,7 @@ export interface CounterPanelViewModel {
   increment(): void;
 }
 
+@container<[], [CounterPanelViewModel]>()
 export class CounterPanel extends ViewElement<CounterPanelViewModel> {
   render(vm: CounterPanelViewModel) {
     counterPanelRenders.count++;

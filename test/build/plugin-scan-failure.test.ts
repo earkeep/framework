@@ -22,13 +22,13 @@ describe("a scanner bug", () => {
       "index.html": `<!doctype html><html><body><x-hello-app></x-hello-app></body></html>`,
       "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p class="trip-the-scanner">\${vm.text}</p>\`; }
 }`,
-      "src/HelloApp.container.ts": `export {};`,
       "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,

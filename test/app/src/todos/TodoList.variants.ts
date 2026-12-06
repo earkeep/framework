@@ -1,7 +1,8 @@
-import { html, repeat } from "@earkeep/framework";
+import { container, html, repeat } from "@earkeep/framework";
 import { TodoList, type TodoListViewModel } from "./TodoList";
 
 /** A proposed version of the list, shown next to its base story. */
+@container<[], [TodoListViewModel]>()
 export class TodoListCompact extends TodoList {
   render(vm: TodoListViewModel) {
     return html`<ol class="compact">${repeat(

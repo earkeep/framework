@@ -1,5 +1,5 @@
-import { ViewElement, html, repeat } from "@earkeep/framework";
-import * as container from "./BenchApp.container";
+import { ViewElement, container, html, repeat } from "@earkeep/framework";
+import type { BenchAppViewModel as Impl } from "./BenchAppViewModel";
 
 export interface RowData {
   readonly id: number;
@@ -19,8 +19,8 @@ export interface BenchAppViewModel {
   remove(id: number): void;
 }
 
+@container<[typeof Impl], []>()
 export class BenchApp extends ViewElement<BenchAppViewModel> {
-  static container = container;
 
   render(vm: BenchAppViewModel) {
     return html`<div class="container">

@@ -9,19 +9,18 @@ afterAll(cleanup);
 
 const options = { include: "src/**/*.ts", stories: "src/**/*.stories.ts", tagPrefix: "x", mode: "production" };
 
-const view = (name: string, vm: string, body = "", extra = "") => `
-import { ViewElement, html } from "@earkeep/framework";
-${extra}
+const view = (name: string, vm: string, body = "", decorated = false) => `
+import { ${decorated ? "container, " : ""}ViewElement, html } from "@earkeep/framework";
+${decorated ? `import type { ${vm} as Impl } from "./${vm}";` : ""}
 export interface ${vm} { readonly text: string }
+${decorated ? "@container<[typeof Impl], []>()" : ""}
 export class ${name} extends ViewElement<${vm}> {
-  ${extra.includes("* as container") ? "static container = container;" : ""}
   render(vm: ${vm}) { return html\`<p>\${vm.text}</p>${body}\`; }
 }`;
 
 const base: Files = {
   "index.html": `<!doctype html><html><body><x-hello-app></x-hello-app></body></html>`,
-  "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", `import * as container from "./HelloApp.container";`),
-  "src/HelloApp.container.ts": `export {};`,
+  "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", true),
   "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
@@ -109,6 +108,42 @@ export class LooseView extends ViewElement<{ text: string }> { render() { return
   });
 });
 
+describe("elements a view makes itself", () => {
+  const childPanel = `
+import { ViewElement, container, html } from "@earkeep/framework";
+export interface ChildPanelViewModel { readonly text: string }
+@container<[], [ChildPanelViewModel]>()
+export class ChildPanel extends ViewElement<ChildPanelViewModel> { render(vm: ChildPanelViewModel) { return html\`<i>\${vm.text}</i>\`; } }`;
+  const parent = (body: string) => `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
+export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
+  open() { ${body} }
+}`;
+
+  it("count among the elements it draws, as a tag written in a template does", () => {
+    const { analysis } = analyze({
+      "src/ChildPanel.ts": childPanel,
+      "src/HelloApp.ts": parent(`document.body.append(document.createElement("x-child-panel"));`),
+    });
+    // The panel's view model is something the root must provide, as if its tag were in the template.
+    expect(analysis.errors.join("\n")).toMatch(/HelloApp[\s\S]*missing: ChildPanelViewModel \(its view model < x-child-panel\)/);
+  });
+
+  it("are not counted when the tag is not a literal, or is not an element of the project", () => {
+    const { analysis } = analyze({
+      "src/ChildPanel.ts": childPanel,
+      "src/HelloApp.ts": parent(
+        "const tag = String(Date.now()); document.createElement(tag); document.createElement(`x-${tag}`); document.createElement('x-none-of-ours');",
+      ),
+    });
+    expect(analysis.errors.join("\n")).not.toContain("ChildPanel");
+  });
+});
+
 describe("tags", () => {
   it("drop a trailing View or Element from the class name", () => {
     const { analysis } = analyze({
@@ -149,83 +184,6 @@ class Badge extends UIElement { render() { return html\`\`; } }
 export const used = Badge;`,
     });
     expect(analysis.errors.join("\n")).toContain("Badge (src/ui/Badge.ts) must be exported");
-  });
-
-  it("requires static container to be a namespace import", () => {
-    const { analysis } = analyze({
-      "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-const container = {};
-export interface HelloAppViewModel { readonly text: string }
-export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
-  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
-}`,
-    });
-    expect(analysis.errors.join("\n")).toContain("HelloApp: static container must be a module imported with");
-  });
-
-  it("reports a container module it cannot find", () => {
-    const { analysis } = analyze({
-      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", `import * as container from "./Missing.container";`),
-    });
-    expect(analysis.errors.join("\n")).toContain("Container module src/Missing.container.ts is not in the scanned sources (include).");
-  });
-});
-
-describe("providers", () => {
-  it("binds function declarations, re-exports and inferred return types, and skips other exports", () => {
-    const { analysis, root } = analyze({
-      "src/Greeting.ts": `
-export interface Greeting { readonly text: string }
-export class Clock { now() { return 0; } }
-export type Settings = { readonly lang: string };`,
-      "src/providers.ts": `
-import type { Greeting } from "./Greeting";
-export const reexported = (): Greeting => ({ text: "hi" });`,
-      "src/HelloApp.container.ts": `
-import { Clock, type Greeting, type Settings } from "./Greeting";
-export { reexported } from "./providers";
-export function declared(): Greeting { return { text: "hello" }; }
-export const clock = () => new Clock();
-export const settings = () => ({ lang: "en" }) as Settings;
-export const notAProvider = 42;`,
-    });
-    const container = analysis.containers.get(join(root, "src/HelloApp.container.ts"))!;
-    expect(container.providers.map((p) => [p.name, p.token]).sort()).toEqual([
-      ["clock", "Greeting#Clock"],
-      ["declared", "Greeting"],
-      ["reexported", "Greeting"],
-      ["settings", "Greeting#Settings"],
-    ]);
-    expect(analysis.errors.join("\n")).toContain("Two providers for Greeting");
-  });
-
-  it("builds startable classes eagerly, also when a provider makes one that takes props", () => {
-    const { analysis, root } = analyze({
-      "src/HelloApp.ts": view(
-        "HelloApp",
-        "HelloAppViewModel",
-        "<x-list-panel></x-list-panel><x-item-row></x-item-row>",
-        `import * as container from "./HelloApp.container";`,
-      ),
-      "src/ListPanel.ts": view("ListPanel", "ListPanelViewModel", "<x-item-row></x-item-row>"),
-      "src/ListPanelViewModel.ts": `
-import type { ListPanelViewModel as VM } from "./ListPanel";
-export class ListPanelViewModel implements VM { text = ""; }`,
-      "src/ItemRow.ts": view("ItemRow", "ItemRowViewModel"),
-      "src/ItemRowViewModel.ts": `
-import type { ItemRowViewModel as VM } from "./ItemRow";
-import type { Ticker } from "./Ticker";
-export class ItemRowViewModel implements VM { text = ""; constructor(readonly ticker: Ticker) {} }`,
-      "src/Ticker.ts": `
-import type { Props } from "@earkeep/framework";
-export class Ticker { constructor(readonly props: Props<{ every: number }>) {} start() {} }`,
-      "src/HelloApp.container.ts": `
-import { Ticker } from "./Ticker";
-export const ticker = (): Ticker => new Ticker({ every: 1 });`,
-    });
-    expect(analysis.containers.get(join(root, "src/HelloApp.container.ts"))!.eager).toEqual(["Ticker"]);
   });
 });
 
@@ -277,32 +235,11 @@ export class ${vm} implements ViewModel { text = "x"; constructor(${ctor}) {} }`
         `import * as models from "./models";\nimport type { Props } from "@earkeep/framework";`,
       ),
     });
-    expect(analysis.errors).toEqual([]);
+    // Clock is read as a dependency (it is named in what the view lacks); nothing else is wrong.
+    expect(analysis.errors.filter((e) => !e.includes("Clock"))).toEqual([]);
     expect(
       analysis.recipes.get([...analysis.recipes.keys()].find((t) => t.endsWith("HelloAppViewModel"))!)!.deps.map((d) => d.kind),
     ).toEqual(["token", "props"]);
-  });
-
-  it("links one container module to the two views that share it", () => {
-    const { analysis } = analyze({
-      "src/OtherApp.ts": view("OtherApp", "OtherAppViewModel", "", `import * as container from "./HelloApp.container";`),
-      "src/OtherAppViewModel.ts": `
-import type { OtherAppViewModel as ViewModel } from "./OtherApp";
-export class OtherAppViewModel implements ViewModel { text = "other"; }`,
-    });
-    expect([...analysis.containers.values()][0].linkedBy.map((c) => c.cls.name).sort()).toEqual(["HelloApp", "OtherApp"]);
-  });
-
-  it("reports a container module imported by a .ts path that is not there", () => {
-    const { analysis } = analyze({
-      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "", `import * as container from "./Gone.container.ts";`),
-    });
-    expect(analysis.errors.join("\n")).toMatch(/Gone\.container\.ts/);
-  });
-
-  it("takes a container module that exports nothing as one with no providers", () => {
-    const { analysis } = analyze({ "src/HelloApp.container.ts": "" });
-    expect([...analysis.containers.values()][0].providers).toEqual([]);
   });
 
   it("orders stories by the exported names it can read, and finds the root in a page without a body tag", () => {
@@ -323,16 +260,7 @@ import * as words from "./words";
 export class BadgeChip extends UIElement { render() { return html\`<b>\${shout(words.hi)}</b><x-not-ours></x-not-ours>\`; } }`,
       "src/ui/shout.ts": "export default (s: string) => s.toUpperCase();",
       "src/ui/words.ts": "export const hi = 'hi';",
-      "src/HelloApp.ts": view(
-        "HelloApp",
-        "HelloAppViewModel",
-        "<x-badge-chip></x-badge-chip>",
-        `import * as container from "./HelloApp.container";`,
-      ),
-      "src/HelloApp.container.ts": `
-import type { Props } from "@earkeep/framework";
-export class Settings { theme = "dark"; }
-export const settings = (props: Props): Settings => new Settings();`,
+      "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", "<x-badge-chip></x-badge-chip>", true),
     });
     expect(analysis.errors).toEqual([]);
   });

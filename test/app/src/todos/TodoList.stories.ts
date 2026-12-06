@@ -1,9 +1,10 @@
-import { value } from "@earkeep/framework/di";
+import { fake, story } from "@earkeep/framework/testing";
 import { nest, type Meta, type Story } from "@earkeep/framework/gallery";
 import { TodoList, type TodoListViewModel } from "./TodoList";
 import { TodoItem } from "./TodoItem";
 import type { TodoApi } from "./TodoModel";
 import { TodoListCompact } from "./TodoList.variants";
+import * as app from "../TodoApp.services";
 
 export default {
   title: "Components/Todo list",
@@ -48,7 +49,8 @@ export const WithItemsCompact: Story<TodoListViewModel> = {
   variantLabel: "compact",
 };
 
-// The real containers and ViewModels, over a fake API
-export const FromApi: Story<TodoListViewModel> = {
-  container: [value<TodoApi>({ list: async () => [{ id: "1", title: "From the fake API", done: false }], save: async () => {} })],
-};
+// The app's real services and view models, over a fake API
+export const FromApi = story(TodoList, {
+  real: [app],
+  fakes: [fake<TodoApi>({ list: async () => [{ id: "1", title: "From the fake API", done: false }], save: async () => {} })],
+});

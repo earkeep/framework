@@ -55,33 +55,6 @@ describe.skipIf(browser)("templates in a build", () => {
   });
 });
 
-describe.skipIf(browser)("containers in a build", () => {
-  it("reports a start() that fails, with no server render to wait for", async () => {
-    const { attachContainer, registerMaker } = await import("../../../src/container.ts");
-    const { reactive } = await import("../../../src/reactivity.ts");
-    class Failer {
-      start() {
-        throw new Error("cannot start");
-      }
-    }
-    registerMaker("flags:Failer", () => new Failer());
-    const module = { __ekContainer: { providers: [], eager: ["flags:Failer"], file: "flags.container.ts" } };
-    const errors: unknown[] = [];
-    const onError = (e: ErrorEvent) => {
-      errors.push(e.error);
-      e.preventDefault();
-    };
-    addEventListener("error", onError);
-    try {
-      attachContainer(box(), module as never, reactive({}));
-      await settle();
-    } finally {
-      removeEventListener("error", onError);
-    }
-    expect(String(errors[0])).toContain("cannot start");
-  });
-});
-
 describe.skipIf(browser)("elements in a build", () => {
   it("renders an element with no hot updates to keep track of", async () => {
     const { UIElement } = await import("../../../src/element.ts");
@@ -95,6 +68,18 @@ describe.skipIf(browser)("elements in a build", () => {
     const el = document.body.appendChild(document.createElement("x-flags-hello"));
     await settle();
     expect(el.textContent).toBe("hi");
+  });
+
+  it("keeps the class a generated module made, with no hot update to swap it for", async () => {
+    const { UIElement } = await import("../../../src/element.ts");
+    const { __ekComponent } = await import("../../../src/internal.ts");
+    const { html } = await import("../../../src/template.ts");
+    class FlagsKept extends UIElement {
+      render() {
+        return html`<b>kept</b>`;
+      }
+    }
+    expect(__ekComponent(FlagsKept as never, { kind: "ui", tag: "x-flags-kept", props: {} })).toBe(FlagsKept);
   });
 
   it("waits for a model that is still loading, with no server render to tell", async () => {

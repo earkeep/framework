@@ -38,7 +38,13 @@ export default defineConfig({
       { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
     ],
   },
-  plugins: [earkeep(), todoApi()],
+  plugins: [
+    earkeep({
+      // The views these tests mount over a view model of their own (`provide`), without services behind them.
+      external: ["asyncinject/*", "templates/*"],
+    }),
+    todoApi(),
+  ],
   test: {
     name: "app",
     environment: "happy-dom",

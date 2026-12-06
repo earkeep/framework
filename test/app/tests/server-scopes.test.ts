@@ -1,12 +1,13 @@
 /**
  * What lets a server render several pages at once in one process (@earkeep/framework-ssr): a render queue per
- * page, element modules every page waits for, snapshots of the page's own containers, errors at the element's
+ * page, element modules every page waits for, snapshots of the page's own overlays, errors at the element's
  * own window.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushNow, flushRenders, reportError, scheduleRender } from "../../../src/scheduler.ts";
 import { compiled, htmlCompiled, render } from "../../../src/template.ts";
-import { ContainerImpl, writeSnapshots } from "../../../src/container.ts";
+import { writeSnapshots } from "../../../src/container.ts";
+import { EMPTY_SPEC, Overlay } from "../../../src/overlay.ts";
 import { STATE_ID } from "../../../src/ssr.ts";
 import { storyState } from "../../../src/server/story-state.ts";
 
@@ -90,15 +91,17 @@ describe("element modules", () => {
 });
 
 describe("snapshots", () => {
-  it("leave out containers of another page's document", async () => {
+  it("leave out overlays of another page's document", async () => {
     document.documentElement.setAttribute("data-earkeep-render", "server");
     const other = document.implementation.createHTMLDocument("other");
-    const container = new ContainerImpl({ element: other.createElement("div") });
+    const page = other.createElement("div");
+    page.append(other.createElement("p"));
+    const overlay = new Overlay(page.firstElementChild!, EMPTY_SPEC);
     try {
       writeSnapshots();
       expect(JSON.parse(document.getElementById(STATE_ID)!.textContent!)).toEqual({});
     } finally {
-      await container.stop();
+      await overlay.dispose();
     }
   });
 });

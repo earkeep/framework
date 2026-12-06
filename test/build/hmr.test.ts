@@ -5,11 +5,11 @@ import { chrome, cleanup, closeChrome, editFile, startDev, writeProject } from "
 const files = {
   "index.html": `<!doctype html><html><body><x-counter-app></x-counter-app></body></html>`,
   "src/CounterApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./CounterApp.container";
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { CounterAppViewModel as Impl } from "./CounterAppViewModel";
 export interface CounterAppViewModel { readonly count: number; increment(): void }
+@container<[typeof Impl], []>()
 export class CounterApp extends ViewElement<CounterAppViewModel> {
-  static container = container;
   render(vm: CounterAppViewModel) {
     return html\`<p class="label">Count: \${vm.count}</p>
       <input class="draft">
@@ -17,7 +17,6 @@ export class CounterApp extends ViewElement<CounterAppViewModel> {
       <x-badge text="hello"></x-badge>\`;
   }
 }`,
-  "src/CounterApp.container.ts": `export {};`,
   "src/CounterAppViewModel.ts": `
 import type { CounterAppViewModel as ViewModel } from "./CounterApp";
 export class CounterAppViewModel implements ViewModel {
@@ -122,24 +121,8 @@ describe("hot module replacement", () => {
     expect(await reloaded()).toBe(true);
   });
 
-  it("a changed container reloads the page", async () => {
-    await connected(2);
-    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
-    editFile(
-      root,
-      "src/CounterApp.container.ts",
-      () => `
-import type { CounterAppViewModel } from "./CounterApp";
-import { CounterAppViewModel as Impl } from "./CounterAppViewModel";
-export const vm = (impl: Impl): CounterAppViewModel => impl;`,
-    );
-    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
-    await page.waitForSelector("p.label");
-    expect(await text()).toBe("Clicks: 100");
-  });
-
   it("a class with #private members reloads the page, since methods using them cannot move to the live class", async () => {
-    await connected(3);
+    await connected(2);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterAppViewModel.ts", (c) =>
       c.replace("increment() {", "#step = 1;\n  increment() {").replace("this.count += 10", "this.count += this.#step"),
@@ -151,14 +134,14 @@ export const vm = (impl: Impl): CounterAppViewModel => impl;`,
   });
 
   it("a wiring error is reported by the dev server, and fixing it recovers", async () => {
-    await connected(4);
-    editFile(root, "src/CounterApp.container.ts", () => `export const unused = (): number => 1;`);
+    await connected(3);
+    editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[typeof Impl], []>()", "@container<[], []>()"));
     // The dev server reports the error; a connected page shows it in Vite's overlay.
     await expect
       .poll(async () => (await fetch(`${server.url}/@earkeep/registry`)).text(), { timeout: 15_000 })
-      .toContain("must return a named interface or class");
+      .toContain("Needs does not match");
     await page.waitForSelector("vite-error-overlay", { timeout: 5_000 }).catch(() => {});
-    editFile(root, "src/CounterApp.container.ts", () => `export {};`);
+    editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[], []>()", "@container<[typeof Impl], []>()"));
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
   });
 });

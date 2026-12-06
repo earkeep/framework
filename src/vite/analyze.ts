@@ -29,7 +29,6 @@ export interface ClassInfo {
   frameworkBase?: { kind: "view" | "ui"; typeArgs: readonly ts.TypeNode[] };
   ownImplements: string[];
   ownDeps: DepSpec[] | null;
-  ownStartable: boolean;
   /** `static eager = true`: created and started when the overlay that provides it is ready. */
   ownEager: boolean;
 }
@@ -42,26 +41,9 @@ export interface ComponentInfo {
   vmToken?: string;
   propsToken?: string;
   props: Record<string, PropKind>;
-  containerFile?: string;
   templateTags: string[];
   /** The `@container<Provides, Needs>()` declaration, when the view has one (the overlay design). */
   declared?: Declared;
-}
-
-export interface ProviderInfo {
-  name: string;
-  token: string;
-  deps: DepSpec[];
-  layer: boolean;
-  returnsClass?: string;
-}
-
-export interface ContainerInfo {
-  file: string;
-  providers: ProviderInfo[];
-  layerFile?: string;
-  linkedBy: ComponentInfo[];
-  eager: string[];
 }
 
 export interface Analysis {
@@ -70,14 +52,12 @@ export interface Analysis {
   components: ComponentInfo[];
   componentsByClass: Map<ClassInfo, ComponentInfo>;
   recipes: Map<string, { cls: ClassInfo; deps: DepSpec[] }>;
-  aliases: Map<string, string>;
-  containers: Map<string, ContainerInfo>;
   root: ComponentInfo | null;
   stories: { file: string; order: string[] }[];
   errors: string[];
   /** Services files, declared containers and the Needs derived for every element. */
   services: ServicesAnalysis;
-  /** A view model an ancestor provides at runtime (`external`), which no container builds. */
+  /** A view model an ancestor provides at runtime (`external`), which no overlay builds. */
   isExternal(token: string): boolean;
 }
 
@@ -174,7 +154,7 @@ export class Project {
     return this.files.has(filePath(file));
   }
 
-  /** Make the type checker see a file outside `include` (tests that call value<T>()). */
+  /** Make the type checker see a file outside `include` (a test that names a type for fake, or for provide). */
   addFile(file: string) {
     const f = filePath(file);
     if (this.files.has(f) || this.extra.has(f)) return;
@@ -312,28 +292,13 @@ class Analyzer {
     }
 
     const recipes = new Map<string, { cls: ClassInfo; deps: DepSpec[] }>();
-    const candidates = new Map<string, ClassInfo[]>();
     for (const cls of this.classes) {
       if (componentsByClass.has(cls) || this.isComponentClass(cls) || cls.extendsOther || !cls.candidate) continue;
       if (!cls.exported || cls.abstract) continue;
       recipes.set(cls.token, { cls, deps: this.deps(cls) });
-      for (const iface of this.implementsOf(cls)) candidates.set(iface, [...(candidates.get(iface) ?? []), cls]);
-    }
-    const aliases = new Map<string, string>();
-    for (const [iface, list] of candidates) if (list.length === 1) aliases.set(iface, list[0].token);
-
-    const containers = new Map<string, ContainerInfo>();
-    for (const component of components) {
-      if (!component.containerFile) continue;
-      let info = containers.get(component.containerFile);
-      if (!info) {
-        info = this.container(component.containerFile);
-        containers.set(component.containerFile, info);
-      }
-      info.linkedBy.push(component);
     }
 
-    // What the decorated views declare, before the root is looked at (a declared root needs no static container).
+    // What the decorated views declare, before the root is looked at.
     const services: ServicesContext = {
       project: this.project,
       program: this.program,
@@ -358,8 +323,6 @@ class Analyzer {
       components,
       componentsByClass,
       recipes,
-      aliases,
-      containers,
       root,
       stories,
       errors: this.errors,
@@ -368,8 +331,7 @@ class Analyzer {
     };
     services.analysis = analysis;
     analysis.services = analyzeServices(services, catalog);
-    this.check(analysis, candidates);
-    for (const info of containers.values()) info.eager = this.eager(analysis, info);
+    this.check(analysis);
     return analysis;
   }
 
@@ -388,7 +350,6 @@ class Analyzer {
           extendsOther: false,
           ownImplements: [],
           ownDeps: null,
-          ownStartable: false,
           ownEager: false,
         };
         for (const clause of node.heritageClauses ?? []) {
@@ -402,7 +363,6 @@ class Analyzer {
         }
         const ctor = node.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body);
         if (ctor) info.ownDeps = ctor.parameters.map((p) => this.project.typeSpec(p.type));
-        info.ownStartable = node.members.some((m) => ts.isMethodDeclaration(m) && m.name.getText() === "start");
         info.ownEager = node.members.some(
           (m) =>
             ts.isPropertyDeclaration(m) &&
@@ -458,11 +418,6 @@ class Analyzer {
     return false;
   }
 
-  startable(cls: ClassInfo): boolean {
-    for (let c: ClassInfo | undefined = cls; c; c = c.base) if (c.ownStartable) return true;
-    return false;
-  }
-
   private component(cls: ClassInfo): ComponentInfo | null {
     const fb = this.frameworkBase(cls);
     // An abstract class is a base for elements, not an element: it gets no tag and is not defined.
@@ -490,32 +445,18 @@ class Analyzer {
     }
     const propsSpec = propsNode ? this.project.typeSpec(propsNode) : null;
 
-    let containerFile: string | undefined;
-    const containerMember = node.members.find(
-      (m): m is ts.PropertyDeclaration =>
-        ts.isPropertyDeclaration(m) &&
-        m.name.getText() === "container" &&
-        !!m.modifiers?.some((x) => x.kind === ts.SyntaxKind.StaticKeyword),
-    );
-    if (containerMember?.initializer && ts.isIdentifier(containerMember.initializer)) {
-      const sym = this.checker.getSymbolAtLocation(containerMember.initializer);
-      const ns = sym?.declarations?.find(ts.isNamespaceImport);
-      const spec = ns?.parent.parent.moduleSpecifier;
-      if (spec && ts.isStringLiteral(spec)) {
-        const resolved = ts.resolveModuleName(spec.text, cls.file, this.program.getCompilerOptions(), ts.sys).resolvedModule;
-        containerFile = filePath(
-          resolved?.resolvedFileName ?? join(dirname(cls.file), spec.text.endsWith(".ts") ? spec.text : `${spec.text}.ts`),
-        );
-      } else {
-        this.errors.push(
-          `${cls.name}: static container must be a module imported with \`import * as container from "./${cls.name}.container"\`.`,
-        );
-      }
-    }
-
     // A decorated view says what it needs, exactly: only the tags of its own class count, not the file's.
     const text = ts.getDecorators(node)?.length ? node.getText() : cls.node.getSourceFile().text;
-    const templateTags = [...new Set([...text.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))];
+    // Elements it draws in a template, and elements it makes with document.createElement("x-…") to put in the page itself.
+    const tagPattern = "[a-z][a-z0-9]*(?:-[a-z0-9]+)+";
+    const templateTags = [
+      ...new Set(
+        [
+          ...text.matchAll(new RegExp(`<(${tagPattern})`, "g")),
+          ...text.matchAll(new RegExp(`createElement\\(\\s*["'\`](${tagPattern})["'\`]`, "g")),
+        ].map((m) => m[1]),
+      ),
+    ];
 
     return {
       cls,
@@ -525,7 +466,6 @@ class Analyzer {
       vmToken: vm?.kind === "token" ? vm.token : undefined,
       propsToken: propsSpec?.kind === "token" ? propsSpec.token : undefined,
       props: propsNode ? this.propKinds(propsNode) : {},
-      containerFile,
       templateTags,
     };
   }
@@ -549,64 +489,6 @@ class Analyzer {
     return "other";
   }
 
-  private container(file: string): ContainerInfo {
-    const info: ContainerInfo = { file, providers: [], linkedBy: [], eager: [] };
-    info.providers.push(...this.providersOf(file, false));
-    const layer = file.replace(/\.container\.ts$/, `.${this.project.config.mode}.container.ts`);
-    if (layer !== file && existsSync(layer)) {
-      info.layerFile = layer;
-      const layered = this.providersOf(layer, true);
-      const tokens = new Set(layered.map((p) => p.token));
-      info.providers = [...info.providers.filter((p) => !tokens.has(p.token)), ...layered];
-    }
-    return info;
-  }
-
-  private providersOf(file: string, layer: boolean): ProviderInfo[] {
-    const source = this.program.getSourceFile(file);
-    if (!source) {
-      this.errors.push(`Container module ${this.rel(file)} is not in the scanned sources (include).`);
-      return [];
-    }
-    const moduleSym = this.checker.getSymbolAtLocation(source);
-    const out: ProviderInfo[] = [];
-    for (let sym of moduleSym ? this.checker.getExportsOfModule(moduleSym) : []) {
-      const name = sym.name;
-      if (sym.flags & ts.SymbolFlags.Alias) sym = this.checker.getAliasedSymbol(sym);
-      const decl = sym.declarations?.[0];
-      let fn: ts.SignatureDeclaration | undefined;
-      if (decl && ts.isFunctionDeclaration(decl)) fn = decl;
-      else if (
-        decl &&
-        ts.isVariableDeclaration(decl) &&
-        decl.initializer &&
-        (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))
-      )
-        fn = decl.initializer;
-      if (!fn) continue;
-      let token: string | null = null;
-      if (fn.type) {
-        const spec = this.project.typeSpec(fn.type);
-        token = spec.kind === "token" ? spec.token : null;
-      } else {
-        // A function's declaration always has its signature.
-        token = this.project.typeToken(this.checker.getReturnTypeOfSignature(this.checker.getSignatureFromDeclaration(fn)!));
-      }
-      if (!token) {
-        this.errors.push(`Provider ${name} in ${this.rel(file)} must return a named interface or class, so it can be bound.`);
-        continue;
-      }
-      out.push({ name, token, deps: fn.parameters.map((p) => this.project.typeSpec(p.type)), layer });
-    }
-    const seen = new Map<string, string[]>();
-    for (const p of out) seen.set(p.token, [...(seen.get(p.token) ?? []), p.name]);
-    for (const [token, names] of seen) {
-      if (names.length > 1)
-        this.errors.push(`Two providers for ${display(token)} in ${this.rel(file)}: ${names.join(", ")}. Keep one of them.`);
-    }
-    return out;
-  }
-
   private exportOrder(source: ts.SourceFile): string[] {
     const names: string[] = [];
     for (const st of source.statements) {
@@ -625,9 +507,9 @@ class Analyzer {
     for (const m of body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)) {
       const component = components.find((c) => c.tag === m[1]);
       if (!component) continue;
-      if (!component.containerFile && !component.declared) {
+      if (!component.declared) {
         this.errors.push(
-          `<${component.tag}> is the root element in index.html, so it must link a container: add \`static container = container\` to ${component.cls.name}.`,
+          `<${component.tag}> is the root element in index.html, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${component.cls.name}.`,
         );
       }
       return component;
@@ -637,10 +519,7 @@ class Analyzer {
 
   // Build errors.
 
-  private check(a: Analysis, candidates: Map<string, ClassInfo[]>) {
-    const providers = new Map<string, ProviderInfo[]>();
-    for (const c of a.containers.values()) for (const p of c.providers) providers.set(p.token, [...(providers.get(p.token) ?? []), p]);
-
+  private check(a: Analysis) {
     // Tag collisions.
     const tags = new Map<string, ComponentInfo[]>();
     for (const c of a.components) tags.set(c.tag, [...(tags.get(c.tag) ?? []), c]);
@@ -685,102 +564,6 @@ class Analyzer {
         }
       }
     }
-
-    // Props of providers.
-    for (const container of a.containers.values()) {
-      for (const p of container.providers) {
-        for (const d of p.deps) {
-          if (d.kind !== "props" || !d.token) continue;
-          if (!container.linkedBy.some((c) => c.propsToken === d.token)) {
-            this.errors.push(
-              `Provider ${p.name} in ${this.rel(container.file)} takes Props<${display(d.token)}>, but the elements that link it (${container.linkedBy.map((c) => c.cls.name).join(", ")}) have other props.`,
-            );
-          }
-        }
-      }
-    }
-
-    // Resolution, from what components need.
-    const visited = new Set<string>();
-    const reported = new Set<string>();
-    const report = (key: string, message: string) => {
-      if (!reported.has(key)) {
-        reported.add(key);
-        this.errors.push(message);
-      }
-    };
-    const visit = (token: string, by: string) => {
-      if (visited.has(token)) return;
-      visited.add(token);
-      const provided = providers.get(token);
-      if (provided) {
-        for (const p of provided) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
-        return;
-      }
-      const recipe = a.recipes.get(token);
-      if (recipe) {
-        for (const d of recipe.deps) visitDep(d, recipe.cls.name);
-        return;
-      }
-      const list = candidates.get(token) ?? [];
-      if (list.length === 1) return visit(list[0].token, by);
-      if (list.length > 1) {
-        report(
-          token,
-          `${display(token)} has ${list.length} implementations and no provider chooses one: ${list.map((c) => `${c.name} (${this.rel(c.file)})`).join(", ")}. Add a provider such as \`export const choose = (impl: ${list[0].name}): ${display(token)} => impl;\` to a container module.`,
-        );
-        return;
-      }
-      report(
-        token,
-        `${display(token)} (${token}) has no implementation. It is needed by ${by}. Add a class that implements it, or a provider in a container module.`,
-      );
-    };
-    const visitDep = (d: DepSpec, by: string) => {
-      if (d.kind === "unresolved") {
-        report(
-          `${by}:${d.text}`,
-          `${by}: cannot inject a constructor parameter of type ${d.text}. Add a provider for it, or take it through Props, Lazy or Factory.`,
-        );
-        return;
-      }
-      if (d.kind === "props") return;
-      visit(d.token, by);
-    };
-    const external = a.isExternal;
-    for (const c of a.components) if (c.vmToken && !c.declared && !external(c.vmToken)) visit(c.vmToken, `<${c.tag}>`);
-    for (const container of a.containers.values())
-      for (const p of container.providers) for (const d of p.deps) visitDep(d, `provider ${p.name}`);
-
-    // Cycles, ignoring Lazy and Factory edges.
-    const edges = (token: string): string[] => {
-      const provided = providers.get(token);
-      if (provided) return provided.flatMap((p) => p.deps.filter((d) => d.kind === "token").map((d) => (d as { token: string }).token));
-      const recipe = a.recipes.get(token) ?? a.recipes.get(a.aliases.get(token) ?? "");
-      if (!recipe) return [];
-      return recipe.deps.filter((d) => d.kind === "token").map((d) => (d as { token: string }).token);
-    };
-    const state = new Map<string, 1 | 2>();
-    const stack: string[] = [];
-    const dfs = (token: string): boolean => {
-      const s = state.get(token);
-      if (s === 2) return false;
-      if (s === 1) {
-        const chain = [...stack.slice(stack.indexOf(token)), token].map(display);
-        report(
-          `cycle:${chain.join()}`,
-          `Dependency cycle: ${chain.join(" → ")}. Inject Lazy<${chain[1]}> in ${chain[0]} (or Lazy on another step) to break it.`,
-        );
-        return true;
-      }
-      state.set(token, 1);
-      stack.push(token);
-      for (const next of edges(token)) if (dfs(next)) break;
-      stack.pop();
-      state.set(token, 2);
-      return false;
-    };
-    for (const token of visited) dfs(token);
   }
 
   /** By name, by full token, or by a prefix of the token ending in "*". */
@@ -788,48 +571,5 @@ class Analyzer {
     return (this.project.config.external ?? []).some((e) =>
       e.endsWith("*") ? token.startsWith(e.slice(0, -1)) : e === token || e === display(token),
     );
-  }
-
-  /** Startable classes reachable from the elements that link a container, which it may build eagerly. */
-  private eager(a: Analysis, container: ContainerInfo): string[] {
-    const providers = new Map<string, ProviderInfo[]>();
-    for (const c of a.containers.values()) for (const p of c.providers) providers.set(p.token, [...(providers.get(p.token) ?? []), p]);
-    const byTag = new Map(a.components.map((c) => [c.tag, c]));
-    const seenComponents = new Set<ComponentInfo>();
-    const queue = [...container.linkedBy];
-    const tokens = new Set<string>();
-    while (queue.length) {
-      const c = queue.shift()!;
-      if (seenComponents.has(c)) continue;
-      seenComponents.add(c);
-      if (c.vmToken) tokens.add(c.vmToken);
-      for (const tag of c.templateTags) {
-        const child = byTag.get(tag);
-        if (child) queue.push(child);
-      }
-    }
-    for (const p of container.providers) for (const d of p.deps) if ("token" in d && d.token) tokens.add(d.token);
-    const reachable = new Set<string>();
-    const visit = (token: string) => {
-      if (reachable.has(token)) return;
-      reachable.add(token);
-      for (const p of providers.get(token) ?? []) for (const d of p.deps) if (d.kind === "token") visit(d.token);
-      const recipe = a.recipes.get(a.aliases.get(token) ?? token);
-      if (recipe && !providers.has(token)) {
-        reachable.add(recipe.cls.token);
-        for (const d of recipe.deps) if (d.kind === "token") visit(d.token);
-      }
-    };
-    tokens.forEach(visit);
-    const out: string[] = [];
-    for (const token of reachable) {
-      const recipe = a.recipes.get(token);
-      if (recipe && this.startable(recipe.cls) && !recipe.deps.some((d) => d.kind === "props")) out.push(token);
-      else if (providers.has(token)) {
-        const cls = a.recipes.get(token)?.cls;
-        if (cls && this.startable(cls)) out.push(token);
-      }
-    }
-    return [...new Set(out)];
   }
 }

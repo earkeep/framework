@@ -1,8 +1,8 @@
 /** Mounting stories: shared by composeStories and the gallery. */
-import { observeMock, reactive } from "./reactivity.ts";
+import { observeMock } from "./reactivity.ts";
 import { flushRenders } from "./scheduler.ts";
 import { metaOf, type ComponentClass } from "./element.ts";
-import { attachContainer, factoryBinding, override, InjectEvent, type Binding, type ContainerImpl } from "./container.ts";
+import { InjectEvent } from "./container.ts";
 import { registry, type StoriesEntry } from "./internal.ts";
 import type { Meta, Nested, StoriesModule, Story, UIStory } from "./gallery.ts";
 
@@ -13,7 +13,7 @@ export interface MountedStory {
   element: HTMLElement;
   /** The element the story is mounted in, which holds its bindings. */
   host: HTMLElement;
-  /** Remove the story and stop its containers. */
+  /** Remove the story. */
   dispose(): void;
 }
 
@@ -23,9 +23,21 @@ function tagOf(view: ComponentClass): string {
   return meta.tag;
 }
 
-async function settle(container?: ContainerImpl) {
+/** Answer the views under `host` that ask for `token` with what `make` builds for the element that asks. */
+function answer(host: Element, token: string, make: (requester: HTMLElement) => unknown) {
+  host.addEventListener(InjectEvent.type, (e) => {
+    const event = e as InjectEvent;
+    if (event.token !== token || event.handled) return;
+    event.instance = make(event.requester);
+    event.handled = true;
+    event.stopPropagation();
+  });
+}
+
+const PROPS = Symbol.for("earkeep.props");
+
+async function settle() {
   for (let i = 0; i < 3; i++) {
-    await container?.whenStarted().catch(() => {});
     await new Promise((r) => setTimeout(r, 0));
     await Promise.resolve();
     await flushRenders();
@@ -66,21 +78,15 @@ export async function mountStory(component: ComponentClass, story: AnyStory, par
   parent.append(host);
   const el = document.createElement(tagOf(view));
   Object.assign(el, story.props ?? {});
-  let container: ContainerImpl | undefined;
 
   if (meta?.kind === "view") {
     const defaults = await fallbacks();
-    if (story.container) {
-      container = attachContainer(host, registry.root?.module, reactive({}), story.container);
-      await container.start();
-    } else {
-      const bindings: Binding[] = (story.nested ?? []).map((n: Nested) =>
-        factoryBinding(metaOf(n.view)!.token!, (props) => observeMock(n.vm(props))),
-      );
-      const vm = typeof story.vm === "function" ? (story.vm as () => object)() : story.vm;
-      if (vm) bindings.unshift({ token: meta.token!, value: observeMock(vm), __binding: true });
-      override(host, bindings);
+    // What the story gives each nested view: built for the element that asks, from its props.
+    for (const n of story.nested ?? ([] as Nested[])) {
+      answer(host, metaOf(n.view)!.token!, (requester) => observeMock(n.vm((requester as unknown as Record<symbol, object>)[PROPS])));
     }
+    const vm = typeof story.vm === "function" ? (story.vm as () => object)() : story.vm;
+    if (vm) answer(host, meta.token!, () => observeMock(vm));
     // Child view elements without a ViewModel fall back to the first story of their own stories module.
     host.addEventListener(InjectEvent.type, (e) => {
       const event = e as InjectEvent;
@@ -92,14 +98,13 @@ export async function mountStory(component: ComponentClass, story: AnyStory, par
   }
   host.append(el);
   const cleanup = story.play?.(el);
-  await settle(container);
+  await settle();
   return {
     element: el,
     host,
     dispose() {
       if (typeof cleanup === "function") cleanup();
       host.remove();
-      container?.stop().catch(() => {});
     },
   };
 }

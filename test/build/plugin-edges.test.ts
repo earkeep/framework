@@ -14,13 +14,13 @@ const base: Files = {
   "index.html": `<!doctype html><html><body><x-hello-app></x-hello-app></body></html>`,
   "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
 }`,
-  "src/HelloApp.container.ts": `export {};`,
   "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
@@ -34,36 +34,6 @@ async function buildProject(files: Files, options: EarkeepOptions = {}) {
 }
 
 describe("transforming sources", () => {
-  it("binds value<T>() in files outside the sources, and leaves other outside files alone", async () => {
-    const code = await buildProject({
-      "src/Greeting.ts": `export interface Greeting { readonly text: string }`,
-      "src/HelloAppViewModel.ts": `
-import type { HelloAppViewModel as ViewModel } from "./HelloApp";
-import { shout } from "../lib/util";
-import { binding } from "../lib/wire";
-export class HelloAppViewModel implements ViewModel { text = shout(String(binding.token)); }`,
-      "lib/util.ts": `export const shout = (s: string) => s.toUpperCase();`,
-      "lib/wire.ts": `
-import { value } from "@earkeep/framework/di";
-import type { Greeting } from "../src/Greeting";
-export const binding = value<Greeting>({ text: "x" });`,
-    });
-    expect(code).toMatch(/value\("Greeting", \{/);
-    expect(code).toContain("s.toUpperCase()");
-  });
-
-  it("rejects value<T>() with a type that is not a named interface or class", async () => {
-    await expect(
-      buildProject({
-        "src/HelloAppViewModel.ts": `
-import { value } from "@earkeep/framework/di";
-import type { HelloAppViewModel as ViewModel } from "./HelloApp";
-export const binding = value<string>("x");
-export class HelloAppViewModel implements ViewModel { text = String(binding); }`,
-      }),
-    ).rejects.toThrow(/value<string>\(\) in .*HelloAppViewModel\.ts: the type argument must be a named interface or class/);
-  });
-
   it("names the type in provide<T>(host, instance) after the host, and rejects one that is not a named interface or class", async () => {
     const code = await buildProject({
       "src/Greeting.ts": `export interface Greeting { readonly text: string }`,
@@ -118,11 +88,12 @@ import { BaseChip, type ChipProps } from "./BaseChip";
 export class Chip extends BaseChip { render({ label }: ChipProps) { return html\`<b>\${label}</b>\`; } }`,
       "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 import "./ui/Chip";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<x-chip label=\${vm.text}></x-chip>\`; }
 }`,
     });
@@ -136,10 +107,11 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     const code = await buildProject({
       "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p>\${(vm.text)}\${("plain")}</p>\`; }
 }`,
     });
@@ -150,10 +122,11 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     const code = await buildProject({
       "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p>\${html\`<i>\\\\u{zz}</i>\`}\${html\`<b>\${vm.text}</b>\`}</p>\`; }
 }`,
     });
@@ -194,6 +167,9 @@ describe("the dev server", () => {
         return send(payload as never);
       }) as typeof dev.ws.send;
       dev.watcher.emit("add", join(root, "notes/scratch.ts"));
+      // Declaration files and files that are not annotations are of no concern either.
+      dev.watcher.emit("add", join(root, "notes/types.d.ts"));
+      dev.watcher.emit("change", join(root, "notes/readme.md"));
       expect(reloads).toBe(0);
     } finally {
       await dev.close();
@@ -238,50 +214,6 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 ${model}`,
       ...extra,
     });
-
-  it("names the class container.load<T>() loads, and the module it is in", async () => {
-    const code = await buildProject({
-      "src/boot.ts": `
-import type { Container } from "@earkeep/framework/di";
-import type { Settings } from "./Settings";
-export const settings = (container: Container): Promise<Settings> => container.load<Settings>();`,
-      "src/Settings.ts": `export class Settings { theme = "dark"; }`,
-      "tsconfig.json": tsconfig,
-      "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
-import { settings } from "./boot";
-export interface HelloAppViewModel { readonly text: string }
-export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
-  static boot = settings;
-  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
-}`,
-    });
-    // The bundler rewrites the dynamic import() itself; the token and the loader are the plugin's.
-    expect(code).toMatch(/\.load\("Settings", \(\) =>/);
-  });
-
-  it("fails the build for container.load<T>() of a type that is not a named class or interface", async () => {
-    await expect(
-      buildProject({
-        "src/boot.ts": `
-import type { Container } from "@earkeep/framework/di";
-export const settings = (container: Container) => container.load<{ theme: string }>();`,
-        "tsconfig.json": tsconfig,
-        "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
-import { settings } from "./boot";
-export interface HelloAppViewModel { readonly text: string }
-export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
-  static boot = settings;
-  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
-}`,
-      }),
-    ).rejects.toThrow(/the type argument must be a named interface or class/);
-  });
 
   it("keeps a default import a class uses as a value", async () => {
     const code = await withModel(
@@ -350,10 +282,11 @@ export class InfoPanelViewModelImpl implements InfoPanelViewModel {
         "src/Titles.ts": `export class Titles { first = "Panel"; }`,
         "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p><x-info-panel></x-info-panel>\`; }
 }`,
       },
@@ -437,64 +370,20 @@ export class HelloAppViewModel implements ViewModel { text = String(new Anon());
     );
     expect(code).toMatch(/components: \[[^\]]*HelloApp/);
   });
+});
 
-  it("names only the token for container.load<T>() of a class the containers' modules load already", async () => {
-    const tsconfig = JSON.stringify({
-      compilerOptions: {
-        strict: true,
-        paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] },
-      },
-    });
-    const code = await buildProject(
-      {
-        "tsconfig.json": tsconfig,
-        "src/Settings.ts": `export class Settings { theme = "dark"; }`,
-        "src/HelloApp.container.ts": `
-import { Settings } from "./Settings";
-export class Shelf { constructor(readonly settings: Settings) {} }
-export const shelf = (settings: Settings): Shelf => new Shelf(settings);`,
-        "src/boot.ts": `
-import { containerOf } from "@earkeep/framework";
-import type { Container } from "@earkeep/framework/di";
-import type { Settings } from "./Settings";
-export const settings = (container: Container): Promise<Settings> => container.load<Settings>();
-const cache = { load<T>(): T | undefined { return undefined; } };
-export const nothing = () => cache.load<Settings>() ?? containerOf(document.body);`,
-        "src/framework/container.ts": `export class Container { load<T>(): T | undefined { return undefined; } }`,
-        "src/own.ts": `
-import { containerOf } from "@earkeep/framework";
-import { Container } from "./framework/container";
-export class Thing {}
-export const own = () => (new Container().load<Thing>(), containerOf(document.body));`,
-        "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
-import { settings, nothing } from "./boot";
-import { own } from "./own";
-export interface HelloAppViewModel { readonly text: string }
-export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
-  static boot = [settings, nothing, own];
-  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
-}`,
-      },
-      { lazyElements: true },
-    );
-    expect(code).toMatch(/\.load\("Settings"\)/);
-    expect(code).toMatch(/cache\.load\(\)/);
-  });
-
-  it("leaves the calls in code an earlier plugin changed, whose text is not the file's", async () => {
+describe("code an earlier plugin changed", () => {
+  it("keeps its provide<T>() calls as they are, since its text is not the file's", async () => {
     const root = writeProject({
       ...base,
       "lib/wire.ts": `
-import { value } from "@earkeep/framework/di";
+import { provide } from "@earkeep/framework";
 export interface Greeting { readonly text: string }
-export const binding = value<Greeting>({ text: "x" });`,
+export const entry = provide<Greeting>(document.body, { text: "x" });`,
       "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
-import { binding } from "../lib/wire";
-export class HelloAppViewModel implements ViewModel { text = String(binding); }`,
+import { entry } from "../lib/wire";
+export class HelloAppViewModel implements ViewModel { text = String(entry); }`,
     });
     const before: Plugin = {
       name: "before",
@@ -512,7 +401,7 @@ export class HelloAppViewModel implements ViewModel { text = String(binding); }`
       .flatMap((r) => ("output" in r ? r.output : []))
       .map((o) => ("code" in o ? o.code : ""))
       .join("\n");
-    expect(code).toMatch(/value\(\{/);
+    expect(code).toMatch(/provide\(document\.body, \{/);
   });
 });
 
@@ -532,7 +421,7 @@ describe("the plugin's hooks called by hand", () => {
     const root = writeProject({ ...base, "index.html": "<p>no app here</p>", "src/HelloApp.stories.ts": "export const Plain = {};" });
     const plugin = earkeep() as unknown as Hooks;
     plugin.configResolved({ root, mode: "production", command: "build", isProduction: true, server: { port: 5173 } });
-    expect(plugin.load.call(ctx, "\0earkeep:registry")).toContain("root: null");
+    expect(plugin.load.call(ctx, "\0earkeep:registry")).toContain("__ekRegistry({ components: [");
     expect(plugin.load.call(ctx, "\0earkeep:stories")).not.toContain("import.meta.hot");
     const file = join(root, "src/HelloApp.stories.ts");
     const update = await plugin.handleHotUpdate({
@@ -559,10 +448,11 @@ import type { InfoPanelViewModel } from "./InfoPanel";
 export class InfoPanelViewModelImpl implements InfoPanelViewModel { constructor(private props: Props) {} title = "x"; }`,
         "src/HelloApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p><x-info-panel></x-info-panel>\`; }
 }`,
       },

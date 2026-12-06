@@ -1,5 +1,6 @@
 import { afterEach } from "vitest";
-import { flush } from "@earkeep/framework/testing";
+import { provide, type ViewElementClass } from "@earkeep/framework";
+import { flush, mock } from "@earkeep/framework/testing";
 
 afterEach(async () => {
   document.body.replaceChildren();
@@ -24,7 +25,19 @@ export function mount<T extends HTMLElement = HTMLElement>(tag: string, setup?: 
   return el;
 }
 
-/** An empty root view element with a container, already connected. */
+/** A view element drawn over a mock view model (made observable) and props, in the page: what a test of the view
+ * itself wants, with nothing built behind it. */
+export function render<VM extends object, P extends object>(view: ViewElementClass<VM, P>, vm: VM, props?: P): HTMLElement {
+  const host = document.createElement("div");
+  document.body.append(host);
+  provide(host, view, mock(vm));
+  const el = document.createElement((view as unknown as { tag: string }).tag);
+  Object.assign(el, props ?? {});
+  host.append(el);
+  return el;
+}
+
+/** An empty root view element with its own services, already connected. */
 export function mountRoot(parent: ParentNode = document.body) {
   return mount("x-test-root", undefined, parent);
 }
@@ -49,3 +62,11 @@ export function captureErrors(fn: () => void): unknown[] {
 
 export const text = (root: ParentNode | null | undefined, selector?: string) =>
   ((selector ? root?.querySelector(selector) : root) as Element | null)?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+
+// The first overlay of a view loads its services files and every later one is ready at once, which is how a test
+// below means to mount: the root's are loaded before any test runs.
+await (async () => {
+  const root = mount("x-test-root");
+  await settle();
+  root.remove();
+})();

@@ -1,5 +1,6 @@
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./TodoEditor.container";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { EditorSelection } from "./EditorSelection";
+import type { TodoModel } from "./TodoModel";
 
 export interface TodoEditorProps {
   id: string;
@@ -11,9 +12,9 @@ export interface TodoEditorViewModel {
   cancel(): void;
 }
 
+/** One set of services per editor: the todo it edits, and the view models of its fields. */
+@container<[typeof import("./TodoEditor.services.ts")], [TodoModel, EditorSelection]>()
 export class TodoEditor extends ViewElement<TodoEditorViewModel, TodoEditorProps> {
-  static container = container; // one container per editor
-
   render(vm: TodoEditorViewModel) {
     return html`
       <form data-id=${vm.id} @submit=${(e: Event) => {

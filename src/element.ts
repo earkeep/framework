@@ -3,7 +3,7 @@ import { render as renderTemplate, renderedRange, serverDrawn, SLOT_HOST, unrend
 import { COMMIT, RENDERED, flushRenders, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./ssr.ts";
-import { InjectEvent, attachContainer, type ContainerImpl, type ContainerModule, type Token } from "./container.ts";
+import { InjectEvent, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
 import { EMPTY_SPEC, Overlay, PROPS_OVERLAY, missingHint, overlaySpecOf } from "./overlay.ts";
 
@@ -40,7 +40,7 @@ export function metaOf(ctor: unknown): ComponentMeta | undefined {
 export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {
   Object.defineProperty(ctor, META, { value: meta, configurable: true });
   if (!Object.hasOwn(ctor, "tag")) (ctor as { tag?: string }).tag = meta.tag;
-  meta.tag = (ctor as { tag?: string }).tag ?? meta.tag;
+  meta.tag = (ctor as { tag: string }).tag;
   for (const key of Object.keys(meta.props)) {
     if (Object.getOwnPropertyDescriptor(ctor.prototype, key)) continue;
     Object.defineProperty(ctor.prototype, key, {
@@ -295,16 +295,11 @@ const connections = new WeakMap<object, number>();
 
 /** A component that renders a ViewModel and its props. */
 export abstract class ViewElement<VM extends object, P extends object = {}> extends BaseElement {
-  /** The container this element owns: a module of provider functions, `import * as container from "./TodoApp.container"`.
-   * @deprecated Declare `container<Provides, Needs>()` on the class and provide the services from a services file. */
-  static container?: ContainerModule;
-
   /** Type-only: lets TypeScript infer VM and P from a view element class. */
   declare readonly "~types"?: { vm: VM; props: P };
 
   #vm: VM | null = null;
   #release: (() => void) | undefined;
-  #container: ContainerImpl | null = null;
   #overlay: Overlay | null = null;
 
   abstract render(vm: VM, props: P): Template;
@@ -331,9 +326,6 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     const ctor = this.constructor as typeof ViewElement;
     const meta = metaOf(ctor);
     if (!meta?.token) throw new Error(`<${this.localName}> was not processed by the Earkeep Vite plugin`);
-    if (ctor.container && !this.#container) {
-      this.#container = attachContainer(this, ctor.container, this[PROPS]);
-    }
     // A view that provides services has an overlay for them, made as it connects.
     const spec = overlaySpecOf(ctor);
     if (spec && !this.#overlay) this.#overlay = new Overlay(this, spec, { props: this[PROPS] });
@@ -365,8 +357,6 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
 
   /** Stop what setup() started, when it fails. */
   #drop() {
-    this.#container?.stop();
-    this.#container = null;
     this.#overlay?.dispose();
     this.#overlay = null;
   }
@@ -434,9 +424,6 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
     this.#kept = null;
     this.#phase.state = "ready";
     this.#phase.error = undefined;
-    const container = this.#container;
-    this.#container = null;
-    if (container) container.stop().catch((e) => reportError(e, this));
     const overlay = this.#overlay;
     this.#overlay = null;
     void overlay?.dispose();

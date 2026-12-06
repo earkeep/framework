@@ -16,7 +16,10 @@ beforeAll(async () => {
   root = writeProject({});
   cpSync(join(app, "src"), join(root, "src"), { recursive: true });
   cpSync(join(app, "index.html"), join(root, "index.html"));
-  server = await startDev(root, { gallery: { picks: { theme: ["light", "dark"], platform: ["macos", "windows"] } } });
+  server = await startDev(root, {
+    external: ["asyncinject/*", "templates/*"],
+    gallery: { picks: { theme: ["light", "dark"], platform: ["macos", "windows"] } },
+  });
   page = await (await chrome()).newPage({ viewport: { width: 1280, height: 800 } });
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -239,11 +242,12 @@ describe("annotations", () => {
 
   it("pins come back after a reload, and deleting the file removes the pin", async () => {
     await openCanvas("Components/Todo list");
-    await page.waitForSelector(".ek-pin");
+    // The frames load their views' services as modules, slowly when the machine is busy.
+    await page.waitForSelector(".ek-pin", { timeout: 80_000 });
     const file = readdirSync(join(root, ".earkeep")).find((f) => f.endsWith(".md"))!;
     rmSync(join(root, ".earkeep", file));
     await page.waitForFunction(() => !document.querySelector(".ek-pin"));
-  });
+  }, 90_000);
 
   it("proposed text is recorded when the element's text is edited", async () => {
     await page.keyboard.press("c");

@@ -8,6 +8,7 @@ import { observeMock } from "./reactivity.ts";
 import { flushRenders } from "./scheduler.ts";
 import { metaOf, type ComponentClass } from "./element.ts";
 import { tokenOf } from "./container.ts";
+import { makeDiv } from "./detached.ts";
 import { Overlay, instanceUnder, overlaysUnder, type OverlayDep, type OverlayMember, type TestContext } from "./overlay.ts";
 
 type AnyFn = (...args: never[]) => unknown;
@@ -219,7 +220,7 @@ export function plan(view: ComponentClass, entries: Entries, views = true): Plan
     walked.add(t);
     const v = manifest.views[t];
     for (const key of v.provides) inTree.add(key);
-    // An element with no declaration gets its view model from an older container.
+    // An element with no declaration has its view model provided from outside (an external one).
     if (v.declared && v.vm) visit(v.vm, [...chain, v.name]);
     for (const child of v.children) walk(child, [...chain, v.name]);
   };
@@ -271,7 +272,7 @@ export interface Mounted<V extends HTMLElement = HTMLElement> {
 
 function build(view: ComponentClass, entries: Entries, parent: Element, views = true) {
   const p = plan(view, entries, views);
-  const host = document.createElement("div");
+  const host = makeDiv();
   host.className = "earkeep-story";
   parent.append(host);
   const context: TestContext = { ctorOf: (m) => p.real.get(m.token), adapt: (m) => p.adapt.get(m.token) ?? m };
@@ -311,9 +312,10 @@ export async function mount<V extends ComponentClass>(
   return { element, host: b.host, get: b.get, settle: b.settle, dispose: b.dispose };
 }
 
-/** A container with no DOM views: what the services of a view reach, built in the test's own overlay. */
+/** A container with no DOM views: what the services of a view reach, built in the test's own overlay. It needs no
+ * document: a node test builds it over a detached stand-in. */
 export function container(view: ComponentClass, entries: Entries = {}) {
-  const b = build(view, entries, document.createElement("div"), false);
+  const b = build(view, entries, makeDiv(), false);
   return { get: b.get, settle: b.settle, dispose: b.dispose };
 }
 

@@ -12,20 +12,20 @@ afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 type Files = Record<string, string>;
 
-const view = (name: string, vm: string, extra = "") => `
-import { ViewElement, html } from "@earkeep/framework";
-${extra}
+/** A view element; `decorated` gives it its view model class (`<vm>.ts`) to provide: the root of an app. */
+const view = (name: string, vm: string, decorated = false) => `
+import { ${decorated ? "container, " : ""}ViewElement, html } from "@earkeep/framework";
+${decorated ? `import type { ${vm} as Impl } from "./${vm}";` : ""}
 export interface ${vm} { readonly text: string }
+${decorated ? "@container<[typeof Impl], []>()" : ""}
 export class ${name} extends ViewElement<${vm}> {
-  ${extra.includes("container") ? "static container = container;" : ""}
   render(vm: ${vm}) { return html\`<p>\${vm.text}</p>\`; }
 }`;
 
-/** A minimal app: <x-hello-app> with a container and a ViewModel. Cases add or replace files. */
+/** A minimal app: <x-hello-app> providing its ViewModel. Cases add or replace files. */
 const base: Files = {
   "index.html": `<!doctype html><html><body><x-hello-app></x-hello-app></body></html>`,
-  "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", `import * as container from "./HelloApp.container";`),
-  "src/HelloApp.container.ts": `export {};`,
+  "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel", true),
   "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 export class HelloAppViewModel implements ViewModel { text = "hello"; }`,
@@ -74,7 +74,7 @@ describe("a project that builds", () => {
     expect(code).toMatch(/["'`]x-hello-app["'`]/);
   });
 
-  it("does not count classes in stories, tests and testing/ folders as implementations", async () => {
+  it("does not take classes in stories, tests and testing/ folders for services", async () => {
     await expect(
       buildProject({
         "src/HelloApp.stories.ts": `
@@ -88,23 +88,6 @@ import type { HelloAppViewModel } from "./HelloApp";
 export class TestViewModel implements HelloAppViewModel { text = "test"; }`,
       }),
     ).resolves.toBeDefined();
-  });
-
-  it("layers <Name>.<mode>.container.ts over the base container in that mode", async () => {
-    const files = {
-      "src/types.ts": `export interface Greeting { text: string }`,
-      "src/HelloApp.container.ts": `import type { Greeting } from "./types"; export const greeting = (): Greeting => ({ text: "BASE-GREETING" });`,
-      "src/HelloApp.e2e.container.ts": `import type { Greeting } from "./types"; export const greeting = (): Greeting => ({ text: "E2E-GREETING" });`,
-      "src/HelloAppViewModel.ts": `
-import type { HelloAppViewModel as ViewModel } from "./HelloApp";
-import type { Greeting } from "./types";
-export class HelloAppViewModel implements ViewModel {
-  constructor(private greeting: Greeting) {}
-  get text() { return this.greeting.text; }
-}`,
-    };
-    expect((await buildProject(files, { mode: "e2e" })).code).toContain("E2E-GREETING");
-    expect((await buildProject(files)).code).not.toContain("E2E-GREETING");
   });
 });
 
@@ -148,69 +131,30 @@ describe("a client build leaves out what it does not use", () => {
 });
 
 describe("wiring errors are build errors", () => {
-  it("an interface with no implementation", async () => {
-    await expect(buildProject({ "src/HelloAppViewModel.ts": "" })).rejects.toThrow(/HelloAppViewModel[\s\S]*no implementation/i);
+  it("a view whose view model nothing provides", async () => {
+    await expect(buildProject({ "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel") })).rejects.toThrow(
+      /HelloApp[\s\S]*no @container declaration[\s\S]*HelloAppViewModel/,
+    );
   });
 
+  // The root declares what it provides, and nothing: its view model comes from an ancestor, as the page runs.
+  const handedOver = {
+    "src/HelloApp.ts": `
+import { container, ViewElement, html } from "@earkeep/framework";
+export interface HelloAppViewModel { readonly text: string }
+@container<[], []>()
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
+}`,
+  };
+
   it("but not one named external, which an ancestor provides as the page runs", async () => {
-    await expect(buildProject({ "src/HelloAppViewModel.ts": "" }, { external: ["HelloAppViewModel"] })).resolves.toBeDefined();
+    await expect(buildProject(handedOver, { external: ["HelloAppViewModel"] })).resolves.toBeDefined();
+    await expect(buildProject(handedOver)).rejects.toThrow(/Needs does not match[\s\S]*missing: HelloAppViewModel/);
   });
 
   it("nor one under an external prefix", async () => {
-    await expect(buildProject({ "src/HelloAppViewModel.ts": "" }, { external: ["Hello*"] })).resolves.toBeDefined();
-  });
-
-  it("an interface with two implementations and no provider, listing them", async () => {
-    await expect(
-      buildProject({
-        "src/OtherViewModel.ts": `
-import type { HelloAppViewModel } from "./HelloApp";
-export class OtherViewModel implements HelloAppViewModel { text = "other"; }`,
-      }),
-    ).rejects.toThrow(/HelloAppViewModel[\s\S]*HelloAppViewModel[\s\S]*OtherViewModel|OtherViewModel[\s\S]*HelloAppViewModel/);
-  });
-
-  it("two implementations are fine with a provider that chooses one", async () => {
-    await expect(
-      buildProject({
-        "src/OtherViewModel.ts": `
-import type { HelloAppViewModel } from "./HelloApp";
-export class OtherViewModel implements HelloAppViewModel { text = "other"; }`,
-        "src/HelloApp.container.ts": `
-import type { HelloAppViewModel } from "./HelloApp";
-import { OtherViewModel } from "./OtherViewModel";
-export const vm = (impl: OtherViewModel): HelloAppViewModel => impl;`,
-      }),
-    ).resolves.toBeDefined();
-  });
-
-  it("a dependency cycle, showing the chain and suggesting Lazy", async () => {
-    await expect(
-      buildProject({
-        "src/HelloAppViewModel.ts": `
-import type { HelloAppViewModel as ViewModel } from "./HelloApp";
-import { ChickenModel } from "./cycle";
-export class HelloAppViewModel implements ViewModel { text = "x"; constructor(private c: ChickenModel) {} }`,
-        "src/cycle.ts": `
-export class ChickenModel { constructor(private egg: EggModel) {} }
-export class EggModel { constructor(private chicken: ChickenModel) {} }`,
-      }),
-    ).rejects.toThrow(/cycle[\s\S]*ChickenModel[\s\S]*EggModel[\s\S]*Lazy/i);
-  });
-
-  it("a Lazy dependency breaks the cycle", async () => {
-    await expect(
-      buildProject({
-        "src/HelloAppViewModel.ts": `
-import type { HelloAppViewModel as ViewModel } from "./HelloApp";
-import { ChickenModel } from "./cycle";
-export class HelloAppViewModel implements ViewModel { text = "x"; constructor(private c: ChickenModel) {} }`,
-        "src/cycle.ts": `
-import type { Lazy } from "@earkeep/framework/di";
-export class ChickenModel { constructor(private egg: Lazy<EggModel>) {} }
-export class EggModel { constructor(private chicken: ChickenModel) {} }`,
-      }),
-    ).resolves.toBeDefined();
+    await expect(buildProject(handedOver, { external: ["Hello*"] })).resolves.toBeDefined();
   });
 
   it("a constructor parameter that cannot be resolved", async () => {
@@ -223,33 +167,29 @@ export class HelloAppViewModel implements ViewModel { constructor(readonly text:
     ).rejects.toThrow(/HelloAppViewModel[\s\S]*string/);
   });
 
-  it("two providers for the same type in one container", async () => {
+  it("two services provided for one need", async () => {
     await expect(
       buildProject({
         "src/types.ts": `export interface Greeting { text: string }`,
         "src/more.ts": `import type { Greeting } from "./types"; export const greetingTwo = (): Greeting => ({ text: "b" });`,
-        "src/HelloApp.container.ts": `
+        "src/HelloApp.services.ts": `
 import type { Greeting } from "./types";
 export * from "./more";
+export { HelloAppViewModel } from "./HelloAppViewModel";
 export const greeting = (): Greeting => ({ text: "a" });`,
-      }),
-    ).rejects.toThrow(/Greeting[\s\S]*greeting[\s\S]*greetingTwo|two providers/i);
-  });
-
-  it("a provider asking for the props of an element that does not link it", async () => {
-    await expect(
-      buildProject({
-        "src/types.ts": `export interface Greeting { text: string } export interface OtherProps { name: string }`,
-        "src/HelloApp.container.ts": `
-import type { Props } from "@earkeep/framework";
-import type { Greeting, OtherProps } from "./types";
-export const greeting = (props: Props<OtherProps>): Greeting => ({ text: props.name });`,
         "src/HelloAppViewModel.ts": `
 import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 import type { Greeting } from "./types";
 export class HelloAppViewModel implements ViewModel { constructor(private g: Greeting) {} get text() { return this.g.text; } }`,
+        "src/HelloApp.ts": `
+import { container, ViewElement, html } from "@earkeep/framework";
+export interface HelloAppViewModel { readonly text: string }
+@container<[typeof import("./HelloApp.services.ts")], []>()
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
+}`,
       }),
-    ).rejects.toThrow(/Props[\s\S]*OtherProps/);
+    ).rejects.toThrow(/Greeting is provided twice[\s\S]*greeting[\s\S]*greetingTwo/);
   });
 });
 
@@ -303,13 +243,10 @@ export class Clock extends UIElement<{ label: string }> {
     ).rejects.toThrow(/Clock[\s\S]*watch/);
   });
 
-  it("a root element in index.html without a container", async () => {
-    await expect(
-      buildProject({
-        "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel"),
-        "src/HelloApp.container.ts": "",
-      }),
-    ).rejects.toThrow(/x-hello-app[\s\S]*static container/);
+  it("a root element in index.html without a declaration", async () => {
+    await expect(buildProject({ "src/HelloApp.ts": view("HelloApp", "HelloAppViewModel") })).rejects.toThrow(
+      /x-hello-app[\s\S]*@container/,
+    );
   });
 });
 
@@ -324,11 +261,11 @@ describe("templates are compiled at build time", () => {
   it("compiles nested templates and attribute bindings", async () => {
     const { code } = await buildProject({
       "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) {
     return html\`<ul class="list \${vm.text}">\${[1, 2].map((n) => html\`<li data-n=\${n}>\${n}</li>\`)}</ul>\`;
   }
@@ -346,11 +283,11 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     // position: the inner template must still compile whole.
     const { code } = await buildProject({
       "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) {
     return html\`\${html\`<b>\${vm.text}</b>\`}<i>after</i>\`;
   }
@@ -364,11 +301,11 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     await expect(
       buildProject({
         "src/HelloApp.ts": `
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./HelloApp.container";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  static container = container;
   render(vm: HelloAppViewModel) { return html\`<p \${vm.text}></p>\`; }
 }`,
       }),

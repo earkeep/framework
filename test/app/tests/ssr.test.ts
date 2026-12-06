@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { isServerRender, override } from "@earkeep/framework";
-import { value } from "@earkeep/framework/di";
+import { isServerRender, provide } from "@earkeep/framework";
 import type { TodoApi } from "../src/todos/TodoModel";
 import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
 import { mount, settle, text } from "./helpers";
@@ -25,7 +24,7 @@ async function serverRender() {
   const onTask = (e: Event) => tasks.push((e as Event & { complete: Promise<void> }).complete);
   document.addEventListener("pending-task", onTask);
   const host = mount("div");
-  override(host, [value<TodoApi>(new FakeTodoApi(todos))]);
+  provide<TodoApi>(host, new FakeTodoApi(todos));
   mount("x-todo-app", undefined, host);
   while (tasks.length === 0) await new Promise((r) => setTimeout(r, 0));
   await Promise.all(tasks);
@@ -61,14 +60,14 @@ describe("knowing when the page is done", () => {
 describe("handing state to the browser", () => {
   it("writes the state of every Snapshot model into the page after a server render", async () => {
     const { state } = await serverRender();
-    expect(JSON.parse(state!)).toEqual({ "todos/TodoModel": { items: todos } });
+    expect(JSON.parse(state!)).toEqual({ "x-todo-app[0]::todos/TodoModel": { items: todos } });
   });
 
   it("restores the state before start(), so the data is not fetched again", async () => {
-    stateScript({ "todos/TodoModel": { items: todos } });
+    stateScript({ "x-todo-app[0]::todos/TodoModel": { items: todos } });
     const fake = new FakeTodoApi([]);
     const host = mount("div");
-    override(host, [value<TodoApi>(fake)]);
+    provide<TodoApi>(host, fake);
     const app = mount("x-todo-app", undefined, host);
     expect([...app.querySelectorAll("x-todo-item .title")].map((t) => t.textContent)).toEqual(["Buy milk", "Write docs"]);
     await settle();
@@ -82,7 +81,7 @@ describe("hydration", () => {
     const { html, state } = await serverRender();
     stateScript(JSON.parse(state!));
     const holder = document.createElement("div");
-    override(holder, [value<TodoApi>(new FakeTodoApi(todos))]);
+    provide<TodoApi>(holder, new FakeTodoApi(todos));
     holder.innerHTML = html;
     const heading = holder.querySelector("h1")!;
     const firstTitle = holder.querySelector("x-todo-item .title")!;
@@ -105,7 +104,7 @@ describe("hydration", () => {
     const { html, state } = await serverRender();
     stateScript(JSON.parse(state!));
     const holder = document.createElement("div");
-    override(holder, [value<TodoApi>(new FakeTodoApi(todos))]);
+    provide<TodoApi>(holder, new FakeTodoApi(todos));
     holder.innerHTML = html.replace("Buy milk", "Buy oat milk");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     document.body.append(holder);

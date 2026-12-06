@@ -142,9 +142,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         if (digest?.analysis !== a)
           digest = {
             analysis: a,
-            value: createHash("sha1")
-              .update(wiringSignature(a, (f) => get().fileKey(f)))
-              .digest("hex"),
+            value: createHash("sha1").update(wiringSignature(a)).digest("hex"),
           };
         return digest.value;
       });
@@ -221,10 +219,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     load(id) {
       if (id === RESOLVED_REGISTRY) {
         const a = get().analysis();
-        signature = wiringSignature(a, (f) => get().fileKey(f));
+        signature = wiringSignature(a);
         if (a.errors.length)
           this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
-        return registryModule(a, (f) => get().fileKey(f), options.lazyElements !== false ? lazyPlan(a) : null);
+        return registryModule(a, options.lazyElements !== false ? lazyPlan(a) : null);
       }
       if (id === RESOLVED_MANIFEST) return manifestModule(get().analysis(), (f) => get().fileKey(f));
       if (id === RESOLVED_ELEMENTS) {
@@ -257,12 +255,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!file.endsWith(".ts") || file.endsWith(".d.ts") || file.includes("/node_modules/") || file.startsWith(FRAMEWORK_SRC)) return null;
       const p = get();
       const inSources = p.includes(file);
-      // Outside the sources, a file the plugin still has to name types in: `value<T>()`, `provide<T>()`, or `container.load<T>()`.
-      const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
-      const usesLoad = /from\s+["']@earkeep\/framework["']/.test(code) && /\.load\s*</.test(code);
+      // Outside the sources, a file the plugin still has to name types in: `fake<T>()` or `provide<T>()`.
       const usesFake = /from\s+["']@earkeep\/framework\/testing["']/.test(code) && /\bfake\s*</.test(code);
       const usesProvide = /from\s+["']@earkeep\/framework["']/.test(code) && /\bprovide\s*</.test(code);
-      if (!inSources && !usesValue && !usesLoad && !usesFake && !usesProvide) return null;
+      if (!inSources && !usesFake && !usesProvide) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(filePath(file), classShapes(file, code));
       const result = transformSource(p, p.analysis(), file, code, inSources, {
@@ -287,10 +283,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!file.endsWith(".ts") || !project.includes(file)) return;
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
-      const next = wiringSignature(a, (f) => project!.fileKey(f));
+      const next = wiringSignature(a);
       const before = shapes.get(file);
       const after = classShapes(file, await ctx.read());
-      const structural = next !== signature || (before !== undefined && before !== after) || a.containers.has(file);
+      const structural = next !== signature || (before !== undefined && before !== after);
       signature = next;
       if (structural) {
         // Wiring, constructors or fields changed: instances would need to be built again. What this plugin
@@ -312,72 +308,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   };
 }
 
-const deps = (list: DepSpec[]) => JSON.stringify(list.map((d) => (d.kind === "props" ? { kind: "props" } : d)));
-
-/** The arguments of a constructor or provider call, each asked of the container `c`. */
-function depsCode(list: DepSpec[], props: string): string {
-  return list
-    .map((d) => {
-      switch (d.kind) {
-        case "props":
-          return props;
-        case "token":
-          return `c.dep(${JSON.stringify(d.token)})`;
-        case "lazy":
-          return `c.lazy(${JSON.stringify(d.token)})`;
-        case "factory":
-          return `c.factory(${JSON.stringify(d.token)})`;
-        // A parameter only an overlay can answer (the instance and a promise of its start): this container is
-        // asked for the instance, so the argument is there and the code is valid JavaScript.
-        case "started":
-          return `c.dep(${JSON.stringify(d.token)})`;
-        // Never reached: every caller leaves out recipes with an unresolved dependency, and the analysis
-        // reports a provider's as an error before any code is written. A guard against a caller that forgets.
-        /* v8 ignore next 2 */
-        case "unresolved":
-          throw new Error(`unresolved dependency ${d.text} has no code`);
-      }
-    })
-    .join(", ");
-}
-
-/** Classes `container` builds below the root: those that need one of its providers, through the classes they
- * depend on (an interface counts as the one class implementing it). */
-function buildsBelow(a: Analysis, providerTokens: Set<string>): string[] {
-  const memo = new Map<string, Set<string>>();
-  const needs = (token: string): Set<string> => {
-    let set = memo.get(token);
-    if (set) return set;
-    set = new Set([token]);
-    memo.set(token, set);
-    const alias = a.aliases.get(token);
-    if (alias) for (const t of needs(alias)) set.add(t);
-    for (const dep of a.recipes.get(token)?.deps ?? []) {
-      if (dep.kind === "token" || dep.kind === "lazy" || dep.kind === "factory") for (const t of needs(dep.token)) set.add(t);
-    }
-    return set;
-  };
-  const out: string[] = [];
-  for (const r of a.recipes.values()) {
-    if (r.deps.some((d) => d.kind === "unresolved")) continue;
-    if ([...needs(r.cls.token)].some((t) => providerTokens.has(t))) out.push(r.cls.token);
-  }
-  return out;
-}
-
-/** With lazy elements: which elements and classes something loads on its own, so the registry need not. */
+/** With lazy elements: which module defines each element, and which modules its overlay loads. */
 interface LazyPlan {
   /** Component files by tag. */
   tagFiles: Map<string, string>;
   /** The modules each element's overlay loads, which its loader starts together with the element. */
   tagServices: Map<string, string[]>;
-  /** Classes whose modules what depends on them imports: the ViewModels of elements, what those depend on, and
-   * what containers need. */
-  loaded: Set<string>;
-  /** Classes only an external view model reaches: built by the app, never by a container. */
-  handedOver: Set<string>;
-  /** Classes the containers' modules load themselves, so whatever has a container has them. */
-  withContainers: Set<string>;
 }
 
 const lazyPlans = new WeakMap<Analysis, LazyPlan>();
@@ -385,103 +321,35 @@ const lazyPlans = new WeakMap<Analysis, LazyPlan>();
 function lazyPlan(a: Analysis): LazyPlan {
   let plan = lazyPlans.get(a);
   if (plan) return plan;
-  const loaded = new Set<string>();
-  const load = (token: string) => {
-    const cls = a.aliases.get(token) ?? token;
-    const recipe = a.recipes.get(cls);
-    // Only a provider builds a class with a parameter nothing can inject: its module imports it.
-    if (!recipe || loaded.has(cls) || recipe.deps.some((d) => d.kind === "unresolved")) return;
-    loaded.add(cls);
-    for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
-  };
-  for (const c of a.containers.values()) {
-    for (const pr of c.providers) for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") load(d.token);
-    c.eager.forEach(load);
-  }
-  // What the containers' own modules load (with what those classes load): there whenever the container
-  // that builds it is, which is the one asked.
-  const withContainers = new Set(loaded);
-  for (const c of a.components) if (c.vmToken && !a.isExternal(c.vmToken)) load(c.vmToken);
-  // What only an external view model reaches: an element hands it over at
-  // runtime, so no container builds it, the registry leaves it out and
-  // nothing loads it for it. Its module and what that imports stay where
-  // the app put them (behind an `import()` of its own, say).
-  const handedOver = new Set<string>();
-  const reach = (token: string) => {
-    const cls = a.aliases.get(token) ?? token;
-    const recipe = a.recipes.get(cls);
-    if (!recipe || loaded.has(cls) || handedOver.has(cls)) return;
-    handedOver.add(cls);
-    for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") reach(d.token);
-  };
-  for (const c of a.components) if (c.vmToken && a.isExternal(c.vmToken)) reach(c.vmToken);
   plan = {
     tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])),
     tagServices: new Map(a.components.map((c) => [c.tag, overlayModules(c)])),
-    loaded,
-    withContainers,
-    handedOver,
   };
   lazyPlans.set(a, plan);
   return plan;
 }
 
-/** The module that defines the class a token is built as, when the containers build it. */
-function classFile(a: Analysis, token: string): string | undefined {
-  return a.recipes.get(a.aliases.get(token) ?? token)?.cls.file;
-}
-
-function registryModule(a: Analysis, fileKey: (file: string) => string, lazy: LazyPlan | null = null): string {
+function registryModule(a: Analysis, lazy: LazyPlan | null = null): string {
   const lines = [`import { __ekRegistry } from ${JSON.stringify(INTERNAL)};`];
-  const names = new Map<ClassInfo, string>();
-  // Each class once: the components and the classes the registry builds are apart.
-  const importClass = (cls: ClassInfo) => {
-    const name = `c${names.size}`;
-    names.set(cls, name);
-    lines.push(`import { ${cls.name} as ${name} } from ${JSON.stringify(cls.file)};`);
-    return name;
-  };
   // With lazy elements, only the root: templates load the elements they hold, and code that makes an element
   // imports its module, which defines it.
-  const components = a.components.filter((c) => c.cls.exported && (!lazy || c === a.root)).map((c) => importClass(c.cls));
-  // A class with a parameter nothing can inject is never built automatically (a provider builds it).
-  const buildable = [...a.recipes.values()].filter((r) => !r.deps.some((d) => d.kind === "unresolved"));
-  // With lazy elements, a class registers itself from its module, which what depends on it loads.
-  const make = buildable
-    .filter((r) => !lazy?.loaded.has(r.cls.token) && !lazy?.handedOver.has(r.cls.token))
-    .map((r) => `${JSON.stringify(r.cls.token)}: (c, p) => new ${importClass(r.cls)}(${depsCode(r.deps, "p")})`);
-  const perElement = buildable.filter((r) => r.deps.some((d) => d.kind === "props")).map((r) => r.cls.token);
-  let root = "null";
-  if (a.root) {
-    if (a.root.containerFile) lines.push(`import * as root from ${JSON.stringify(a.root.containerFile)};`);
-    root = `{ tag: ${JSON.stringify(a.root.tag)}, module: ${a.root.containerFile ? "root" : "undefined"} }`;
-    // The root's services load with the entry: nothing else could be on screen before them.
-    for (const file of overlayModules(a.root)) lines.push(`import ${JSON.stringify(file)};`);
-  }
-  lines.push(
-    `__ekRegistry({`,
-    `  components: [${components.join(", ")}],`,
-    `  make: {\n    ${make.join(",\n    ")}\n  },`,
-    `  perElement: ${JSON.stringify(perElement)},`,
-    `  builds: ${JSON.stringify(Object.fromEntries([...a.containers].map(([file, c]) => [fileKey(file), buildsBelow(a, new Set(c.providers.map((pr) => pr.token)))]).filter(([, list]) => list.length)))},`,
-    `  aliases: ${JSON.stringify(Object.fromEntries(a.aliases))},`,
-    `  root: ${root},`,
-    `});`,
-  );
+  const components = a.components
+    .filter((c) => c.cls.exported && (!lazy || c === a.root))
+    .map((c, i) => {
+      lines.push(`import { ${c.cls.name} as c${i} } from ${JSON.stringify(c.cls.file)};`);
+      return `c${i}`;
+    });
+  // The root's services load with the entry: nothing else could be on screen before them.
+  if (a.root) for (const file of overlayModules(a.root)) lines.push(`import ${JSON.stringify(file)};`);
+  lines.push(`__ekRegistry({ components: [${components.join(", ")}] });`);
   return lines.join("\n");
 }
 
-/** Everything generated code depends on: the registry, the containers, the component metadata. */
-function wiringSignature(a: Analysis, fileKey: (file: string) => string): string {
+/** Everything generated code depends on: the registry, the component metadata, the services. */
+function wiringSignature(a: Analysis): string {
   return JSON.stringify({
     errors: a.errors,
-    registry: registryModule(a, fileKey),
-    containers: [...a.containers].map(([file, c]) => [
-      file,
-      c.providers.map((pr) => [pr.name, pr.token, deps(pr.deps), pr.layer]),
-      c.eager,
-      c.layerFile,
-    ]),
+    registry: registryModule(a),
     components: a.components.map((c) => [c.cls.file, c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
     declared: a.components.map(
       (c) => c.declared && [c.cls.name, c.declared.needs, c.declared.members.map((m) => [m.module, m.exportName, m.service])],
@@ -780,15 +648,6 @@ function transformSource(
   // In the program: a file of the sources, or one transform() added to it.
   const typed = program.getSourceFile(filePath(file))!;
 
-  /** With lazy elements: load the module of the class a token is built as. */
-  const imported = new Set<string>();
-  const importClassOf = (token: string) => {
-    const target = classFile(a, token);
-    if (!target || filePath(target) === filePath(file) || imported.has(filePath(target))) return;
-    imported.add(target);
-    edits.push({ pos: 0, text: `import ${JSON.stringify(target)};\n` });
-  };
-
   if (inSources) {
     const visit = (node: ts.Node) => {
       if (ts.isClassDeclaration(node) && node.name) instrumentClass(node, a.byFileAndName.get(`${filePath(file)}#${node.name.text}`));
@@ -830,21 +689,9 @@ function transformSource(
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
         edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)}${readonlyArg});` });
         if (overlay) edits.push({ pos: node.end, text: overlay.before });
-        // With lazy elements, an element loads its ViewModel's class: nothing else imports it.
-        if (options.lazy && component.vmToken) importClassOf(component.vmToken);
       } else if (!isComponent) {
         helpers.add("__ekObservable");
         edits.push({ pos: node.end, text: `\n${name} = __ekObservable(${name}, ${JSON.stringify(info.token)}${readonlyArg});` });
-        const recipe = a.recipes.get(info.token);
-        if (options.lazy?.loaded.has(info.token) && recipe) {
-          // The class says how to build it, and loads the classes it depends on, as the registry did.
-          helpers.add("__ekMake");
-          edits.push({
-            pos: node.end,
-            text: `\n__ekMake(${JSON.stringify(info.token)}, (c, p) => new ${name}(${depsCode(recipe.deps, "p")}));`,
-          });
-          for (const d of recipe.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
-        }
       }
     };
     visit(source);
@@ -854,83 +701,26 @@ function transformSource(
       helpers.add("__ekFn");
       edits.push({ pos: code.length, text: markers });
     }
-
-    const container = a.containers.get(filePath(file));
-    if (container && options.lazy) {
-      for (const pr of container.providers)
-        for (const d of pr.deps) if ("token" in d && d.token && d.kind !== "props") importClassOf(d.token);
-      container.eager.forEach(importClassOf);
-    }
-    if (container) {
-      if (container.layerFile) edits.push({ pos: 0, text: `import * as __ekLayer from ${JSON.stringify(container.layerFile)};\n` });
-      // Each provider is called through its module, so an export under another name works too.
-      const providers = container.providers.map(
-        (pr) =>
-          `{ token: ${JSON.stringify(pr.token)}, make: (c, m) => ${pr.layer ? "__ekLayer" : "m"}[${JSON.stringify(pr.name)}](${depsCode(pr.deps, "c.props")}) }`,
-      );
-      edits.push({
-        pos: code.length,
-        text: `\nexport const __ekContainer = { file: ${JSON.stringify(p.fileKey(file))}, providers: [${providers.join(", ")}], eager: ${JSON.stringify(container.eager)} };\n`,
-      });
-    }
   }
 
-  // value<T>(instance) → value<T>("token", instance)
-  // container.load<T>() → container.load<T>("token", () => import("<the module of the class T is built as>"))
+  // fake<T>(value) → fake<T>("token", value)
+  // provide<T>(host, instance) → provide<T>(host, "token", instance)
   let error: string | undefined;
   {
-    const checker = program.getTypeChecker();
-    const valueCalls = (node: ts.Node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === "load" &&
-        node.typeArguments?.length === 1 &&
-        node.arguments.length === 0
-      ) {
-        const decl = checker.getSymbolAtLocation(node.expression.name)?.declarations?.[0];
-        // The framework's Container, from its source or the declarations a project checks against.
-        const owner = decl?.parent;
-        if (
-          decl &&
-          owner &&
-          (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) &&
-          owner.name?.text === "Container" &&
-          /framework(?:-types)?[\\/](?:.*[\\/])?container\.(?:d\.)?ts$/.test(decl.getSourceFile().fileName)
-        ) {
-          const spec = p.typeSpec(node.typeArguments[0]);
-          if (spec.kind !== "token") {
-            error = `container.load<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
-          } else {
-            // A class the containers' modules load is there already; any other, the call loads.
-            const cls = a.aliases.get(spec.token) ?? spec.token;
-            const target = options.lazy?.withContainers.has(cls) ? undefined : classFile(a, spec.token);
-            edits.push({
-              pos: node.arguments.pos,
-              text: target ? `${JSON.stringify(spec.token)}, () => import(${JSON.stringify(target)})` : JSON.stringify(spec.token),
-            });
-          }
-        }
-      }
-      if (
-        ts.isCallExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        node.typeArguments?.length &&
-        ["value", "fake", "provide"].includes(p.frameworkName(node.expression) ?? "")
-      ) {
+    const typeCalls = (node: ts.Node) => {
+      const name = ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? p.frameworkName(node.expression) : null;
+      if (ts.isCallExpression(node) && node.typeArguments?.length && (name === "fake" || name === "provide")) {
         const spec = p.typeSpec(node.typeArguments[0]);
         if (spec.kind !== "token") {
           error = `${node.expression.getText()}<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
-        } else {
-          // provide<T>(host, instance) → provide<T>(host, "token", instance): the host comes first.
-          if (p.frameworkName(node.expression) === "provide") {
-            edits.push({ pos: node.arguments[0].end, text: `, ${JSON.stringify(spec.token)}` });
-          } else edits.push({ pos: node.arguments.pos, text: `${JSON.stringify(spec.token)}, ` });
-        }
+        } else if (name === "provide") {
+          // The host comes first.
+          edits.push({ pos: node.arguments[0].end, text: `, ${JSON.stringify(spec.token)}` });
+        } else edits.push({ pos: node.arguments.pos, text: `${JSON.stringify(spec.token)}, ` });
       }
-      ts.forEachChild(node, valueCalls);
+      ts.forEachChild(node, typeCalls);
     };
-    if (typed.text === code) valueCalls(typed);
+    if (typed.text === code) typeCalls(typed);
   }
 
   function isComponentChain(info: ClassInfo): boolean {
@@ -948,7 +738,7 @@ function transformSource(
       options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
     );
   const swappable = hotSwappable(source, instrumented);
-  if (inSources && options.hot && !a.containers.has(filePath(file)) && swappable) {
+  if (inSources && options.hot && swappable) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });
   }
   if (inSources && options.hot && instrumented.size) {

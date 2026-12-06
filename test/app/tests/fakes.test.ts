@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { container, fake, mount, story, testServices, mountStory } from "@earkeep/framework/testing";
 import * as shelf from "../src/overlays/shelf.services";
 import { LoudGreeter, NamesModel, ShelfRowViewModelImpl, ShelfViewModelImpl } from "../src/overlays/models";
@@ -11,8 +11,9 @@ import { ColdViewModelImpl } from "../src/overlays/cold.services";
 import { missingHint } from "../../../src/overlay";
 import { overlaySpecOf } from "../../../src/overlay";
 import { plan } from "../../../src/fakes";
+import { DetachedElement } from "../../../src/detached";
 import { LoopAView } from "../src/overlays/loop_view";
-import { TodoItem } from "../src/todos/TodoItem";
+import { ListHost } from "../src/templates/ListHost";
 import type { Backend, Greeter, ShelfOptions, ShelfRowViewModel } from "../src/overlays/types";
 
 const backend = (names: string[]): Backend => ({ name: "fake", load: async () => names });
@@ -68,6 +69,31 @@ describe("story, container and test services", () => {
     expect(() => c.get("nothing#Unbuilt")).toThrow("the tree built no Unbuilt");
     expect(() => c.get(class Stray {})).toThrow("the tree built no");
     c.dispose();
+  });
+
+  // A browser always has its document; in happy-dom it can be taken away, as a node test has none.
+  it.skipIf(!navigator.userAgent.includes("HappyDOM"))("builds with no document at all, over a detached stand-in", async () => {
+    vi.stubGlobal("document", undefined);
+    try {
+      const c = container(ShelfView, { real: [shelf, ShelfRowViewModelImpl], fakes: [fake<Backend>(backend(["ann"]))] });
+      c.get(NamesModel);
+      await c.settle();
+      expect(c.get(NamesModel).names).toEqual(["ann"]);
+      c.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a detached tree of its own: appended, contained, removed", () => {
+    const a = new DetachedElement();
+    const b = new DetachedElement();
+    a.append(b);
+    expect(a.contains(b)).toBe(true);
+    expect(a.contains(null)).toBe(false);
+    b.remove();
+    expect(a.contains(b)).toBe(false);
+    b.remove();
   });
 
   it("loads real and fakes from test services, where an entry of the story wins", async () => {
@@ -149,7 +175,7 @@ describe("what a test may leave out", () => {
   });
 
   it("asks nothing of a view that has no declaration, and names a module of three or fewer", async () => {
-    expect(plan(TodoItem as never, {}).real.size).toBe(0);
+    expect(plan(ListHost as never, {}).real.size).toBe(0);
     const error = await mount(ColdView, { real: [ColdViewModelImpl, few] }).catch((e: Error) => e);
     expect((error as Error).message).toContain("real: module [Egg, Fig] is not reached by ColdView");
   });

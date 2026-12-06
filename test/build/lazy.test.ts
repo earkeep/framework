@@ -9,17 +9,17 @@ const files = {
   "src/main.ts": `export {};`,
   "src/ShopApp.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./ShopApp.container";
+import { container } from "@earkeep/framework";
+import type { ShopAppViewModel as Impl } from "./ShopAppViewModel";
 export interface ShopAppViewModel { readonly open: boolean; toggle(): void }
+@container<[typeof Impl], []>()
 export class ShopApp extends ViewElement<ShopAppViewModel> {
-  static container = container;
   render(vm: ShopAppViewModel) {
     return html\`<button @click=\${() => vm.toggle()}>details</button>
       <x-price-badge amount="3"></x-price-badge>
       \${vm.open ? html\`<x-details-panel></x-details-panel>\` : null}\`;
   }
 }`,
-  "src/ShopApp.container.ts": `export {};`,
   "src/ShopAppViewModel.ts": `
 import type { ShopAppViewModel as ViewModel } from "./ShopApp";
 export class ShopAppViewModel implements ViewModel {
@@ -32,8 +32,11 @@ export class PriceBadge extends UIElement<{ amount: string }> {
   render({ amount }: { amount: string }) { return html\`<span class="price">\${amount} EUR</span>\`; }
 }`,
   "src/details/DetailsPanel.ts": `
-import { ViewElement, html } from "@earkeep/framework";
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { DetailsPanelViewModel as Impl } from "./DetailsPanelViewModel";
+import type { Catalog } from "./Catalog";
 export interface DetailsPanelViewModel { readonly text: string }
+@container<[typeof Impl, typeof Catalog], []>()
 export class DetailsPanel extends ViewElement<DetailsPanelViewModel> {
   render(vm: DetailsPanelViewModel) { return html\`<p class="details">\${vm.text}</p>\`; }
 }`,
@@ -65,9 +68,10 @@ describe("lazy elements", () => {
     expect(entry.code).toContain("x-shop-app");
     expect(entry.code).not.toContain("LAZY-DETAILS-TEXT");
     expect(entry.code).not.toContain("EUR");
-    const details = chunks.find((c) => c.code.includes("LAZY-DETAILS-TEXT"))!;
-    expect(details).toBeDefined();
-    expect(details.code).toContain("x-details-panel");
+    // The panel's own services (its ViewModel and the model it needs) travel with the panel, not with the entry.
+    expect(chunks.some((c) => c.code.includes("LAZY-DETAILS-TEXT"))).toBe(true);
+    const panel = chunks.find((c) => c.code.includes("x-details-panel") && !c.isEntry);
+    expect(panel).toBeDefined();
   });
 
   it("render them once their module has loaded, with their ViewModels built by the container", async () => {

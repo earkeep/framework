@@ -311,8 +311,8 @@ export function deriveNeeds(a: Analysis, all: boolean) {
 /** After the analysis is whole: derive Needs, compare them with the declarations, check the paths. */
 export function analyzeServices(ctx: ServicesContext, catalog: Catalog): ServicesAnalysis {
   const { analysis: a, errors } = ctx;
-  // Every services file of the project is read, provided by a view or not; and every class a container could build
-  // is a service a test may name.
+  // Every services file of the project is read, provided by a view or not; and every exported class is a service a
+  // test may name.
   for (const source of ctx.program.getSourceFiles()) {
     const name = source.fileName;
     if (/\.services\.ts$/.test(name) && !/\.test\.services\.ts$/.test(name) && ctx.project.includes(name)) catalog.servicesFile(name);
@@ -334,6 +334,14 @@ export function analyzeServices(ctx: ServicesContext, catalog: Catalog): Service
           `${m.service.name}: cannot inject a parameter of type ${d.text}. Take it through Props, Lazy, Factory or Started, or provide a function that makes it.`,
         );
       }
+
+  // A view builds its view model from what it declares, unless an ancestor hands it over as the page runs.
+  for (const c of a.components) {
+    if (c.kind === "view" && !c.declared && c.vmToken && !a.isExternal(c.vmToken))
+      errors.push(
+        `${owner(c)}: no @container declaration, and nothing else builds ${display(c.vmToken)}. Add @container<[Provides], [Needs]>() to the view.`,
+      );
+  }
 
   for (const c of a.components) {
     const d = c.declared;

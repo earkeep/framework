@@ -249,7 +249,7 @@ export class Overlay {
   }
 
   /** `token` for something this overlay builds: from here, else from the overlays above, else from whatever above
-   * answers an injection (an older container, provide(), override()). */
+   * answers an injection (provide(), a story's host). */
   resolve(token: string): unknown {
     for (let o: Overlay | null = this; o; o = o.parent) {
       const found = o.own(token);

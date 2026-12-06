@@ -1,7 +1,5 @@
 export { ViewElement, UIElement } from "./element.ts";
 export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass } from "./element.ts";
-export type { ContainerModule } from "./container.ts";
-export { override, containerOf } from "./container.ts";
 import type { PROPS_BRAND } from "./di.ts";
 export { container } from "./decorator.ts";
 export type { ViewGraph, DeclaredOf, UnmetOf, NeedsOf, UnusedNeeds } from "./decorator.ts";

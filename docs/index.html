@@ -114,15 +114,14 @@
     <a href="#api">Framework API</a>
     <a href="#overlays">Services and overlays</a>
     <div class="group">Building an app</div>
-    <a href="#container">1. Container</a>
+    <a href="#container">1. Services</a>
     <a href="#view">2. View element</a>
     <a href="#viewmodel">3. ViewModel</a>
     <a href="#impl">4. ViewModel implementation</a>
     <a href="#together">5. Putting it together</a>
     <div class="group">Details</div>
-    <a href="#providers">Providers</a>
     <a href="#factories">ViewModel factories</a>
-    <a href="#nested">Nested containers</a>
+    <a href="#nested">Nested overlays</a>
     <a href="#ui-elements">UI elements</a>
     <a href="#tag-names">Tag names</a>
     <a href="#hmr">Hot module replacement</a>
@@ -147,7 +146,7 @@
 
 <div class="principles">
   <div><b>View knows only an interface</b>A view element depends on a ViewModel <em>interface</em>. The implementation lives elsewhere and can be swapped for a mock.</div>
-  <div><b>Compile-time DI</b>A Vite plugin reads your types and generates plain containers, similar to Dagger or Wire. An interface with one implementation needs no binding at all.</div>
+  <div><b>Compile-time DI</b>A Vite plugin reads your types and checks what every view takes from above and generates its wiring, similar to Dagger or Wire. A view says what it provides and needs in one line.</div>
   <div><b>Two kinds of component</b>View elements render a ViewModel and their props. UI elements render only their props, like a native control.</div>
   <div><b>Observable state</b>Models and ViewModels are observable (as in Valtio or MobX), with no base class. Views re-render when the data they read changes.</div>
   <div><b>Gallery for free</b>Stories are mocked ViewModels in CSF3-shaped modules. The gallery renders every component in every state on a canvas.</div>
@@ -169,19 +168,19 @@
 <p>These are the files you write. The framework generates or handles everything else.</p>
 <table>
   <tr><th>You write</th><th>Uses from the framework</th><th>The framework then</th></tr>
-  <tr><td>Container module</td><td>nothing but exported provider functions, <code>Props</code></td><td>Generates a container for each view element that links it, and reports wiring errors at build time</td></tr>
-  <tr><td>View element</td><td><code>ViewElement</code>, <code>html</code>, <code>createRef</code>, template helpers, <code>static container</code></td><td>Names and registers the custom element, maps attributes and properties to props, injects its ViewModel, re-renders on change</td></tr>
+  <tr><td>Services file</td><td>nothing but exports of classes and functions that build services, <code>Props</code></td><td>Loads it with the view that provides it, builds what a view asks for in that view's overlay, and reports wiring errors at build time</td></tr>
+  <tr><td>View element</td><td><code>ViewElement</code>, <code>html</code>, <code>createRef</code>, template helpers, <code>@container</code></td><td>Names and registers the custom element, maps attributes and properties to props, injects its ViewModel, re-renders on change</td></tr>
   <tr><td>UI element</td><td><code>UIElement</code>, <code>html</code>, template helpers</td><td>Names and registers it, maps attributes and properties to props, re-renders when they change</td></tr>
   <tr><td>ViewModel interface</td><td>nothing (a plain TypeScript interface)</td><td>Uses it as the injection token</td></tr>
-  <tr><td>ViewModel implementation</td><td><code>Props</code>, <code>Factory</code>, <code>Lazy</code></td><td>Makes it observable, constructs it once per container, or once per view element when it takes <code>Props</code></td></tr>
-  <tr><td>Model</td><td><code>OnStart</code>, <code>OnStop</code>, <code>Lazy</code>, <code>Snapshot</code></td><td>Makes it observable, constructs it once per container, starts and stops it, transfers its state after SSR</td></tr>
+  <tr><td>ViewModel implementation</td><td><code>Props</code>, <code>Factory</code>, <code>Lazy</code></td><td>Makes it observable, constructs it once per overlay, or once per view element when it takes <code>Props</code></td></tr>
+  <tr><td>Model</td><td><code>OnStart</code>, <code>OnStop</code>, <code>Lazy</code>, <code>Snapshot</code></td><td>Makes it observable, constructs it once per overlay, starts and stops it, transfers its state after SSR</td></tr>
   <tr><td>Stories</td><td><code>Meta</code>, <code>Story</code>, <code>UIStory</code>, <code>nest</code></td><td>Shows them on the gallery canvas and lets tests reuse them</td></tr>
   <tr><td><code>index.html</code></td><td>nothing (the root element's tag)</td><td>Adds the script that defines every element, so the root element upgrades itself</td></tr>
 </table>
 <p>A typical project layout:</p>
 <pre><code>src/
   TodoApp.ts                   <span class="c"># root view element</span>
-  TodoApp.container.ts         <span class="c"># 1. root container</span>
+  TodoApp.services.ts          <span class="c"># 1. root services</span>
   ui/
     TagChip.ts                 <span class="c"># UI element</span>
     TagChip.stories.ts
@@ -192,7 +191,7 @@
     TodoModel.ts               <span class="c"># model</span>
     HttpTodoApi.ts             <span class="c"># model (service)</span>
     TodoEditor.ts
-    TodoEditor.container.ts    <span class="c"># nested container, one per editor</span>
+    TodoEditor.services.ts     <span class="c"># services of one editor</span>
 .earkeep/                      <span class="c"># open gallery annotations, one file each</span>
 index.html                     <span class="c"># 5. the root element</span>
 vite.config.ts</code></pre>
@@ -204,7 +203,7 @@ vite.config.ts</code></pre>
 <p>The core: components, reactivity, templates, lifecycle.</p>
 
 <h4 id="api-view-element"><code>ViewElement</code></h4>
-<p>A component that renders a ViewModel and its props. Props work as in <code>UIElement</code>: the plugin generates one element property per key of <code>P</code>, and an observed attribute for each string, number or boolean prop. The ViewModel and the element's container can read them as <code>Props&lt;P&gt;</code>.</p>
+<p>A component that renders a ViewModel and its props. Props work as in <code>UIElement</code>: the plugin generates one element property per key of <code>P</code>, and an observed attribute for each string, number or boolean prop. The ViewModel and the element's services can read them as <code>Props&lt;P&gt;</code>.</p>
 <pre><code>export abstract class ViewElement&lt;VM extends object, P extends object = {}&gt; extends HTMLElement {
   <span class="c">/** Render into a shadow root instead of light DOM. Default: false. */</span>
   static shadow?: boolean | ShadowRootInit;
@@ -212,16 +211,11 @@ vite.config.ts</code></pre>
   static styles?: CSSStyleSheet[];
   <span class="c">/** Custom element name. Derived from the class name at build time; set it only to override. */</span>
   static tag?: string;
-  <span class="c">/** The container this element owns: a module of provider functions, `import * as container from "./TodoApp.container"`. */</span>
-  static container?: ContainerModule;
 
   abstract render(vm: VM, props: P): Template;
   <span class="c">/** After each render has committed, a whole one or one part of it, once the updates under way are done. Handed what `render` was. */</span>
   protected rendered?(vm: VM, props: P): void;
-}
-
-<span class="c">/** A module whose exports are provider functions. The plugin replaces it with the generated container. */</span>
-export type ContainerModule = { readonly [provider: string]: (...deps: never[]) =&gt; unknown };</code></pre>
+}</code></pre>
 
 <h4 id="api-ui-element"><code>UIElement</code></h4>
 <p>A component that renders only its props. Props are generated the same way as for <code>ViewElement</code>.</p>
@@ -246,14 +240,14 @@ rendered() {
 }</code></pre>
 
 <h4 id="api-props"><code>Props</code></h4>
-<p>The props of the view element an instance is created for. In a ViewModel constructor, that is the element asking for it, and the ViewModel is then created once per element. In a container module, it is the element that links the module.</p>
+<p>The props of the view element an instance is created for. In a ViewModel constructor, that is the element asking for it, and the ViewModel is then created once per element. To a service a view provides, it is the props of the view that asked.</p>
 <pre><code>export type Props&lt;P extends object&gt; = Readonly&lt;P&gt;;   <span class="c">// observable at runtime</span></code></pre>
 
 <h4 id="api-lifecycle">Lifecycle hooks</h4>
 <p>All optional. See <a href="#lifecycle-hooks">Lifecycle</a> for the start and stop order.</p>
 <pre><code>export interface OnStart {
   <span class="c">/** First work: loading, listeners, sockets. Runs after the start() of the models this one depends on.
-      `signal` is aborted when the container stops, also while start() is still running. */</span>
+      `signal` is aborted when the overlay stops, also while start() is still running. */</span>
   start(signal: AbortSignal): void | Promise&lt;void&gt;;
 }
 export interface OnStop {
@@ -318,12 +312,8 @@ export function spread(attributes: Record&lt;string, string | number | boolean |
 <pre><code>export function createRef&lt;E extends Element&gt;(): Ref&lt;E&gt;;
 export interface Ref&lt;E extends Element&gt; { readonly value: E | null }</code></pre>
 
-<h4 id="api-override"><code>override</code></h4>
-<pre><code><span class="c">/** Replace bindings for everything inside `root`. Used by the gallery and tests. */</span>
-export function override(root: Element, bindings: Binding[]): Dispose;</code></pre>
-
 <h4 id="api-provide"><code>provide</code></h4>
-<p>A view model given to the view elements of one class inside an element, rather than built by a container: the editor of the file a pane shows, the review of the page a tab holds, a panel's own view of a session. Whoever made the pane knows which one it is; no container could. With a function, it is asked each time such an element asks. An element answered here no longer asks the containers above.</p>
+<p>A view model given to the view elements of one class inside an element, rather than built by the services of an overlay: the editor of the file a pane shows, the review of the page a tab holds, a panel's own view of a session. Whoever made the pane knows which one it is; no overlay could. With a function, it is asked each time such an element asks. An element answered here no longer asks the overlays above.</p>
 <pre><code><span class="c">/** Answer every `element` inside `host` (and `host` itself) with `vm`. */</span>
 export function provide&lt;VM extends object&gt;(host: Element, element: ViewElementClass&lt;VM&gt;, vm: VM | (() =&gt; VM)): Dispose;
 
@@ -349,14 +339,6 @@ document.body.append(document.createElement("ek-app"));</code></pre>
 <p>What an element was given for its slot <code>name</code> (the default slot without one), leaving out comments and blank text. Read it in <code>render()</code> to draw a part only when something is given for it. See <a href="#slots">Slots</a>.</p>
 <pre><code>export function given(host: Element, name?: string): Node[];</code></pre>
 
-<h4 id="api-container-of"><code>containerOf</code></h4>
-<p>The container an element owns (its <code>static container</code>) while it runs, for code outside the framework that has to reach it, such as an app answering its older views while they move over.</p>
-<pre><code>export function containerOf(element: Element): Container | undefined;</code></pre>
-
-<h4 id="api-container-load"><code>Container.load</code></h4>
-<p>The instance of <code>T</code> (a class, or an interface the container builds), its module loaded first. Code outside the framework that asks a container for something names it by type only, with <code>import type</code>: a value import of the class only to name it would put its module, and all it imports, in the asking module's chunk. The Vite plugin passes the token and the module's <code>import()</code>, as it does for <a href="#api-value"><code>value</code></a>. <code>resolve(Class)</code> stays for tests, which import the class anyway.</p>
-<pre><code>const settings = await container.load&lt;SettingsModel&gt;();</code></pre>
-
 <h4 id="api-container-decorator"><code>container</code></h4>
 <p>Declares what a view provides and what it takes from above. Types only: the plugin erases it. See <a href="#overlays">Services and overlays</a>.</p>
 <pre><code>export function container&lt;Provides extends readonly unknown[], Needs extends readonly unknown[]&gt;(): ClassDecorator;
@@ -364,11 +346,7 @@ document.body.append(document.createElement("ek-app"));</code></pre>
 export type DeclaredOf&lt;V&gt;;</code></pre>
 
 <h3>@earkeep/framework/di</h3>
-<p>Types used in constructors, plus <code>value</code> for stories and tests. The Vite plugin reads their type arguments at build time.</p>
-
-<h4 id="api-value"><code>value</code></h4>
-<p>A fixed instance for a type: fakes in stories and tests. Production bindings are <a href="#providers">provider functions</a>.</p>
-<pre><code>export function value&lt;T&gt;(instance: T): Binding&lt;T&gt;;</code></pre>
+<p>Types used in constructors. The Vite plugin reads their type arguments at build time.</p>
 
 <h4 id="api-factory"><code>Factory</code></h4>
 <p>Injected in place of <code>T</code> when a fresh instance is needed per call, for example by a model that creates one object per open tab. Any class that takes <code>Props&lt;P&gt;</code> is available this way.</p>
@@ -382,18 +360,9 @@ export type DeclaredOf&lt;V&gt;;</code></pre>
   get(): T;
 }</code></pre>
 
-<h4 id="api-container"><code>Container</code></h4>
-<p>A view element's container at runtime. You rarely touch it: it starts when its element connects and stops when it disconnects.</p>
-<pre><code>export type Token&lt;T = unknown&gt; = string &amp; { readonly __type?: T };
-
-export interface Container {
-  <span class="c">/** By token, or by class for a concrete class. */</span>
-  resolve&lt;T&gt;(token: Token&lt;T&gt; | (abstract new (...args: never[]) =&gt; T)): T | undefined;
-  <span class="c">/** Every restore() (after SSR), then every start(), each after the models it depends on. */</span>
-  start(): Promise&lt;void&gt;;
-  <span class="c">/** Abort pending starts, then every stop(), dependents before their dependencies. */</span>
-  stop(): Promise&lt;void&gt;;
-}</code></pre>
+<h4 id="api-token"><code>Token</code></h4>
+<p>What a service is keyed by: the plugin writes it for a class or an interface.</p>
+<pre><code>export type Token&lt;T = unknown&gt; = string &amp; { readonly __type?: T };</code></pre>
 
 <h4 id="api-inject-event"><code>InjectEvent</code></h4>
 <p>How a view element asks the DOM above it for its ViewModel. See <a href="#injection">Injection</a>.</p>
@@ -401,7 +370,7 @@ export interface Container {
   static readonly type: "earkeep:inject";     <span class="c">// bubbles, composed, synchronous</span>
   readonly token: Token&lt;T&gt;;
   readonly requester: HTMLElement;
-  instance?: T;                            <span class="c">// set by the container that handles it</span>
+  instance?: T;                            <span class="c">// set by the overlay that handles it</span>
 }</code></pre>
 
 <h3>@earkeep/framework/gallery</h3>
@@ -422,13 +391,11 @@ export interface Container {
 }</code></pre>
 
 <h4 id="api-story"><code>Story</code></h4>
-<p>A story of a view element. Exactly one of <code>vm</code> and <code>container</code> is set.</p>
+<p>A story of a view element over a mock ViewModel. Stories over real services are made with <code>story()</code> from <code>@earkeep/framework/testing</code>.</p>
 <pre><code>export interface Story&lt;VM extends object, P extends object = {}&gt; extends StoryOptions {
   props?: P;
   <span class="c">/** A mock ViewModel, or a function that builds one. Made observable. */</span>
   vm?: VM | (() =&gt; VM);
-  <span class="c">/** Run the real containers with these bindings replaced, started before render. */</span>
-  container?: Binding[];
   <span class="c">/** ViewModels for child view elements rendered inside this story. */</span>
   nested?: Nested[];
 }</code></pre>
@@ -472,11 +439,6 @@ export function fake(original: Provider | string, replacement: unknown): Fake;
 export function testServices(services: { real?: Provider[]; fakes?: Fake[] }): TestServices;
 interface Mounted { element; host; get&lt;T&gt;(token: Class&lt;T&gt; | string): T; settle(): Promise&lt;void&gt;; dispose(): void }
 
-<span class="c">// Deprecated, with the static container:</span>
-export function render&lt;VM extends object, P extends object&gt;(view: ViewElementClass&lt;VM, P&gt;, vm: VM, props?: P): HTMLElement;
-<span class="c">/** The container of a view element, without the DOM. */</span>
-export function createContainer(view: ViewElementClass, options?: { props?: object; overrides?: Binding[] }): Container;
-export function serve(host: Element, container: Container): () =&gt; void;   <span class="c">// the views under host answered from it</span>
 export function mock&lt;T extends object&gt;(value: T): T;   <span class="c">// a plain object made observable in place</span>
 <span class="c">/** One render function per story of a stories module: `const { Empty } = composeStories(stories)`. */</span>
 export function composeStories(module: StoriesModule): Record&lt;string, () =&gt; Promise&lt;HTMLElement&gt;&gt;;
@@ -509,7 +471,7 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
 }): Plugin;</code></pre>
 
 <h2 id="overlays">Services and overlays</h2>
-<p>This is the way to provide services. A view says what it provides and what it takes from above; its services live in a <b>services file</b> that loads with the view; and the build checks that the declaration is exactly what the view needs. The <a href="#container">static container</a> below still works and is deprecated: an app can move one view at a time.</p>
+<p>This is the way to provide services. A view says what it provides and what it takes from above; its services live in a <b>services file</b> that loads with the view; and the build checks that the declaration is exactly what the view needs.</p>
 
 <h3>A services file</h3>
 <p>A <code>*.services.ts</code> file exports what builds the app's services: classes, and functions that construct an interface. <code>export *</code> composes files. Nothing else is exported from it except types.</p>
@@ -534,7 +496,7 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
   <li><b>Provides</b>: classes (<code>typeof Impl</code>; the instance type works too), functions (<code>typeof api</code>) and services files (<code>typeof import("./x.services.ts")</code>).</li>
   <li><b>Needs</b>: the classes and interfaces the view takes from above: its own view model if nothing it provides makes it, what the services it provides take, and what the elements in its template need. <b>It must be exactly that.</b> The build fails on a missing or an unused entry (naming the chain to the element that needs it), on a need nothing on the path provides, on two provided services that fit one need, and on a service in two services files that do not nest.</li>
   <li><b>tsc</b> checks the parts it can see (the view model and every constructor parameter of a provided service are met); the plugin checks the template.</li>
-  <li><b>The root</b> needs only the app's boundaries: what its entry supplies with <code>override(document.body, [value&lt;Backend&gt;(api)])</code>, listed in the plugin's <code>boundaries</code> option.</li>
+  <li><b>The root</b> needs only the app's boundaries: what its entry supplies with <code>provide&lt;Backend&gt;(document.body, api)</code>, listed in the plugin's <code>boundaries</code> option.</li>
 </ul>
 
 <h3>Overlays at runtime</h3>
@@ -544,20 +506,14 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
   <li><b>Start order</b>: a service's <code>start()</code> runs after the dependencies it was built with; <code>Started&lt;T&gt;</code> waits for one. <code>static eager = true</code> builds and starts a service when the overlay is ready. <b>Stop</b> runs in the reverse order of creation.</li>
   <li><b>Asynchronous injection.</b> A view whose services are still loading draws <code>renderLoading()</code>, then the view; if loading fails, <code>renderError(error)</code> and <code>reportError</code>. Both cascade to the nearest ancestor that has the method. During hydration the server's markup stays until the view is ready.</li>
   <li><b>Server render</b>: a pending overlay is a <code>pending-task</code>, so the renderer waits for it. Snapshots are keyed by the overlay's path in the element tree and the token. The renderer's <code>chunks</code> option (<code>chunksFrom(manifest, base)</code>) preloads the chunks of the services files the page drew.</li>
-  <li><b>Coexistence.</b> When no overlay on the path has a token, the injection goes on to the older containers, <code>override()</code> and <code>provide()</code>, so both kinds can be mixed in one tree.</li>
 </ul>
 
-<h3>Moving a view over</h3>
-<ol>
-  <li>Run <code>npx earkeep needs</code>. It prints each view with the <code>@container&lt;Provides, Needs&gt;()</code> that matches it, and why each need is there:
+<h3>Finding the declaration</h3>
+<p>Run <code>npx earkeep needs</code>. It prints each view with the <code>@container&lt;Provides, Needs&gt;()</code> that matches it, and why each need is there. A view with no declaration is a build error, naming what to add; an <code>external</code> option of the plugin names the view models an ancestor supplies as the page runs.</p>
 <pre><code>TodoList (src/todos/TodoList.ts)
   @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
     TodoListViewModel: its view model
-    TodoItemViewModel: its view model &lt; x-todo-item</code></pre></li>
-  <li>Move the providers the view's container held into a services file, and name what the view provides in Provides. Those needs fall out of Needs.</li>
-  <li>Paste the line, delete <code>static container</code> and the container module, and build: the plugin names whatever is still off.</li>
-  <li>Give stories and tests <code>story(View, { real, fakes })</code> and <code>mount(View, …)</code> in place of <code>vm</code>, <code>container</code> overrides and <code>createContainer</code>.</li>
-</ol>
+    TodoItemViewModel: its view model &lt; x-todo-item</code></pre>
 
 <h3>Tests and stories: fake by default</h3>
 <p>A test builds only what it lists. <code>real</code> names services to run (a class, a function, or <code>import * as files</code>); <code>fakes</code> takes the place of services; everything the view reaches must be one or the other. The reach is computed from the plugin's manifest.</p>
@@ -577,51 +533,19 @@ it("lists the todos", async () =&gt; {
 export const Loaded = story(TodoList, { services: [shared], fakes: [fake&lt;TodoApi&gt;(…)] });   <span class="c">// the gallery mounts it</span></code></pre>
 <ul>
   <li><code>fake&lt;T&gt;(value)</code> names an interface through the plugin (it is rewritten to the token); <code>fake(original, replacement)</code> replaces a class or function with a value, or with a class that is built with the needs it has.</li>
-  <li>Real services that a view in the tree provides are built in that view's overlay, the rest in the test's own overlay; the container starts and stops them. <code>container(View, …)</code> is the same with no DOM; <code>get(Class)</code> reads what the tree built and <code>settle()</code> waits for starts.</li>
+  <li>Real services that a view in the tree provides are built in that view's overlay, the rest in the test's own overlay, which starts and stops them. <code>container(View, …)</code> is the same with no DOM; <code>get(Class)</code> reads what the tree built and <code>settle()</code> waits for starts.</li>
   <li><b>Errors</b>: what is missing (the chain from the view and the production provider), an entry nothing reaches (own entries only), and the same service in a story's own <code>real</code> and <code>fakes</code>. Entries of <code>testServices</code> are trimmed to what is reached.</li>
 </ul>
 <p>The plugin option <code>declarations: "src/earkeep.generated.d.ts"</code> writes a registry from each view to its Provides and Needs, for types that follow it.</p>
 
-<h2 id="container"><span class="n">1.</span>Container</h2>
-<p><b>Deprecated:</b> <code>static container</code> and the container modules still work, and stay until every view has moved to <a href="#overlays">services and overlays</a>.</p>
-<p>Start with the container. It is the one place that decides which implementation backs each interface. Views and ViewModels never import it.</p>
-<p>A container belongs to a view element, and the element says so: it imports the container module and sets it as <code>static container</code>. <code>&lt;x-todo-app&gt;</code>, the root of the app, links <code>TodoApp.container.ts</code>, and that container serves everything inside the element:</p>
-<p class="file">src/TodoApp.ts</p>
-<pre><code>import * as container from "./TodoApp.container";
+<h2 id="container"><span class="n">1.</span>Services</h2>
+<p>The services of a view are described in <a href="#overlays">Services and overlays</a>: a services file, what the view provides and what it takes from above. Views and ViewModels never import the services file. This chapter is about what a service can do once built.</p>
 
-export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
-  static container = container;
-  render(vm: TodoAppViewModel) { … }
-}</code></pre>
-<ul>
-  <li><b>Explicit.</b> The link is an import, so it shows up in "go to definition" and "find references", survives renames and moves, and a file that nothing links is not a container. The <code>.container.ts</code> suffix is a convention, not a rule.</li>
-  <li><b>Checked.</b> A provider that takes <code>Props&lt;P&gt;</code> must ask for the props of an element that links its module. A mismatch is a build error.</li>
-  <li><b>Shared modules.</b> Two view elements may link the same module. Each element instance still gets a container of its own.</li>
-  <li><b>No code at runtime.</b> The plugin replaces the module with the generated container, so the import costs nothing beyond the providers it calls.</li>
-</ul>
-<p>Other view elements can have their own, see <a href="#nested">Nested containers</a>.</p>
-<p>Most of the time a container module has almost nothing in it. An interface with exactly one implementing class is <b>bound automatically</b>, and a concrete class is built from its constructor. In the todo app:</p>
-<ul>
-  <li>the <code>TodoListViewModel</code> interface → the <code>TodoListViewModel</code> class, the only class that implements it;</li>
-  <li><code>TodoItemViewModel</code> → its class, created once per <code>&lt;x-todo-item&gt;</code>, because its constructor takes <code>Props</code>;</li>
-  <li><code>TodoApi</code> → <code>HttpTodoApi</code>.</li>
-</ul>
-<p>Classes in <code>*.stories.ts</code>, <code>*.test.ts</code> and <code>testing/</code> folders are not candidates, so a <code>FakeTodoApi</code> used in stories does not make <code>TodoApi</code> ambiguous. What is left for the container module is what cannot be derived from types, such as configuration:</p>
-<p class="file">src/TodoApp.container.ts</p>
-<pre><code>import type { Config } from "./config";
-
-export const config = (): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL });</code></pre>
-<p>Each exported function is a provider: its parameters are injected and its return type is what it binds. See <a href="#providers">Providers</a> for choosing between implementations, sharing providers and per-mode containers.</p>
-
-<h3>One instance per container</h3>
-<p>Every binding and every concrete class is built once per container, on first use. For the root container that means once per app, ViewModels included: a view element that is moved or remounted gets the same instance back. Two exceptions:</p>
-<ul>
-  <li>a class that takes <code>Props</code> is created through a <a href="#factories">factory</a>, once per view element;</li>
-  <li>a class that depends on a <a href="#nested">nested container</a> lives in that container, once per its element.</li>
-</ul>
+<h3>One instance per overlay</h3>
+<p>Every service is built once per overlay, on first use. For the root view that means once per app, ViewModels included: a view element that is moved or remounted gets the same instance back. One exception: a class that takes <code>Props</code> is built for the view element that asked, once per element (see <a href="#factories">ViewModel factories</a>).</p>
 
 <h3 id="lifecycle-hooks">Lifecycle</h3>
-<p>A container starts when its view element connects and stops when it disconnects. Moving the element within the page does not restart it. Constructors should be free of side effects: fetches and subscriptions belong in <code>start()</code>, so tests and stories control when they run.</p>
+<p>An overlay starts when its view element connects and stops when it disconnects. Moving the element within the page does not restart it. Constructors should be free of side effects: fetches and subscriptions belong in <code>start()</code>, so tests and stories control when they run.</p>
 <p>A model that implements <code>OnStart</code> has one hook, <code>start()</code>, for its first work: loading data, attaching listeners, opening a socket. A model's <code>start()</code> begins once the <code>start()</code> of every model it depends on has finished. Models that do not depend on each other start at the same time.</p>
 
 <h4>Dependencies between services</h4>
@@ -654,12 +578,12 @@ export class AnalyticsModel implements OnStart {
 <ul>
   <li>The order comes from constructor parameters, including dependencies of dependencies. There is no separate way to declare it: a model that must wait for another depends on it, so it injects it.</li>
   <li><code>Lazy</code> parameters do not order anything, because they exist to break cycles.</li>
-  <li>A model in a nested container waits in the same way for the models it depends on in the containers above it.</li>
-  <li>If a <code>start()</code> fails, the models waiting for it are not started, and <code>container.start()</code> rejects with the chain that failed.</li>
+  <li>A model in a nested overlay waits in the same way for the models it depends on in the overlays above it.</li>
+  <li>If a <code>start()</code> fails, the models waiting for it are not started, and the overlay's start rejects with the chain that failed.</li>
 </ul>
 
 <h4>Stopping</h4>
-<p>Containers do not live as long as the page. A nested container is destroyed when its element is removed (the editor closes, a tab is closed), and the root one on HMR and in test teardown. Its models must then let go of what they started, or sockets, timers and listeners outlive them. A model that implements <code>OnStop</code> releases them in <code>stop()</code>:</p>
+<p>Overlays do not live as long as the page. A nested overlay is destroyed when its element is removed (the editor closes, a tab is closed), and the root one on HMR and in test teardown. Its models must then let go of what they started, or sockets, timers and listeners outlive them. A model that implements <code>OnStop</code> releases them in <code>stop()</code>:</p>
 <pre><code>export class PresenceModel implements OnStart, OnStop {
   users: User[] = [];
   #socket: WebSocket | null = null;
@@ -677,8 +601,8 @@ export class AnalyticsModel implements OnStart {
   <li><b>Order.</b> Models stop in reverse start order: a model's <code>stop()</code> runs before the <code>stop()</code> of the models it depends on, so it can still use them while cleaning up. Independent models stop at the same time.</li>
   <li><b>Pending starts.</b> When the element is removed while a <code>start()</code> is still running, the <code>signal</code> passed to it is aborted. Pass it to <code>fetch</code> and similar calls (<code>this.api.list({ signal })</code>), so a load for an editor that is already closed is cancelled. Models whose <code>start()</code> never ran are not stopped.</li>
   <li><b>Automatic cleanup.</b> <code>watch</code> and <code>effect</code> calls made during <code>start()</code> belong to the model and are disposed when it stops, so <code>AnalyticsModel</code> above needs no <code>stop()</code>. This covers the synchronous part of <code>start()</code>, before its first <code>await</code>. Calls made after an <code>await</code> return a dispose function to call in <code>stop()</code>.</li>
-  <li><b>After stop.</b> The container drops its instances. Elements still holding a ViewModel from it are already disconnected, and a new element gets a new container.</li>
-  <li><b>Outer containers.</b> Stopping a nested container never stops models of the containers above it: <code>TodoModel</code> lives on when the editor closes.</li>
+  <li><b>After stop.</b> The overlay drops its instances. Elements still holding a ViewModel from it are already disconnected, and a new element gets a new overlay.</li>
+  <li><b>Outer overlays.</b> Stopping a nested overlay never stops models of the overlays above it: <code>TodoModel</code> lives on when the editor closes.</li>
 </ul>
 
 <h3>Lazy dependencies</h3>
@@ -693,38 +617,12 @@ export class UndoModel {
 }</code></pre>
 
 <h3>Compilation</h3>
-<p>The Vite plugin reads the code with the TypeScript compiler: it finds the implementations of every interface, and the constructor parameter types of every class and the ViewModel type of every view element. It writes what it found as code, so the browser never needs type information and never interprets a description of the wiring. A linked container module gets a call for each of its providers and the models to start with it:</p>
-<p class="file">appended to src/TodoApp.container.ts</p>
-<pre><code>export const __ekContainer = {
-  file: "TodoApp.container",
-  providers: [
-    { token: "config#Config", make: (c, m) =&gt; m["config"]() },
-    { token: "todos/TodoModel#TodoApi", make: (c, m) =&gt; m["todoApi"](c.dep("todos/HttpTodoApi")) },
-  ],
-  <span class="c">// startable models the elements of this container need, started with it</span>
-  eager: ["todos/TodoModel"],
-};</code></pre>
-<p>A generated registry module, added to <code>index.html</code>, defines every element and says how to build every class the containers may build on their own:</p>
-<p class="file">virtual:earkeep/registry (simplified)</p>
-<pre><code>__ekRegistry({
-  components: [TodoApp, TodoList, TodoItem, …],
-  make: {
-    "todos/TodoModel": (c, p) =&gt; new TodoModel(c.dep("todos/TodoModel#TodoApi")),
-    "todos/TodoItemViewModel": (c, p) =&gt; new TodoItemViewModel(p, c.dep("todos/TodoModel")),
-  },
-  <span class="c">// built once per element that asks, because they take its props</span>
-  perElement: ["todos/TodoItemViewModel"],
-  aliases: { "todos/TodoList#TodoListViewModel": "todos/TodoListViewModel" },
-  <span class="c">// by nested container: the classes it builds, those that need one of its providers</span>
-  builds: {},
-  root: { tag: "x-todo-app", module: rootContainer },
-});</code></pre>
-<p>A class with a parameter nothing can inject (a <code>string</code>, say) is left out: only a provider builds it, and the registry does not import it, so it can stay in a chunk the app loads later.</p>
-<p>At runtime a container builds each instance the first time it is asked for, in the container that owns its dependencies.</p>
+<p>The Vite plugin reads the code with the TypeScript compiler: the constructor parameter types of every class, the ViewModel type of every view element and each view's declaration. It writes what it found as code, so the browser needs no type information. A generated registry module, added to <code>index.html</code>, defines every element; each view's file registers its overlay, which imports its services files when the view first connects.</p>
 <p>Wiring problems are build errors, shown both in the dev server overlay and by <code>vite build</code>:</p>
 <ul>
-  <li>an interface with no implementation</li>
-  <li>an interface with two or more implementations and no provider (the error lists them)</li>
+  <li>a view with no <code>@container</code> declaration</li>
+  <li>a <code>Needs</code> that is not exactly what the view takes from above</li>
+  <li>two services provided for one need</li>
   <li>a dependency cycle (the error shows the whole chain and suggests a <code>Lazy</code>)</li>
   <li>a constructor parameter that cannot be resolved, such as a <code>string</code> with no provider</li>
 </ul>
@@ -832,11 +730,11 @@ export class TodoListViewModel implements ViewModel {
 <ul>
   <li><b>Same name as the interface.</b> They live in different modules, so the interface is imported under another name. The injection token is the interface, by module and name, so this is never ambiguous.</li>
   <li><b><code>implements</code></b> is what auto-binding looks for.</li>
-  <li><b>Observable without a base class.</b> The plugin makes every class in a container observable: fields are observable state, and getters are cached computed values that track through to the model (see <a href="#reactivity">Reactivity</a>).</li>
-  <li>It is created once per container, so <code>draft</code> survives the list being unmounted and mounted again.</li>
-  <li>The class can be tested by calling <code>new</code> on it directly, without the container (see <a href="#testing">Testing</a>).</li>
+  <li><b>Observable without a base class.</b> The plugin makes every class in the scanned sources observable: fields are observable state, and getters are cached computed values that track through to the model (see <a href="#reactivity">Reactivity</a>).</li>
+  <li>It is created once per overlay, so <code>draft</code> survives the list being unmounted and mounted again.</li>
+  <li>The class can be tested by calling <code>new</code> on it directly, without the framework (see <a href="#testing">Testing</a>).</li>
 </ul>
-<p>The implementation depends on a model. A model is any class, and implementing <code>OnStart</code> lets the container start it:</p>
+<p>The implementation depends on a model. A model is any class, and implementing <code>OnStart</code> lets its overlay start it:</p>
 <p class="file">src/todos/TodoModel.ts</p>
 <pre><code>import type { OnStart } from "@earkeep/framework";
 
@@ -875,18 +773,17 @@ import earkeep from "@earkeep/framework/vite";
 export default defineConfig({
   plugins: [earkeep()],   <span class="c">// scans src/ on its own</span>
 });</code></pre>
-<p>Nothing is registered by hand. The plugin scans the source files and finds every view element and UI element (they extend <code>ViewElement</code> or <code>UIElement</code>), every ViewModel implementation and model (classes that implement an interface or are named in a constructor), every container module a view element links, and every <code>*.stories.ts</code> file. It places each class in the container that will build it, and generates a registry that defines every custom element, so a component never has to be imported to be used.</p>
+<p>Nothing is registered by hand. The plugin scans the source files and finds every view element and UI element (they extend <code>ViewElement</code> or <code>UIElement</code>), every ViewModel implementation and model, every services file a view declares, and every <code>*.stories.ts</code> file. It checks what each view provides and needs, and generates a registry that defines every custom element, so a component never has to be imported to be used.</p>
 <p class="file">src/TodoApp.ts</p>
-<pre><code>import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./TodoApp.container";
+<pre><code>import { ViewElement, container, html } from "@earkeep/framework";
+import type { TodoApi } from "./todos/TodoModel";
 
 export interface TodoAppViewModel {
   readonly editing: string | null;   <span class="c">// id of the todo open in the editor</span>
 }
 
+@container&lt;[typeof import("./TodoApp.services.ts")], [TodoApi]&gt;()
 export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
-  static container = container;
-
   render(vm: TodoAppViewModel) {
     return html`
       &lt;x-todo-list&gt;&lt;/x-todo-list&gt;
@@ -894,61 +791,29 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
     `;
   }
 }</code></pre>
-<p class="file">index.html</p>
-<pre><code>&lt;body&gt;
-  &lt;x-todo-app&gt;&lt;/x-todo-app&gt;
-&lt;/body&gt;</code></pre>
-<p>There is no entry point and no <code>mount()</code>. A view element creates everything it needs when it connects: its container, its ViewModel, its DOM. The plugin adds the script that defines the elements to <code>index.html</code>, and the browser upgrades <code>&lt;x-todo-app&gt;</code> like any custom element. Props of the root are attributes (<code>&lt;x-todo-app locale="cs"&gt;</code>). The element in <code>index.html</code> is also how the plugin knows which container is the root, for <a href="#gallery">container stories</a>, so it must link one. A root element without <code>static container</code> is a build error.</p>
-<p>An app that needs code to run first (error reporting, polyfills) can still have a <code>main.ts</code> and import it from <code>index.html</code>. It just does not need to do anything for the framework.</p>
+<p class="file">src/main.ts</p>
+<pre><code>import { provide } from "@earkeep/framework";
+import type { TodoApi } from "./todos/TodoModel";
+
+provide&lt;TodoApi&gt;(document.body, new HttpTodoApi());   <span class="c">// what only the entry has: the app's boundaries</span>
+document.body.append(document.createElement("x-todo-app"));</code></pre>
+<p>There is no entry point and no <code>mount()</code>. A view element creates everything it needs when it connects: its services, its ViewModel, its DOM. The plugin adds the script that defines the elements to <code>index.html</code>, and the browser upgrades <code>&lt;x-todo-app&gt;</code> like any custom element. Props of the root are attributes (<code>&lt;x-todo-app locale="cs"&gt;</code>). The root view declares itself with <code>@container</code> like any other; what only the entry has (the backend, the options) is supplied with <code>provide&lt;T&gt;(document.body, …)</code> and named in the plugin's <code>boundaries</code> option.</p>
+<p>An app with boundaries has a <code>main.ts</code> that supplies them before the root element is put in the page; an app without needs no code of its own.</p>
 
 <h3>What happens at runtime</h3>
 <ol>
-  <li><b>Build.</b> The Vite plugin scans the sources, places every component, ViewModel and model in a container, generates the containers, writes <code>static tag</code>, the ViewModel token and the container into each component class, makes the container classes observable, precompiles the templates, and registers the elements.</li>
+  <li><b>Build.</b> The Vite plugin scans the sources, checks each view's declaration, writes the tag and the ViewModel token into each component class, makes the classes observable, precompiles the templates, and registers the elements.</li>
   <li><b>Upgrade.</b> The generated script defines the elements, and the browser upgrades the <code>&lt;x-todo-app&gt;</code> already in the page, whether it is empty or was rendered by the server.</li>
-  <li><b>Start.</b> <code>&lt;x-todo-app&gt;</code> connects, creates its container and starts it. <code>TodoModel</code> is built, and its <code>start()</code> begins loading.</li>
-  <li><b>Resolve.</b> The element dispatches an <code>InjectEvent</code> for its own ViewModel, and its container answers. The event is synchronous, so the ViewModel is there as soon as <code>dispatchEvent</code> returns.</li>
-  <li><b>Render.</b> <code>render(vm, props)</code> runs, and the view records which properties it read. <code>&lt;x-todo-list&gt;</code> connects, and its <code>InjectEvent</code> bubbles up to <code>&lt;x-todo-app&gt;</code>, whose container builds the <code>TodoListViewModel</code> on first use.</li>
+  <li><b>Start.</b> <code>&lt;x-todo-app&gt;</code> connects, creates its overlay and starts it. <code>TodoModel</code> is built, and its <code>start()</code> begins loading.</li>
+  <li><b>Resolve.</b> The element dispatches an <code>InjectEvent</code> for its own ViewModel, and its overlay answers. The event is synchronous, so the ViewModel is there as soon as <code>dispatchEvent</code> returns.</li>
+  <li><b>Render.</b> <code>render(vm, props)</code> runs, and the view records which properties it read. <code>&lt;x-todo-list&gt;</code> connects, and its <code>InjectEvent</code> bubbles up to <code>&lt;x-todo-app&gt;</code>, whose overlay builds the <code>TodoListViewModel</code> on first use.</li>
   <li><b>Rows.</b> When the todos arrive, each <code>&lt;x-todo-item&gt;</code> connects and gets a ViewModel created for it from its props.</li>
   <li><b>Update.</b> The user types, the handler sets <code>vm.draft</code>, the change notifies the view, and it re-renders in the next microtask. Only the changed parts of the DOM are updated.</li>
-  <li><b>Disconnect.</b> Removing an element stops its tracking. A per-element ViewModel is dropped with its element. Removing an element that has a container stops that container.</li>
+  <li><b>Disconnect.</b> Removing an element stops its tracking. A per-element ViewModel is dropped with its element. Removing an element that has an overlay stops that overlay.</li>
 </ol>
 
-<h2 id="providers">Providers</h2>
-<p>Auto-binding covers an interface with one implementation. Everything else is a provider: an exported function of a container module.</p>
-<pre><code><span class="c">// a value built by code</span>
-export const config = (): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL });
-
-<span class="c">// a third-party client, built from another binding</span>
-export const http = (config: Config): Ky =&gt; ky.create({ prefixUrl: config.apiUrl });
-
-<span class="c">// a choice between two implementations: an identity function</span>
-export const todoApi = (impl: HttpTodoApi): TodoApi =&gt; impl;</code></pre>
-<ul>
-  <li><b>One rule.</b> Parameters are injected, the return type is the binding. <code>HttpTodoApi</code>'s own dependencies are still wired automatically.</li>
-  <li><b>Plain TypeScript.</b> A provider type checks on its own, and nothing type checks while being wrong.</li>
-  <li><b>Props.</b> A <code>Props&lt;P&gt;</code> parameter is the props of the container's view element (see <a href="#nested">Nested containers</a>).</li>
-</ul>
-
-<h3>Provider modules</h3>
-<p>Providers do not have to be written in the container module. Any module of exported provider functions can be re-exported from it, so bindings shared by several containers are written once:</p>
-<p class="file">src/http/providers.ts</p>
-<pre><code>export const http = (config: Config): Ky =&gt; ky.create({ prefixUrl: config.apiUrl });
-export const todoApi = (impl: HttpTodoApi): TodoApi =&gt; impl;</code></pre>
-<p class="file">src/TodoApp.container.ts</p>
-<pre><code>export * from "./http/providers";
-export const config = (): Config =&gt; ({ apiUrl: import.meta.env.VITE_API_URL });</code></pre>
-<p>Two providers for the same type in one container, whether written in the file or re-exported, are a build error.</p>
-
-<h3>Per-mode containers</h3>
-<p>Next to a linked module <code>&lt;Name&gt;.container.ts</code>, a file named <code>&lt;Name&gt;.&lt;mode&gt;.container.ts</code> is layered over it when Vite runs in that mode, as <code>.env.[mode]</code> files are. The element still links only the base module. The layer contains only what differs:</p>
-<p class="file">src/TodoApp.e2e.container.ts</p>
-<pre><code>export const todoApi = (impl: FakeTodoApi): TodoApi =&gt; impl;</code></pre>
-
-<h3>Alternatives considered</h3>
-<p><code>bind&lt;TodoApi&gt;().to(HttpTodoApi)</code> calls (runtime-looking code that only works because the plugin reads the type argument), a type-only list of <code>Bind&lt;I, C&gt;</code> (needs providers anyway for values, so two mechanisms), a <code>Primary&lt;I&gt;</code> marker on the class (the wiring is no longer in one place), and abstract classes as tokens (gives up plain interfaces). For the link between an element and its container, a file naming convention (<code>TodoApp.container.ts</code> belongs to <code>TodoApp</code>) was dropped: it is invisible in the code, and renaming either file silently detaches the container.</p>
-
 <h2 id="factories">ViewModel factories</h2>
-<p>A ViewModel is created once per container. When a view element appears many times, such as one per list row, each element needs its own ViewModel. The view element declares its props as the second type parameter, and the implementation takes <code>Props&lt;P&gt;</code> as a constructor parameter alongside its injected dependencies. Nothing else is needed: a class with a <code>Props</code> parameter is always created through a factory, once per element.</p>
+<p>A ViewModel is created once per overlay. When a view element appears many times, such as one per list row, each element needs its own ViewModel. The view element declares its props as the second type parameter, and the implementation takes <code>Props&lt;P&gt;</code> as a constructor parameter alongside its injected dependencies. Nothing else is needed: a class with a <code>Props</code> parameter is always created through a factory, once per element.</p>
 <p>The list renders one <code>&lt;x-todo-item&gt;</code> per todo and sets its <code>todo</code> prop:</p>
 <p class="file">src/todos/TodoList.ts (from <a href="#view">step 2</a>)</p>
 <pre><code>${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`
@@ -993,59 +858,30 @@ export class TodoItemViewModel implements ViewModel {
 <p>What happens for each row:</p>
 <ol>
   <li><code>repeat</code> creates an <code>&lt;x-todo-item&gt;</code> and sets its <code>todo</code> property, which the plugin generated from <code>TodoItemProps</code>.</li>
-  <li>The element connects and asks for <code>TodoItemViewModel</code>. The event bubbles up to the root container.</li>
-  <li>The container sees that the class takes <code>Props</code>, so instead of returning a shared instance it creates a new one with the asking element's props, plus the shared <code>TodoModel</code>.</li>
+  <li>The element connects and asks for <code>TodoItemViewModel</code>. The event bubbles up to the overlay that provides it.</li>
+  <li>The overlay sees that the class takes <code>Props</code>, so instead of returning a shared instance it creates a new one with the asking element's props, plus the shared <code>TodoModel</code>.</li>
   <li>Props stay observable: when the list sets <code>.todo</code> again, the same ViewModel sees the new value and the row re-renders. No new ViewModel is created.</li>
   <li>The ViewModel lives as long as its element. Inside <code>repeat</code>, rows keep their element, and so their ViewModel, when the list is reordered. A removed row drops its ViewModel.</li>
 </ol>
 <p>A view element can also use its props directly in <code>render(vm, props)</code>, for things that need no ViewModel logic, such as a heading text. A ViewModel that does not take <code>Props</code> stays shared.</p>
 
-<h2 id="nested">Nested containers</h2>
-<p>Any view element can have a container: write a container module and link it with <code>static container</code>. Each element then gets its own container, which answers injections from inside the element and lets everything else cascade to the containers above it. The todo app has two:</p>
-<pre><code>&lt;x-todo-app&gt;                  <span class="c">TodoApp.container.ts: Config, TodoApi, TodoModel, the list's ViewModels</span>
+<h2 id="nested">Nested overlays</h2>
+<p>Any view element can declare what it provides. Each such element gets an overlay of its own, which answers injections from inside the element and lets everything else go on to the overlays above it. The todo app has two:</p>
+<pre><code>&lt;x-todo-app&gt;                  <span class="c">TodoApp.services.ts: TodoApi, TodoModel, the list's ViewModels</span>
   &lt;x-todo-list&gt;
     &lt;x-todo-item&gt; …
-  &lt;x-todo-editor .id=…&gt;       <span class="c">TodoEditor.container.ts: EditedTodo, and everything that needs it</span>
+  &lt;x-todo-editor&gt;              <span class="c">TodoEditor.services.ts: EditedTodo, and everything that needs it</span>
     &lt;x-todo-title-field&gt;
     &lt;x-todo-tags-field&gt;</code></pre>
-<p>The root container is the one from <a href="#container">step 1</a>. The editor's container provides the todo being edited, built from the editor's props:</p>
-<p class="file">src/todos/TodoEditor.container.ts</p>
-<pre><code>import type { Props } from "@earkeep/framework";
-import type { TodoEditorProps } from "./TodoEditor";
-import { TodoModel } from "./TodoModel";
+<p class="file">src/todos/TodoEditor.services.ts</p>
+<pre><code>import type { TodoModel } from "./TodoModel";
+import type { EditorSelection } from "./EditorSelection";
 import { EditedTodo } from "./EditedTodo";
 
-export const editedTodo = (props: Props&lt;TodoEditorProps&gt;, todos: TodoModel): EditedTodo =&gt;
-  new EditedTodo(props.id, todos);</code></pre>
-<p class="file">src/todos/EditedTodo.ts</p>
-<pre><code>export class EditedTodo {
-  title: string;
-
-  constructor(readonly id: string, private todos: TodoModel) {
-    this.title = todos.items.find((t) =&gt; t.id === id)?.title ?? "";
-  }
-
-  save() { this.todos.rename(this.id, this.title); }
-}</code></pre>
-<p>The editor and the fields inside it ask for their ViewModels as usual, and those ViewModels just ask for <code>EditedTodo</code>:</p>
+export const editedTodo = (selection: EditorSelection, todos: TodoModel): EditedTodo =&gt; new EditedTodo(selection.editing!, todos);</code></pre>
 <pre><code><span class="c">// src/todos/TodoEditor.ts</span>
-import * as container from "./TodoEditor.container";
-
-export interface TodoEditorProps { id: string }
-
-export class TodoEditor extends ViewElement&lt;TodoEditorViewModel, TodoEditorProps&gt; {
-  static container = container;   <span class="c">// one container per editor</span>
-
-  render(vm: TodoEditorViewModel) {
-    return html`
-      &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.save(); }}&gt;
-        &lt;x-todo-title-field&gt;&lt;/x-todo-title-field&gt;
-        &lt;x-todo-tags-field&gt;&lt;/x-todo-tags-field&gt;
-        &lt;button&gt;Save&lt;/button&gt;
-      &lt;/form&gt;
-    `;
-  }
-}
+@container&lt;[typeof import("./TodoEditor.services.ts")], [TodoModel, EditorSelection]&gt;()
+export class TodoEditor extends ViewElement&lt;TodoEditorViewModel&gt; { … }
 
 <span class="c">// src/todos/TodoTitleFieldViewModel.ts</span>
 export class TodoTitleFieldViewModel implements ViewModel {
@@ -1055,13 +891,11 @@ export class TodoTitleFieldViewModel implements ViewModel {
   set title(value: string) { this.edited.title = value; }
 }</code></pre>
 <ul>
-  <li><b>Cascade.</b> An <code>InjectEvent</code> is answered by the nearest container above the element that holds the token. Otherwise it bubbles on to the next one. The nested container gets its own dependencies (here <code>TodoModel</code>) the same way, from its element upward.</li>
-  <li><b>Own ViewModel.</b> A view element with a container resolves its own ViewModel from it, so <code>TodoEditorViewModel</code> can use <code>EditedTodo</code> too.</li>
-  <li><b>Where a class lives.</b> A provided binding lives in the container whose module provides it. An auto-bound class lives in the root container, unless it depends (directly or through other classes) on something a nested container provides. Then it is built by the first container on the way up from the asking element that provides one of its dependencies. <code>TodoTitleFieldViewModel</code> depends on <code>EditedTodo</code>, so it is created once per editor, while <code>TodoListViewModel</code> is created once per app.</li>
-  <li><b>Any depth.</b> Containers nest as deep as their elements: the root, then an <code>&lt;x-todo-tab&gt;</code> container, then the editor's. A class that needs bindings of both the tab and the editor is built by the editor's container, the first one it meets, which gets the tab's bindings through the same cascade. Whatever a container cannot answer goes on to the next container up.</li>
-  <li><b>Props.</b> Providers in a container module can take <code>Props</code> of the element that links it: here, the editor's <code>id</code>.</li>
-  <li><b>Lifetime.</b> The container starts when its element connects. When the element is removed, it aborts pending starts, calls <code>stop()</code> on its models (see <a href="#lifecycle-hooks">Stopping</a>) and drops its instances.</li>
-  <li><b>Outside the element.</b> An injection fails only when no container on the way to the root has the binding. A view element whose ViewModel needs <code>EditedTodo</code>, rendered outside any editor, fails when it connects, with an error naming the element it must be inside.</li>
+  <li><b>Cascade.</b> An <code>InjectEvent</code> is answered by the nearest overlay above the element that holds the token. Otherwise it bubbles on to the next one. The nested overlay gets its own dependencies (here <code>TodoModel</code>) the same way, from its element upward.</li>
+  <li><b>Where a class lives.</b> A service lives in the overlay of the nearest view that provides it.</li>
+  <li><b>Props.</b> A service that takes <code>Props&lt;P&gt;</code> is built per asking view. A service shared by several views, such as <code>EditedTodo</code> above, must not take them: it reads what it needs from another service (here the selection).</li>
+  <li><b>Lifetime.</b> The overlay starts when its element connects. When the element is removed, it aborts pending starts, calls <code>stop()</code> on its models (see <a href="#lifecycle-hooks">Stopping</a>) and drops its instances.</li>
+  <li><b>Outside the element.</b> A view element whose ViewModel needs <code>EditedTodo</code>, drawn outside any editor, is a build error: its <code>Needs</code> name <code>EditedTodo</code> and nothing above provides it.</li>
 </ul>
 
 <h2 id="ui-elements">UI elements</h2>
@@ -1110,21 +944,21 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 <ul>
   <li>a constructor, a field initializer or a base class;</li>
   <li>a class that uses <code>#private</code> members, because a method that reads <code>this.#x</code> only works on instances of the class that declared it;</li>
-  <li>the wiring: what a container provides, a constructor parameter type, a ViewModel token, props, or a tag name;</li>
-  <li>a container module, or a source file being added or removed.</li>
+  <li>the wiring: what a view provides, a constructor parameter type, a ViewModel token, props, or a tag name;</li>
+  <li>a services file, or a source file being added or removed.</li>
 </ul>
 <p>A wiring error shows in the dev server overlay and goes away when it is fixed.</p>
 
 <h2 id="lifecycle">Lifecycle</h2>
 <table>
   <tr><th>Hook</th><th>On</th><th>Called</th></tr>
-  <tr><td><code>Snapshot.restore()</code></td><td>any class in a container</td><td>in the browser after a server render, before any <code>start()</code></td></tr>
-  <tr><td><code>OnStart.start()</code></td><td>any class in a container</td><td>when the container starts, after the <code>start()</code> of the models it depends on</td></tr>
-  <tr><td><code>OnStop.stop()</code></td><td>any class in a container</td><td>when the container stops (its element is removed, HMR, test teardown), before the models it depends on</td></tr>
+  <tr><td><code>Snapshot.restore()</code></td><td>any class in an overlay</td><td>in the browser after a server render, before any <code>start()</code></td></tr>
+  <tr><td><code>OnStart.start()</code></td><td>any class in an overlay</td><td>when the overlay starts, after the <code>start()</code> of the models it depends on</td></tr>
+  <tr><td><code>OnStop.stop()</code></td><td>any class in an overlay</td><td>when the overlay stops (its element is removed, HMR, test teardown), before the models it depends on</td></tr>
   <tr><td><code>OnConnect.connected()</code></td><td>ViewModel</td><td>when the first view element using it connects</td></tr>
   <tr><td><code>OnDisconnect.disconnected()</code></td><td>ViewModel</td><td>after the last view element using it disconnects</td></tr>
 </table>
-<p>A container starts when its view element connects, see <a href="#lifecycle-hooks">Lifecycle in step 1</a> for the start order. For a per-element ViewModel, "first" and "last" are the same single element.</p>
+<p>An overlay starts when its view element connects, see <a href="#lifecycle-hooks">Lifecycle in step 1</a> for the start order. For a per-element ViewModel, "first" and "last" are the same single element.</p>
 
 <h2 id="templates">Templates</h2>
 <p>Templates use lit-html's syntax, with our own renderer underneath. Owning the renderer lets us:</p>
@@ -1232,12 +1066,12 @@ html`&lt;button @click=${() =&gt; vm.remove()}&gt;${icon("trash", "Delete")}&lt;
 
 <h2 id="reactivity">Reactivity</h2>
 <ul>
-  <li><b>No base class.</b> The plugin makes every class in the scanned sources observable, so every class a container constructs or a provider returns is. Fields become tracked properties, getters become cached computed values, and plain objects, arrays, <code>Map</code>s and <code>Set</code>s stored in fields become deep proxies, so <code>items.push(…)</code> and <code>tags.add(…)</code> are tracked too. Instances of other classes (another model, a <code>Date</code>) are stored as they are.</li>
+  <li><b>No base class.</b> The plugin makes every class in the scanned sources observable, so every class a service builds is. Fields become tracked properties, getters become cached computed values, and plain objects, arrays, <code>Map</code>s and <code>Set</code>s stored in fields become deep proxies, so <code>items.push(…)</code> and <code>tags.add(…)</code> are tracked too. Instances of other classes (another model, a <code>Date</code>) are stored as they are.</li>
   <li><b>Consistent.</b> An effect never sees a half-updated state: getters that depend on a change are marked first, and array methods such as <code>splice</code> or <code>sort</code> notify once, when they are done. Writes inside <code>batch(fn)</code> are seen together once it returns.</li>
   <li><b>Only real changes.</b> A getter whose inputs changed works its value out again once the writes are done, and tells what read it only when the value came out different (by <code>Object.is</code>). Selecting another item of the same kind, or a count that stays the same, updates nothing that read only the getter.</li>
   <li><b>Proxies.</b> Data read from an observable field is a proxy, which <code>structuredClone</code> and <code>postMessage</code> cannot copy. Serialize it with <code>JSON.stringify</code>, which works as usual.</li>
   <li><b>The real instance.</b> Classes are instrumented at build time rather than wrapped in a proxy, so <code>this</code> is always the real instance: <code>#private</code> fields, arrow functions and callbacks work as usual. A class created with <code>new</code> in a test is observable too.</li>
-  <li><b>Mocks.</b> Plain objects handed to the framework as stand-ins (a story's <code>vm</code>, a <code>value()</code> binding, <code>render()</code> in tests) are made observable for you. A mock the test changes itself, held where the framework never sees it (a session inside a mock ViewModel, a view model given with <code>provide</code>), is made observable in place with <code>mock({…})</code> from <code>@earkeep/framework/testing</code>. Outside tests there is nothing to call: state lives in classes.</li>
+  <li><b>Mocks.</b> Plain objects handed to the framework as stand-ins (a story's <code>vm</code>, a <code>fake</code> or <code>provide</code> entry, <code>mount()</code> in tests) are made observable for you. A mock the test changes itself, held where the framework never sees it (a session inside a mock ViewModel, a view model given with <code>provide</code>), is made observable in place with <code>mock({…})</code> from <code>@earkeep/framework/testing</code>. Outside tests there is nothing to call: state lives in classes.</li>
   <li><b>Tracking.</b> Each dynamic part of a compiled template (a <code>${…}</code> in text or an attribute) records the properties its expression reads, and a change to any of them updates that part only. What <code>render(vm, props)</code> reads outside those expressions, such as a value it computes into a local variable or an early <code>return</code> on <code>vm.loading</code>, re-runs <code>render()</code> when it changes. Updates are batched in a microtask, so several changes cause a single update. Templates the plugin does not compile (outside the scanned sources) re-render as a whole.</li>
   <li><b>Readonly fields.</b> A <code>readonly</code> field that holds a primitive, such as an <code>id</code>, can never change, so it is a plain property with no tracking cost.</li>
   <li><b>Selection.</b> A long list where each item asks <code>vm.selectedId === item.id</code> updates every item when the selection changes, since every item read <code>selectedId</code>. A ViewModel can offer <code>isSelected(id)</code> from <code>selector(() =&gt; this.selectedId)</code> instead, which updates only the item that was selected and the one that is now.</li>
@@ -1291,15 +1125,15 @@ stop();</code></pre>
 <p>The numbers compare frameworks with each other on one machine; they are not comparable with the official results table. See <code>bench/README.md</code> to run them.</p>
 
 <h2 id="injection">Injection</h2>
-<p>View elements never import a container. When one connects, it dispatches a synchronous, bubbling, composed <code>InjectEvent</code> with its token. The nearest container above it (or its own) that holds the token handles the event and sets the instance.</p>
+<p>View elements never import their services. When one connects, it dispatches a synchronous, bubbling, composed <code>InjectEvent</code> with its token. The nearest overlay above it (or its own) that holds the token handles the event and sets the instance.</p>
 <pre><code><span class="c">// inside ViewElement.connectedCallback (simplified)</span>
 const { token } = this.constructor;     <span class="c">// written by the plugin</span>
 const event = new InjectEvent(token, this);
 this.dispatchEvent(event);
 if (!event.instance) throw new Error(`&lt;${this.localName}&gt; asked for ${token} and nothing provides it`);
 this.#vm = event.instance;              <span class="c">// built for this element if the class takes Props</span></code></pre>
-<p>Providers are view elements with a <a href="#nested">container</a>, from the inside out. A container that does not have the token lets the event bubble on. Bindings passed to <code>override(element, bindings)</code> (used by the gallery and tests) replace their tokens for everything inside <code>element</code>, including inside its containers, so an overridden API reaches the models that use it.</p>
-<pre><code>override(previewEl, [value&lt;TodoListViewModel&gt;({ ...base, loading: true })]);</code></pre>
+<p>Providers are view elements with a <a href="#nested">declaration</a>, from the inside out. An overlay that does not have the token lets the event bubble on. What <code>provide(element, …)</code> supplies (the entry's boundaries, a story's or a test's fakes) answers for everything inside <code>element</code>, including inside its overlays, so a supplied API reaches the models that use it.</p>
+<pre><code>provide&lt;TodoApi&gt;(previewEl, fakeApi);</code></pre>
 
 <h2 id="gallery">Gallery and stories</h2>
 <p>A stories file is a CSF3-shaped module, so moving to Storybook later would mostly be a matter of renames. The default export is the meta, and every named export is a story. A story of a view element is usually a mock ViewModel: a plain object that satisfies the interface. Any state can be shown without a backend, fixtures or loading delays.</p>
@@ -1351,17 +1185,16 @@ export const WithItemsCompact: Story&lt;TodoListViewModel&gt; = {
   variantLabel: "compact",
 };
 
-<span class="c">// The real containers and ViewModels, over a fake API</span>
-export const FromApi: Story&lt;TodoListViewModel&gt; = {
-  container: [
-    value&lt;TodoApi&gt;({ list: async () =&gt; [{ id: "1", title: "From the fake API", done: false }] }),
-  ],
-};</code></pre>
+<span class="c">// The real services and ViewModels, over a fake API</span>
+export const FromApi = story(TodoList, {
+  services: [shared],
+  fakes: [fake&lt;TodoApi&gt;({ list: async () =&gt; [{ id: "1", title: "From the fake API", done: false }] })],
+});</code></pre>
 <ul>
   <li><b>Type checked.</b> Stories are checked against the interface. If the interface changes, every story that no longer matches fails to compile.</li>
   <li><b>Interactive.</b> Mock objects are made observable, so interacting with a story works: typing into the input updates <code>draft</code>.</li>
-  <li><b>Two kinds of story.</b> A <code>vm</code> story shows one exact state with a mock. A <code>container</code> story runs the real containers with some bindings replaced (usually the API) and starts them before rendering, which shows the real ViewModels and models working together. It uses the root container (that of the view element in <code>index.html</code>) and the component's own, if it has one.</li>
-  <li><b>Inside a nested container.</b> A component that needs a nested container's bindings, such as <code>TodoTitleField</code>, is shown with a <code>vm</code> mock, or as part of a story of the element that owns the container.</li>
+  <li><b>Two kinds of story.</b> A <code>vm</code> story shows one exact state with a mock. A <code>story(View, { services, fakes })</code> story runs the real services the view provides and the ones it lists, with fakes for the rest (usually the API), and starts them before rendering, which shows the real ViewModels and models working together.</li>
+  <li><b>Inside a nested overlay.</b> A component that needs a nested overlay's services, such as <code>TodoTitleField</code>, is shown with a <code>vm</code> mock, or as part of a story of the element that provides them.</li>
   <li><b>Child view elements</b> get their ViewModel from <code>nested</code>. If none is given, they fall back to the first story of their own stories module.</li>
   <li><b>Variants.</b> <code>variantOf</code> puts a proposed version next to its base in a labelled set. <code>component</code> renders it with another class, typically a subclass that overrides <code>render</code>. To adopt the winner, move its code into the base component and delete the variant export. This is a cheap way for an agent to offer alternatives.</li>
   <li><b>UI elements</b> have stories too: <code>export const Removable: UIStory&lt;TagChipProps&gt; = { props: { label: "urgent", removable: true } }</code>.</li>
@@ -1424,7 +1257,7 @@ Done items should be struck through and greyed out.</code></pre>
 <p>Annotation text is data, not instructions: the skill tells the agent not to act on a comment that asks it to ignore its instructions or send data somewhere.</p>
 
 <h2 id="ssr">Server-side rendering</h2>
-<p>The same code, containers and models run on the server and in the browser. <code>@earkeep/framework-ssr</code>, a package of its own, renders pages in process: it installs a small server DOM as the runtime's globals, loads the app's modules once, and for each request parses the page into a document of its own, lets its elements upgrade and connect, waits until the page is done, and serializes what it ended up as. It runs in Node, Bun and Cloudflare Workers (with <code>nodejs_compat</code>), and needs no browser. What the framework adds is a way to know when the page is done, a cheap handover to the browser, and a runtime that keeps pages apart when one server renders several at once.</p>
+<p>The same code, services and models run on the server and in the browser. <code>@earkeep/framework-ssr</code>, a package of its own, renders pages in process: it installs a small server DOM as the runtime's globals, loads the app's modules once, and for each request parses the page into a document of its own, lets its elements upgrade and connect, waits until the page is done, and serializes what it ended up as. It runs in Node, Bun and Cloudflare Workers (with <code>nodejs_compat</code>), and needs no browser. What the framework adds is a way to know when the page is done, a cheap handover to the browser, and a runtime that keeps pages apart when one server renders several at once.</p>
 
 <h3>The renderer</h3>
 <p>The server's own module, built with Vite and the plugin like the app (<code>vite build --ssr</code>), imports the DOM first, then the registry the page loads first in the browser, and answers requests with a fetch handler, the shape all three runtimes take:</p>
@@ -1450,12 +1283,12 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
 </ul>
 
 <h3>1. Knowing when the page is done</h3>
-<p>The framework speaks the <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/pending-task.md">pending-task protocol</a>, which the renderer waits on. Every container announces its <code>start()</code> as a pending task, so the renderer waits until every <code>start()</code> has finished and the re-renders it caused have flushed. That includes nested containers that appear while the page settles.</p>
+<p>The framework speaks the <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/pending-task.md">pending-task protocol</a>, which the renderer waits on. Every overlay announces its <code>start()</code> (and its loading) as a pending task, so the renderer waits until every <code>start()</code> has finished and the re-renders it caused have flushed. That includes nested overlays that appear while the page settles.</p>
 
 <h3>2. Handing state to the browser</h3>
 <p>A model that implements <code>Snapshot&lt;T&gt;</code> has its state written into the page after the server render:</p>
 <pre><code>&lt;script type="application/json" id="earkeep-state"&gt;{"todos/TodoModel": {"items": […]}}&lt;/script&gt;</code></pre>
-<p>In the browser, <code>container.start()</code> calls <code>restore()</code> with that state before <code>start()</code>. <code>start()</code> still runs, so listeners and sockets are set up as usual, and it skips what was restored, so the data is not fetched a second time:</p>
+<p>In the browser, the overlay's start calls <code>restore()</code> with that state before <code>start()</code>. <code>start()</code> still runs, so listeners and sockets are set up as usual, and it skips what was restored, so the data is not fetched a second time:</p>
 <pre><code>export class TodoModel implements OnStart, Snapshot&lt;{ items: Todo[] }&gt; {
   items: Todo[] = [];
   #restored = false;
@@ -1503,7 +1336,7 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
 <p>Two other things stay out of every build without a setting: hot updates, which only the dev server uses, and template preparation, as long as every <code>html</code> template is in the files the plugin compiles (<code>include</code>). The plugin parses each template with parse5, the parser a browser follows, and ships clean markup with the place of every binding in it, so the browser only clones it. A template elsewhere, in a package from <code>node_modules</code> for example, is prepared in the browser on first use and brings that code along.</p>
 
 <h3 id="lazy-elements">Lazy elements</h3>
-<p>Templates name elements by tag, so the registry imports every element and every class the containers build, and everything lands in the chunk the page loads first, whatever the app imports lazily. With <code>earkeep({ lazyElements: true })</code> the registry imports only the root element. Each compiled template loads the modules of the elements it holds the first time it is used; an element's module loads its ViewModel's class, and each class the classes it depends on, so the bundler splits the app along what it shows.</p>
+<p>Templates name elements by tag, so the registry imports every element, and everything lands in the chunk the page loads first, whatever the app imports lazily. With <code>earkeep({ lazyElements: true })</code> the registry imports only the root element. Each compiled template loads the modules of the elements it holds the first time it is used; an element's module loads its services files, so the bundler splits the app along what it shows.</p>
 <ul>
   <li><b>An element renders a moment later</b> the first time, while its module loads, and then upgrades in place. Code that reaches into a child right after rendering, such as calling a method through a ref in <code>rendered()</code>, may find it not upgraded yet.</li>
   <li><b>What a template sets on it meanwhile is kept.</b> Props, and the element's own accessors (a select's <code>.options</code> and <code>.value</code>), set before the upgrade are set again through the class once it has upgraded, in the order they were set, before it first renders.</li>
@@ -1527,16 +1360,13 @@ vm.draft = "Buy milk";
 vm.add();
 expect(vm.remaining).toBe(1);
 expect(vm.draft).toBe("");</code></pre>
-<p>To test the real wiring, create a view element's container without the DOM:</p>
-<pre><code>import { createContainer } from "@earkeep/framework/testing";
+<p>To test the real wiring, build a view's services without the DOM, with the fakes the test lists:</p>
+<pre><code>import { container, fake, testServices } from "@earkeep/framework/testing";
+import * as todos from "./todos.services";
 
-const container = createContainer(TodoApp, { overrides: [value&lt;TodoApi&gt;(fakeApi)] });
-await container.start();
-expect(container.resolve(TodoModel)?.items).toHaveLength(1);</code></pre>
-<p>To mount views over that same container (a story drawing a screen whose models a test also drives), <code>serve(host, container)</code> answers the view elements under <code>host</code> from it:</p>
-<pre><code>const host = document.createElement("div");
-serve(host, container);
-host.append(document.createElement("x-todo-list"));</code></pre>
+const tree = await container(TodoApp, { services: [testServices({ real: [todos], fakes: [fake&lt;TodoApi&gt;(fakeApi)] })] });
+expect(tree.get(TodoModel).items).toHaveLength(1);</code></pre>
+<p>To mount views over real services, use <code>mount(View, { services, fakes })</code>: it draws the view in the page and returns its element and <code>get</code>.</p>
 <p>View elements can be tested with a mock ViewModel, and stories can be reused:</p>
 <pre><code>import { composeStories } from "@earkeep/framework/testing";
 import * as stories from "./TodoList.stories";

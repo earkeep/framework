@@ -70,6 +70,18 @@ describe("what the plugin writes", () => {
     expect(code).toContain("AppViewModelImpl");
   });
 
+  it("registers a view's overlay before its element is defined, and again after it", async () => {
+    // Defining an element upgrades the ones already in the page, and they set up at once: a lazily loaded provider
+    // asked for its view model before its services were registered drew blank (commit ec3f0fed).
+    const { code } = await buildProject({}, { ...options, lazyElements: false });
+    const registered = [...code.matchAll(/(?:__ekOverlay|registerOverlay)\w*\(AppView, /g)].map((m) => m.index!);
+    const defined = code.indexOf("AppView = __ekComponent(AppView");
+    expect(defined).toBeGreaterThan(-1);
+    expect(registered).toHaveLength(2);
+    expect(registered[0]).toBeLessThan(defined);
+    expect(registered[1]).toBeGreaterThan(defined);
+  });
+
   it("keeps the other imports of a line that imports container, wherever it stands", async () => {
     const first = await buildProject({
       "src/item_row_view.ts": `
@@ -386,13 +398,14 @@ export class Pill extends UIElement<{ label: string }> {
 }`,
       "src/plain_view.ts": `
 import { ViewElement, html } from "@earkeep/framework";
-import type { RowViewModel } from "./types";
-export class PlainView extends ViewElement<RowViewModel> {
-  render(vm: RowViewModel) { return html\`<b>\${vm.text}</b>\`; }
+export interface PlainViewModel { readonly text: string }
+export class PlainView extends ViewElement<PlainViewModel> {
+  render(vm: PlainViewModel) { return html\`<b>\${vm.text}</b>\`; }
 }`,
     });
-    const plugin = earkeep(options) as unknown as { api: { report(): string } };
-    await build({ ...viteConfig(root, options, { plugins: [plugin as never] }), mode: "production", build: { write: false } });
+    const reportOptions = { ...options, external: ["PlainViewModel"] };
+    const plugin = earkeep(reportOptions) as unknown as { api: { report(): string } };
+    await build({ ...viteConfig(root, reportOptions, { plugins: [plugin as never] }), mode: "production", build: { write: false } });
     const text = plugin.api.report();
     expect(text).toContain("AppView (src/app_view.ts)");
     expect(text).toContain('@container<[typeof import("./app.services.ts"), typeof RowViewModelImpl], [Backend]>()');
@@ -401,8 +414,8 @@ export class PlainView extends ViewElement<RowViewModel> {
     expect(text).toContain("@container<[], [RowViewModel]>()");
     // A view in a folder of its own imports the services file from its parent; a function is provided by `typeof`.
     expect(text).toContain('@container<[typeof import("../app.services.ts"), typeof stamp], [Backend]>()');
-    // An undeclared view provides nothing; a UI element needs nothing, so it is not listed.
-    expect(text).toContain("PlainView (src/plain_view.ts)\n  @container<[], [RowViewModel]>()");
+    // An undeclared view (its view model external) provides nothing; a UI element needs nothing, so it is not listed.
+    expect(text).toContain("PlainView (src/plain_view.ts)\n  @container<[], []>()");
     expect(text).not.toContain("Pill");
   });
 });

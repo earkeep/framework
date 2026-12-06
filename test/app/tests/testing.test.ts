@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { value } from "@earkeep/framework/di";
-import { createContainer, composeStories, render, flush } from "@earkeep/framework/testing";
+import { composeStories, container, fake, flush } from "@earkeep/framework/testing";
 import * as stories from "../src/todos/TodoList.stories";
 import * as chipStories from "../src/ui/TagChip.stories";
 import { TodoApp } from "../src/TodoApp";
@@ -8,7 +7,9 @@ import { TodoModel, type TodoApi } from "../src/todos/TodoModel";
 import { TodoListViewModel } from "../src/todos/TodoListViewModel";
 import { TodoItem } from "../src/todos/TodoItem";
 import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
-import { text } from "./helpers";
+import * as app from "../src/TodoApp.services";
+import * as editor from "../src/todos/TodoEditor.services";
+import { render, text } from "./helpers";
 
 const fakeApi = new FakeTodoApi([{ id: "1", title: "Buy milk", done: false }]);
 
@@ -23,11 +24,12 @@ describe("the examples from the docs", () => {
     expect(vm.draft).toBe("");
   });
 
-  it("tests the real wiring with createContainer", async () => {
-    const container = createContainer(TodoApp, { overrides: [value<TodoApi>(fakeApi)] });
-    await container.start();
-    expect(container.resolve(TodoModel)?.items).toHaveLength(1);
-    await container.stop();
+  it("tests the real wiring with container", async () => {
+    const tree = container(TodoApp, { real: [app, editor], fakes: [fake<TodoApi>(fakeApi)] });
+    tree.get(TodoModel);
+    await tree.settle();
+    expect(tree.get(TodoModel).items).toHaveLength(1);
+    tree.dispose();
   });
 
   it("reuses stories", async () => {
@@ -67,7 +69,7 @@ describe("composeStories", () => {
     expect(text(item, ".title")).toBe("Fallback item");
   });
 
-  it("renders the real containers in a container story", async () => {
+  it("renders the real services in a story over fakes", async () => {
     const { FromApi } = composeStories(stories);
     const el = await FromApi();
     expect(text(el, "x-todo-item .title")).toBe("From the fake API");

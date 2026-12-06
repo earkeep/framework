@@ -1,4 +1,4 @@
-import { ViewElement, html, classMap, repeat } from "@earkeep/framework";
+import { container, ViewElement, html, classMap, repeat } from "@earkeep/framework";
 import type { Todo } from "./TodoModel";
 
 export interface TodoItemProps {
@@ -13,6 +13,7 @@ export interface TodoItemViewModel {
   edit(): void;
 }
 
+@container<[], [TodoItemViewModel]>()
 export class TodoItem extends ViewElement<TodoItemViewModel, TodoItemProps> {
   render(vm: TodoItemViewModel) {
     return html`

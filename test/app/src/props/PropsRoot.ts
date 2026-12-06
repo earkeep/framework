@@ -1,5 +1,5 @@
-import { ViewElement, html } from "@earkeep/framework";
-import * as container from "./PropsRoot.container";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { PropsRootViewModelImpl } from "./PropsRootViewModelImpl";
 
 export interface PropsRootProps {
   label: string;
@@ -9,11 +9,9 @@ export interface PropsRootViewModel {
   readonly label: string;
 }
 
-/** Its view model comes through a provider that depends on a class taking
- * the element's props. */
+/** Its view model is a class taking the element's props. */
+@container<[typeof PropsRootViewModelImpl], []>()
 export class PropsRoot extends ViewElement<PropsRootViewModel, PropsRootProps> {
-  static container = container;
-
   render(vm: PropsRootViewModel) {
     return html`<span class="label">${vm.label}</span>`;
   }

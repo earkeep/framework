@@ -1,5 +1,5 @@
-export { value, InjectEvent } from "./container.ts";
-export type { Binding, Container, Token } from "./container.ts";
+export { InjectEvent } from "./container.ts";
+export type { Token } from "./container.ts";
 
 /** Type-only brands: `Lazy`, `Factory`, `Props` and `Started` match structurally otherwise (a class with
  * `create()` would look like a `Factory`), and the `container` decorator's checks must be exact. Never set at run time. */

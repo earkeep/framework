@@ -1,10 +1,18 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { override } from "@earkeep/framework";
-import { value } from "@earkeep/framework/di";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { provide } from "@earkeep/framework";
 import { flush } from "@earkeep/framework/testing";
 import type { TodoApi } from "../src/todos/TodoModel";
 import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
 import { mount, settle, text } from "./helpers";
+
+// The first overlay of a view loads its services: draw the app once so each test starts with them in hand.
+await (async () => {
+  const host = mount("div");
+  provide<TodoApi>(host, new FakeTodoApi());
+  mount("x-todo-app", undefined, host);
+  await settle();
+  host.remove();
+})();
 
 let api: FakeTodoApi;
 let app: HTMLElement;
@@ -18,8 +26,10 @@ beforeEach(async () => {
     { id: "2", title: "Write docs", done: true },
   ]);
   const host = mount("div");
-  override(host, [value<TodoApi>(api)]);
+  provide<TodoApi>(host, api);
   app = mount("x-todo-app", undefined, host);
+  // The services start as the view's overlay is ready: the list is drawn as they do.
+  while (!app.querySelector("x-todo-list")) await Promise.resolve();
   firstRender = text(app, "x-todo-list");
 });
 
@@ -78,6 +88,8 @@ describe("the todo app", () => {
     (app.querySelectorAll("x-todo-item .edit")[1] as HTMLButtonElement).click();
     await flush();
     const editor = app.querySelector("x-todo-editor")!;
+    // The editor's services load as a module, which a browser fetches.
+    await vi.waitFor(() => expect(editor.querySelector("form")).not.toBeNull());
     expect(editor.querySelector("form")!.dataset.id).toBe("2");
     const field = editor.querySelector("x-todo-title-field input") as HTMLInputElement;
     expect(field.value).toBe("Write docs");

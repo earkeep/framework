@@ -1,5 +1,4 @@
 import type { ComponentClass, ViewElementClass } from "./element.ts";
-import type { Binding } from "./container.ts";
 import type { Dispose } from "./reactivity.ts";
 
 export type Layout = "inline" | "fullscreen" | "page";
@@ -32,13 +31,11 @@ export interface StoryOptions {
   mount?: (parent: Element) => Promise<{ element: HTMLElement; host: HTMLElement; dispose(): void }>;
 }
 
-/** A story of a view element. Exactly one of `vm` and `container` is set. */
+/** A story of a view element, over a mock ViewModel. */
 export interface Story<VM extends object, P extends object = {}> extends StoryOptions {
   props?: P;
   /** A mock ViewModel, or a function that builds one. Made observable. */
   vm?: VM | (() => VM);
-  /** Run the real containers with these bindings replaced, started before render. */
-  container?: Binding[];
   /** ViewModels for child view elements rendered inside this story. */
   nested?: Nested[];
 }

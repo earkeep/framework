@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework/testing";
+import { render } from "./helpers";
 import { ListHost, listHostStats, type ListHostViewModel, type ListRow } from "../src/templates/ListHost";
 
 const rows = (n: number): ListRow[] => Array.from({ length: n }, (_, i) => ({ id: i + 1, label: `row ${i + 1}` }));

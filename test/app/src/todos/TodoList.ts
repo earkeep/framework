@@ -1,4 +1,5 @@
-import { ViewElement, html, repeat, createRef } from "@earkeep/framework";
+import { container, ViewElement, html, repeat, createRef } from "@earkeep/framework";
+import type { TodoItemViewModel } from "./TodoItem";
 import type { Todo } from "./TodoModel";
 
 export interface TodoListViewModel {
@@ -9,6 +10,7 @@ export interface TodoListViewModel {
   add(): void;
 }
 
+@container<[], [TodoListViewModel, TodoItemViewModel]>()
 export class TodoList extends ViewElement<TodoListViewModel> {
   #input = createRef<HTMLInputElement>();
 

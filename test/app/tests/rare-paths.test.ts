@@ -3,20 +3,18 @@
  * modules that do not arrive, and the parts of the testing helpers only a mistake reaches.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { InjectEvent, value } from "@earkeep/framework/di";
+import { InjectEvent } from "@earkeep/framework/di";
 import { mountStory } from "../../../src/stories.ts";
-import { mock, serve, createContainer } from "@earkeep/framework/testing";
-import { ContainerImpl, attachContainer, override, registerMaker, type Token } from "../../../src/container.ts";
+import { mock } from "@earkeep/framework/testing";
+import type { Token } from "../../../src/container.ts";
 import { provide } from "../../../src/provide.ts";
 import { metaOf } from "../../../src/element.ts";
-import { effect, reactive } from "../../../src/reactivity.ts";
+import { effect } from "../../../src/reactivity.ts";
 import { compiled, htmlCompiled, planStrings, render } from "../../../src/template.ts";
 import { flushRenders, noteRendered, reportError, scheduleRender } from "../../../src/scheduler.ts";
 import { PendingTaskEvent, serverState, writeState } from "../../../src/ssr.ts";
 import { __ekStories, registry } from "../../../src/internal.ts";
 import { TodoList } from "../src/todos/TodoList";
-import { TodoModel, type TodoApi } from "../src/todos/TodoModel";
-import { TodoApp } from "../src/TodoApp";
 import { settle } from "./helpers";
 
 const options = { host: null };
@@ -39,18 +37,6 @@ async function reported(fn: () => unknown): Promise<unknown[]> {
 }
 
 afterEach(() => document.documentElement.removeAttribute("data-earkeep-render"));
-
-describe("containers asked wrongly", () => {
-  it("cannot make a factory of what is not a class", () => {
-    expect(() => new ContainerImpl({}).factory("rare:NotAClass")).toThrow(/Factory<.*NotAClass>, which is not a class/);
-  });
-
-  it("load() needs the plugin to name its type, and a class the container builds", async () => {
-    const container = new ContainerImpl({});
-    await expect(container.load()).rejects.toThrow(/needs the framework's Vite plugin/);
-    await expect(container.load("rare:Nothing")).rejects.toThrow(/the container builds no .*Nothing/);
-  });
-});
 
 describe("provide()", () => {
   it("needs a processed element class", () => {
@@ -148,124 +134,6 @@ describe("the testing helpers", () => {
     state.count = 1;
     await flushRenders();
     expect(seen).toEqual([0, 1]);
-  });
-
-  it("serve() leaves to the containers above what its container does not build, and passes on its errors", async () => {
-    const container = createContainer(TodoApp);
-    const host = document.body.appendChild(document.createElement("div"));
-    const stop = serve(host, container);
-    const unknown = new InjectEvent("rare:Unknown" as Token, host);
-    host.dispatchEvent(unknown);
-    expect(unknown.handled).toBe(false);
-    await container.stop();
-    const after = new InjectEvent(metaOf(TodoList)!.token as Token, host);
-    host.dispatchEvent(after);
-    expect(String(after.error)).toContain("This container has stopped");
-    stop();
-  });
-});
-
-describe("stories with a container", () => {
-  const working: TodoApi = { list: async () => [], save: async () => {} };
-
-  it("does not mount a story whose models fail to start, and reports why", async () => {
-    const failing: TodoApi = { list: () => Promise.reject(new Error("offline")), save: async () => {} };
-    let mounting: Promise<unknown> = Promise.resolve();
-    const errors = await reported(async () => {
-      mounting = mountStory(TodoList, { container: [value<TodoApi>(failing)] } as never);
-      await mounting.catch(() => {});
-    });
-    await expect(mounting).rejects.toThrow(/TodoModel.start\(\) failed: offline/);
-    expect(String(errors[0])).toContain("offline");
-  });
-
-  it("still mounts a story whose model fails to start once the story is up", async () => {
-    class LateFailer {
-      start() {
-        throw new Error("late start failed");
-      }
-    }
-    registerMaker("rare:LateFailer", () => new LateFailer());
-    const mounted = await mountStory(TodoList, {
-      container: [value<TodoApi>(working)],
-      play: (el: HTMLElement) => void el.dispatchEvent(new InjectEvent("rare:LateFailer" as Token, el)),
-    } as never);
-    expect(mounted.element.isConnected).toBe(true);
-    mounted.dispose();
-  });
-
-  it("disposes a story though its models fail to stop", async () => {
-    const proto = TodoModel.prototype as unknown as { stop?: () => void };
-    proto.stop = () => {
-      throw new Error("cannot stop");
-    };
-    try {
-      const mounted = await mountStory(TodoList, { container: [value<TodoApi>(working)] } as never);
-      expect(() => mounted.dispose()).not.toThrow();
-      await settle();
-      expect(mounted.host.isConnected).toBe(false);
-    } finally {
-      delete proto.stop;
-    }
-  });
-});
-
-describe("containers, less common", () => {
-  /** A container module as the plugin writes it: providers and eager classes. */
-  const moduleWith = (providers: Record<string, () => unknown>, eager: string[] = []) =>
-    ({
-      __ekContainer: { providers: Object.entries(providers).map(([token, make]) => ({ token, make })), eager, file: "rare.container.ts" },
-    }) as never;
-  const binding = (token: string, v: unknown) => ({ token, value: v, __binding: true as const });
-
-  it("takes the override nearest to it, and its own over any above", () => {
-    const outer = document.body.appendChild(document.createElement("div"));
-    const inner = outer.appendChild(document.createElement("div"));
-    const el = inner.appendChild(document.createElement("div"));
-    override(outer, [binding("rare:Theme", "outer")]);
-    override(inner, [binding("rare:Theme", "inner")]);
-    expect(new ContainerImpl({ element: el }).lookup("rare:Theme", null)).toBe("inner");
-    expect(new ContainerImpl({ element: el, overrides: [binding("rare:Theme", "own")] }).lookup("rare:Theme", null)).toBe("own");
-  });
-
-  it("leaves to the containers above what it does not build, and fails when none of them does", () => {
-    const outer = document.body.appendChild(document.createElement("div"));
-    const inner = outer.appendChild(document.createElement("div"));
-    attachContainer(outer, moduleWith({}), reactive({}));
-    const below = new ContainerImpl({ element: inner }) as unknown as { require(token: string, requester: null, by: string): unknown };
-    expect(() => below.require("rare:Missing", null, "a test")).toThrow(/a test needs .*Missing, and nothing provides it/);
-  });
-
-  it("keeps what a provider returns, also when it is not an object", () => {
-    const container = new ContainerImpl({ module: moduleWith({ "rare:Answer": () => 42 }) });
-    expect(container.lookup("rare:Answer", null)).toBe(42);
-    expect(container.lookup("rare:Answer", null)).toBe(42);
-  });
-
-  it("builds a lazy dependency once, on its first get()", () => {
-    let builds = 0;
-    registerMaker("rare:Heavy", () => ({ n: ++builds }));
-    registerMaker("rare:UsesHeavy", (c) => ({ heavy: c.lazy("rare:Heavy") }));
-    const user = new ContainerImpl({}).lookup("rare:UsesHeavy", null) as { heavy: { get(): { n: number } } };
-    expect(builds).toBe(0);
-    expect(user.heavy.get()).toBe(user.heavy.get());
-    expect(builds).toBe(1);
-  });
-
-  it("says what a start() threw, though it was not an Error", async () => {
-    registerMaker("rare:Stringy", () => ({
-      start() {
-        throw "plain text";
-      },
-    }));
-    await expect(new ContainerImpl({ module: moduleWith({}, ["rare:Stringy"]) }).start()).rejects.toThrow(/start\(\) failed: plain text/);
-  });
-
-  it("is started, with nothing begun, before start()", async () => {
-    registerMaker("rare:Startable", () => ({ start() {} }));
-    const container = new ContainerImpl({});
-    container.lookup("rare:Startable", null);
-    await expect(container.whenStarted()).resolves.toBeUndefined();
   });
 });
 

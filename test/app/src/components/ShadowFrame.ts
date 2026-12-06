@@ -1,10 +1,12 @@
-import { ViewElement, html } from "@earkeep/framework";
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { CounterPanelViewModel } from "./CounterPanel";
 
 export interface ShadowFrameViewModel {
   readonly title: string;
 }
 
 /** A view element with a shadow root, with another view element inside it. */
+@container<[], [ShadowFrameViewModel, CounterPanelViewModel]>()
 export class ShadowFrame extends ViewElement<ShadowFrameViewModel> {
   static shadow = true;
 
