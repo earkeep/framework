@@ -137,12 +137,12 @@ describe("wiring errors are build errors", () => {
     );
   });
 
-  // The root declares what it provides, and nothing: its view model comes from an ancestor, as the page runs.
+  // The root lists its view model, which comes from an ancestor as the page runs.
   const handedOver = {
     "src/HelloApp.ts": `
 import { container, ViewElement, html } from "@earkeep/framework";
 export interface HelloAppViewModel { readonly text: string }
-@container<[], []>()
+@container<[], [HelloAppViewModel]>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
   render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p>\`; }
 }`,
@@ -150,7 +150,7 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
 
   it("but not one named external, which an ancestor provides as the page runs", async () => {
     await expect(buildProject(handedOver, { external: ["HelloAppViewModel"] })).resolves.toBeDefined();
-    await expect(buildProject(handedOver)).rejects.toThrow(/Needs does not match[\s\S]*missing: HelloAppViewModel/);
+    await expect(buildProject(handedOver)).rejects.toThrow(/HelloAppViewModel[\s\S]*is provided nowhere on the path/);
   });
 
   it("nor one under an external prefix", async () => {

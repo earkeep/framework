@@ -292,12 +292,14 @@ export function deriveNeeds(a: Analysis, all: boolean) {
     const add = (token: string, why: string) => {
       if (!everything.has(token)) everything.set(token, why);
     };
-    if ((c.declared || all) && c.vmToken && !a.isExternal(c.vmToken)) add(c.vmToken, "its view model");
+    // An external view model is answered by an ancestor as the page runs: the view still lists it (tsc asks for
+    // its own view model), but it does not climb, since no provider on the path could ever build it.
+    if ((c.declared || all) && c.vmToken && (c.declared || !a.isExternal(c.vmToken))) add(c.vmToken, "its view model");
     for (const m of c.declared?.members ?? []) for (const t of depTokens(m.service.deps)) add(t, `${m.service.name} needs it`);
     for (const tag of c.templateTags) {
       const child = byTag.get(tag);
       if (!child || child === c) continue;
-      for (const [t, why] of compute(child)) add(t, `${why} < ${tag}`);
+      for (const [t, why] of compute(child)) if (!a.isExternal(t)) add(t, `${why} < ${tag}`);
     }
     gross.set(c, everything);
     const provided = new Set(c.declared?.members.flatMap((m) => m.service.provides));
@@ -388,7 +390,7 @@ export function analyzeServices(ctx: ServicesContext, catalog: Catalog): Service
     const boundaries = ctx.project.config.boundaries ?? [];
     const allowed = (t: string) => boundaries.some((b) => (b.endsWith("*") ? t.startsWith(b.slice(0, -1)) : b === t || b === display(t)));
     for (const [t, why] of needs.get(root)!) {
-      if (allowed(t)) continue;
+      if (allowed(t) || a.isExternal(t)) continue;
       const elsewhere = a.components.filter((c) => c !== root && providedOf(c).has(t));
       const hint = elsewhere.length
         ? ` ${display(t)} lives in the overlay of ${elsewhere.map((c) => `<${c.tag}>`).join(" or ")}, which is not on the path.`

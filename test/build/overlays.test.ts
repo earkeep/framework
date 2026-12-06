@@ -166,7 +166,7 @@ export class Pill extends UIElement<{ label: string }> {
         "src/item_row_view.ts": `
 import { ViewElement, container, html } from "@earkeep/framework";
 import type { RowViewModel } from "./types";
-@container<[], []>()
+@container<[], [RowViewModel]>()
 export class ItemRowView extends ViewElement<RowViewModel> {
   render(vm: RowViewModel) { return html\`<b>\${vm.text}</b>\`; }
 }`,
@@ -175,6 +175,28 @@ export class ItemRowView extends ViewElement<RowViewModel> {
       { ...options, external: ["RowViewModel"] },
     );
     expect(code).toContain('"vm": null');
+  });
+
+  it("lists an external view model in its own view's Needs, and does not ask the views above to list it", async () => {
+    const files = {
+      "src/probe.ts": `import "./app_view"; import "./item_row_view";`,
+      "src/app_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { AppViewModel, Backend } from "./types";
+import "./item_row_view";
+@container<[typeof import("./app.services.ts")], [Backend]>()
+export class AppView extends ViewElement<AppViewModel> {
+  render(vm: AppViewModel) { return html\`<p>\${vm.text}</p><x-item-row></x-item-row>\`; }
+}`,
+      "src/item_row_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { RowViewModel } from "./types";
+@container<[], [RowViewModel]>()
+export class ItemRowView extends ViewElement<RowViewModel> {
+  render(vm: RowViewModel) { return html\`<b>\${vm.text}</b>\`; }
+}`,
+    };
+    await expect(buildProject(files, { ...options, external: ["RowViewModel"] })).resolves.toBeDefined();
   });
 });
 

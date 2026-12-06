@@ -509,7 +509,7 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
 </ul>
 
 <h3>Finding the declaration</h3>
-<p>Run <code>npx earkeep needs</code>. It prints each view with the <code>@container&lt;Provides, Needs&gt;()</code> that matches it, and why each need is there. A view with no declaration is a build error, naming what to add; an <code>external</code> option of the plugin names the view models an ancestor supplies as the page runs.</p>
+<p>Run <code>npx earkeep needs</code>. It prints each view with the <code>@container&lt;Provides, Needs&gt;()</code> that matches it, and why each need is there. A view with no declaration is a build error, naming what to add; an <code>external</code> option of the plugin names the view models an ancestor supplies as the page runs: their view declares the view model in its own Needs, and the views above it do not list it.</p>
 <pre><code>TodoList (src/todos/TodoList.ts)
   @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
     TodoListViewModel: its view model
