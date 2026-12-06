@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { provide } from "@earkeep/framework";
 import { CounterPanel, type CounterPanelViewModel } from "../src/components/CounterPanel";
 import type { Backend } from "../src/overlays/types";
@@ -42,8 +42,8 @@ describe("provide", () => {
     const backend: Backend = { name: "entry", load: async () => ["ann"] };
     const stop = provide<Backend>(host, backend);
     const shelf = mount("x-shelf", undefined, host);
-    await settle();
-    expect(text(shelf.querySelector(".greeting"))).toBe("hello shelf of 1");
+    // The shelf's services are a fetch of their own the first time in a browser.
+    await vi.waitFor(() => expect(text(shelf.querySelector(".greeting"))).toBe("hello shelf of 1"));
     stop();
   });
 
