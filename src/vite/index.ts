@@ -16,6 +16,7 @@ import {
   fnMarkers,
   manifestModule,
   overlayModules,
+  chunkClosure,
   registration,
   report,
 } from "./overlays.ts";
@@ -44,6 +45,8 @@ export interface EarkeepOptions {
   /** Tokens the app's entry supplies to its root view, which the root's Needs may list and nothing on the path
    * provides: named as the interface is, as its full token, or by a prefix of tokens ending in "*". */
   boundaries?: string[];
+  /** The root view's class name, when index.html does not hold its element because the entry appends it. */
+  root?: string;
   /** Where to write the generated declarations that type `mount()` and `story()` against each view's declared
    * Needs (a `.d.ts` the project's tsconfig includes), relative to the root. Not written when unset. */
   declarations?: string;
@@ -107,6 +110,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       mode: config.mode,
       external: options.external,
       boundaries: options.boundaries,
+      root: options.root,
     }));
 
   return {
@@ -247,6 +251,22 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       order: "pre",
       handler() {
         return [{ tag: "script", attrs: { type: "module", src: REGISTRY_URL }, injectTo: "head" }];
+      },
+    },
+
+    // The entry names the root's view and its services in dynamic imports, so they are fetched one after the other
+    // once it has run, a wait before anything is drawn: the page asks for them with the entry.
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const html = bundle["index.html"];
+        const root = project?.analysis().root;
+        if (!root || !html || html.type !== "asset" || typeof html.source !== "string") return;
+        const present = html.source;
+        const links = chunkClosure(bundle as never, [root.cls.file, ...overlayModules(root)], (id) => filePath(id))
+          .filter((name) => !present.includes(`"${config.base}${name}"`))
+          .map((name) => `    <link rel="modulepreload" crossorigin href="${config.base}${name}">\n`);
+        if (links.length) html.source = present.replace("</head>", `${links.join("")}  </head>`);
       },
     },
 

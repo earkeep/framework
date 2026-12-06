@@ -48,6 +48,26 @@ export function overlayModules(c: ComponentInfo): string[] {
   return [...new Set(c.declared?.members.map((m) => m.module))];
 }
 
+/** The chunks that hold `modules`, and those chunks load for good, in the order they are met: what the page waits
+ * for once the root asks for them. `bundle` is the build's output (only its chunks are read). */
+export function chunkClosure(
+  bundle: Record<string, { type: string; fileName: string; imports?: string[]; moduleIds?: string[] }>,
+  modules: string[],
+  key: (id: string) => string,
+): string[] {
+  const wanted = new Set(modules.map(key));
+  const out: string[] = [];
+  const add = (name: string) => {
+    const chunk = bundle[name];
+    if (!chunk || chunk.type !== "chunk" || out.includes(name)) return;
+    out.push(name);
+    for (const dep of chunk.imports ?? []) add(dep);
+  };
+  for (const chunk of Object.values(bundle))
+    if (chunk.type === "chunk" && chunk.moduleIds?.some((id) => wanted.has(key(id.split("?")[0])))) add(chunk.fileName);
+  return out;
+}
+
 /** Cut the decorator out of a class, so nothing of it reaches any other tool. */
 export function eraseDecorator(project: Project, cls: ClassInfo, edits: Edit[]) {
   // Only a view with a declaration is asked, so the decorator is there.

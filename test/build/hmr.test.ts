@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { chrome, cleanup, closeChrome, editFile, startDev, writeProject } from "./helpers.ts";
 
@@ -143,5 +145,29 @@ describe("hot module replacement", () => {
     await page.waitForSelector("vite-error-overlay", { timeout: 5_000 }).catch(() => {});
     editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[], []>()", "@container<[typeof Impl], []>()"));
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
+  });
+  it("moving a view's services into a services file, and editing that file, reload the page: the overlay is placed again", async () => {
+    await connected(4);
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("count = 100", "count = 200"));
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 200");
+    await connected(5);
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    writeFileSync(join(root, "src/counter.services.ts"), `export { CounterAppViewModel } from "./CounterAppViewModel";\n`);
+    editFile(root, "src/CounterApp.ts", (c) =>
+      c
+        .replace('import type { CounterAppViewModel as Impl } from "./CounterAppViewModel";\n', "")
+        .replace("@container<[typeof Impl], []>()", '@container<[typeof import("./counter.services.ts")], []>()'),
+    );
+    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 200");
+    await connected(6);
+    // A constructing function in the services file: its body cannot be swapped into the live overlay, so the page reloads.
+    writeFileSync(
+      join(root, "src/counter.services.ts"),
+      `import { CounterAppViewModel as Model } from "./CounterAppViewModel";
+export const counter = (): Model => { const m = new Model(); m.count = 300; return m; };\n`,
+    );
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 300");
   });
 });

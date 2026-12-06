@@ -60,11 +60,11 @@ describe("knowing when the page is done", () => {
 describe("handing state to the browser", () => {
   it("writes the state of every Snapshot model into the page after a server render", async () => {
     const { state } = await serverRender();
-    expect(JSON.parse(state!)).toEqual({ "x-todo-app[0]::todos/TodoModel": { items: todos } });
+    expect(JSON.parse(state!)).toEqual({ "x-todo-app[0]::@earkeep/framework/test/app/src/todos/TodoModel": { items: todos } });
   });
 
   it("restores the state before start(), so the data is not fetched again", async () => {
-    stateScript({ "x-todo-app[0]::todos/TodoModel": { items: todos } });
+    stateScript({ "x-todo-app[0]::@earkeep/framework/test/app/src/todos/TodoModel": { items: todos } });
     const fake = new FakeTodoApi([]);
     const host = mount("div");
     provide<TodoApi>(host, fake);

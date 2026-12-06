@@ -52,7 +52,13 @@ async function buildProject(files: Files, opts: EarkeepOptions = options) {
   const root = writeProject({ ...base, ...files });
   const result = await build({ ...viteConfig(root, opts), mode: "production", build: { write: false, minify: false } });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
-  return { root, code: outputs.map((o) => ("code" in o ? o.code : "")).join("\n") };
+  const html = outputs.find((o) => o.fileName === "index.html");
+  return {
+    root,
+    code: outputs.map((o) => ("code" in o ? o.code : "")).join("\n"),
+    html: html && "source" in html ? String(html.source) : "",
+    files: outputs.map((o) => o.fileName),
+  };
 }
 
 const fails = (files: Files, opts: EarkeepOptions = options) =>
@@ -131,6 +137,95 @@ export class ItemRowView extends ViewElement<RowViewModel> {
       build: { write: false },
     });
     expect(readFileSync(join(root, "src/earkeep.generated.d.ts"), "utf8")).toBe(text);
+  });
+});
+
+describe("a root the entry appends, named by the root option", () => {
+  const appended = { "index.html": `<!doctype html><html><body></body></html>` };
+
+  it("is checked as the root is: its Needs are the boundaries and nothing else", async () => {
+    await expect(buildProject(appended, { ...options, root: "AppView" })).resolves.toBeDefined();
+    const message = await fails(appended, { root: "AppView" });
+    expect(message).toContain(
+      "Backend (AppViewModelImpl needs it) is provided nowhere on the path, and is not one of the app's boundaries.",
+    );
+  });
+
+  it("must be a view of the project, and must declare what it provides", async () => {
+    expect(await fails(appended, { ...options, root: "NoSuchView" })).toContain("The root view NoSuchView");
+    const message = await fails(
+      {
+        ...appended,
+        "src/plain_view.ts": `
+import { ViewElement, html } from "@earkeep/framework";
+import type { AppViewModel } from "./types";
+export class PlainView extends ViewElement<AppViewModel> { render(vm: AppViewModel) { return html\`<b>\${vm.text}</b>\`; } }`,
+      },
+      { ...options, root: "PlainView" },
+    );
+    expect(message).toContain("PlainView is the root view, so it must declare what it provides");
+  });
+});
+
+describe("what the page preloads for its root", () => {
+  type Hooks = {
+    configResolved(c: object): void;
+    load(this: { error(m: string): never }, id: string): string | null;
+    generateBundle: { handler(this: object, o: object, bundle: object): void };
+  };
+  const chunk = (fileName: string, imports: string[], moduleIds: string[] = []) => ({ type: "chunk", fileName, imports, moduleIds });
+  const html = (source: string) => ({ type: "asset", fileName: "index.html", source });
+  const forRoot = (b: Files, opts: EarkeepOptions = { ...options, root: "AppView" }) => {
+    const root = writeProject({ ...base, ...b });
+    const plugin = earkeep(opts) as unknown as Hooks;
+    plugin.configResolved({ root, base: "/", mode: "production", command: "build", isProduction: true, server: { port: 5173 } });
+    plugin.load.call(
+      {
+        error: (m: string): never => {
+          throw new Error(m);
+        },
+      },
+      "\0earkeep:registry",
+    );
+    return { plugin, root };
+  };
+
+  it("lists the chunks that hold the root and its services, and what they load, once each", () => {
+    const { plugin, root } = forRoot({});
+    const bundle = {
+      "assets/main.js": chunk("assets/main.js", ["assets/shared.js"]),
+      "assets/root.js": chunk("assets/root.js", ["assets/shared.js", "assets/deep.js"], [join(root, "src/app_view.ts")]),
+      "assets/services.js": chunk("assets/services.js", ["assets/deep.js"], [`${join(root, "src/app.services.ts")}?used`]),
+      "assets/shared.js": chunk("assets/shared.js", []),
+      "assets/deep.js": chunk("assets/deep.js", ["assets/missing.js"]),
+      "assets/logo.png": { type: "asset", fileName: "assets/logo.png" },
+      "assets/bare.js": { type: "chunk", fileName: "assets/bare.js", moduleIds: [join(root, "src/app_view.ts")] },
+      "index.html": html(
+        `<html><head><script src="/assets/main.js"></script><link rel="modulepreload" href="/assets/shared.js"></head></html>`,
+      ),
+    };
+    plugin.generateBundle.handler.call({}, {}, bundle);
+    const text = bundle["index.html"].source;
+    expect(text).toContain('<link rel="modulepreload" crossorigin href="/assets/root.js">');
+    expect(text).toContain('<link rel="modulepreload" crossorigin href="/assets/deep.js">');
+    expect(text).toContain('<link rel="modulepreload" crossorigin href="/assets/services.js">');
+    // Already in the page: the entry's script, and a chunk Vite preloads.
+    expect(text.match(/assets\/shared\.js/g)).toHaveLength(1);
+    expect(text.match(/assets\/deep\.js/g)).toHaveLength(1);
+  });
+
+  it("leaves a page alone when there is nothing to add, no root, or no page", () => {
+    const { plugin, root } = forRoot({});
+    const only = { "assets/root.js": chunk("assets/root.js", [], [join(root, "src/app_view.ts")]), "index.html": html(`<head></head>`) };
+    const nothing = { ...only, "index.html": html(`<head><script src="/assets/root.js"></script></head>`) };
+    plugin.generateBundle.handler.call({}, {}, nothing);
+    expect(nothing["index.html"].source).toBe(`<head><script src="/assets/root.js"></script></head>`);
+    plugin.generateBundle.handler.call({}, {}, { "assets/root.js": only["assets/root.js"] });
+    plugin.generateBundle.handler.call({}, {}, { "index.html": { type: "asset", fileName: "index.html", source: new Uint8Array() } });
+    const rootless = forRoot({ "index.html": "<html><body></body></html>" }, options);
+    const page = html(`<head></head>`);
+    rootless.plugin.generateBundle.handler.call({}, {}, { ...only, "index.html": page });
+    expect(page.source).toBe("<head></head>");
   });
 });
 

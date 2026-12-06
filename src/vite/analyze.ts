@@ -70,6 +70,8 @@ export interface ProjectOptions {
   external?: string[];
   /** Tokens the app's entry supplies to the root view (`provide<Backend>(document.body, api)`). */
   boundaries?: string[];
+  /** The root view's class, when index.html does not hold its element (an entry that appends it). */
+  root?: string;
 }
 
 const FRAMEWORK = "@earkeep/framework";
@@ -191,9 +193,35 @@ export class Project {
     const nm = f.lastIndexOf("/node_modules/");
     if (nm >= 0) return `npm:${f.slice(nm + "/node_modules/".length).replace(/\.d\.ts$|\.ts$/, "")}`;
     if (/\/typescript\/lib\/lib\./.test(f)) return "global";
+    // A file of a package is named by the package and its place in it (@earkeep/files/files_view_model), not by where
+    // the app that builds it stands, so a token is the same in every app and every build.
+    const pkg = this.packageOf(dirname(f));
+    if (pkg)
+      return `${pkg.name}/${posix(relative(pkg.dir, f))
+        .replace(/^src\//, "")
+        .replace(/\.(d\.)?tsx?$/, "")}`;
     let rel = posix(relative(this.srcBase, file));
     if (rel.startsWith("..")) rel = posix(relative(this.root, file));
     return rel.replace(/\.(d\.)?tsx?$/, "");
+  }
+
+  /** The nearest package.json with a name at or above `dir`. */
+  private packages = new Map<string, { dir: string; name: string } | null>();
+  private packageOf(dir: string): { dir: string; name: string } | null {
+    if (this.packages.has(dir)) return this.packages.get(dir)!;
+    const manifest = join(dir, "package.json");
+    let found: { dir: string; name: string } | null = null;
+    if (existsSync(manifest)) {
+      try {
+        const name = (JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown }).name;
+        if (typeof name === "string") found = { dir, name };
+      } catch {
+        // A manifest that does not parse names nothing: look above it.
+      }
+    }
+    if (!found && dirname(dir) !== dir) found = this.packageOf(dirname(dir));
+    this.packages.set(dir, found);
+    return found;
   }
 
   tokenFor(file: string, name: string): string {
@@ -500,6 +528,17 @@ class Analyzer {
   }
 
   private rootComponent(components: ComponentInfo[]): ComponentInfo | null {
+    const named = this.project.config.root;
+    if (named) {
+      const component = components.find((c) => c.cls.name === named);
+      if (!component) this.errors.push(`The root view ${named} (the plugin's root option) is not a view of this project.`);
+      else if (!component.declared) {
+        this.errors.push(
+          `${named} is the root view, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to it.`,
+        );
+      }
+      return component ?? null;
+    }
     const html = join(this.project.root, "index.html");
     if (!existsSync(html)) return null;
     const text = readFileSync(html, "utf8");

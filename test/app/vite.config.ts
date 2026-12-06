@@ -41,7 +41,7 @@ export default defineConfig({
   plugins: [
     earkeep({
       // The views these tests mount over a view model of their own (`provide`), without services behind them.
-      external: ["asyncinject/*", "templates/*"],
+      external: ["@earkeep/framework/test/app/src/asyncinject/*", "@earkeep/framework/test/app/src/templates/*"],
     }),
     todoApi(),
   ],

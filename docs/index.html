@@ -460,6 +460,9 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
   external?: string[];
   <span class="c">/** What an app's entry supplies to the root view (the Needs of the root), by name, token or prefix ending in "*". */</span>
   boundaries?: string[];
+  <span class="c">/** The root view's class name, for an entry that appends the root element (index.html does not name it). The root's
+   * services and view then load with the entry, and the page preloads what they load for good. */</span>
+  root?: string;
   <span class="c">/** Write the declarations that map each view to its Provides and Needs, e.g. "src/earkeep.generated.d.ts". */</span>
   declarations?: string;
   gallery?: false | {
@@ -479,7 +482,7 @@ export function flush(): Promise&lt;void&gt;;   <span class="c">// wait for pend
 <pre><code>export { TodoModel } from "./TodoModel";                 <span class="c">// a class: built from its constructor</span>
 export { TodoListViewModel } from "./TodoListViewModel";
 export const api = (config: Config): TodoApi =&gt; new HttpTodoApi(config.apiUrl);   <span class="c">// a function: its return type is what it provides</span></code></pre>
-<p>A service is a class or a function, keyed by its token (a class) or <code>file#name</code> (a function). A constructor parameter is a class or an interface (injected), <code>Props&lt;P&gt;</code> (the props of the view the instance is built for), <code>Lazy&lt;T&gt;</code>, <code>Factory&lt;T, P&gt;</code> or <code>Started&lt;T&gt;</code> (the instance and a promise of its <code>start()</code>).</p>
+<p>A service is a class or a function, keyed by its token (a class) or <code>file#name</code> (a function). A token names the package of the file and its place in it, <code>@earkeep/files/files_view_model#FilesViewModelImpl</code>, so it is the same in every app and every build (a file outside a package with a name is keyed by the folder above it). A constructor parameter is a class or an interface (injected), <code>Props&lt;P&gt;</code> (the props of the view the instance is built for), <code>Lazy&lt;T&gt;</code>, <code>Factory&lt;T, P&gt;</code> or <code>Started&lt;T&gt;</code> (the instance and a promise of its <code>start()</code>).</p>
 
 <h3><code>@container&lt;Provides, Needs&gt;()</code></h3>
 <p>The decorator is types only. The plugin erases it and the import, and writes after the class a registration that imports the services files when the view first connects.</p>
@@ -496,7 +499,7 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
   <li><b>Provides</b>: classes (<code>typeof Impl</code>; the instance type works too), functions (<code>typeof api</code>) and services files (<code>typeof import("./x.services.ts")</code>).</li>
   <li><b>Needs</b>: the classes and interfaces the view takes from above: its own view model if nothing it provides makes it, what the services it provides take, and what the elements in its template need. <b>It must be exactly that.</b> The build fails on a missing or an unused entry (naming the chain to the element that needs it), on a need nothing on the path provides, on two provided services that fit one need, and on a service in two services files that do not nest.</li>
   <li><b>tsc</b> checks the parts it can see (the view model and every constructor parameter of a provided service are met); the plugin checks the template.</li>
-  <li><b>The root</b> needs only the app's boundaries: what its entry supplies with <code>provide&lt;Backend&gt;(document.body, api)</code>, listed in the plugin's <code>boundaries</code> option.</li>
+  <li><b>The root</b> (the element in <code>index.html</code>, or the class named by the plugin's <code>root</code> option) needs only the app's boundaries: what its entry supplies with <code>provide&lt;Backend&gt;(document.body, api)</code>, listed in the plugin's <code>boundaries</code> option.</li>
 </ul>
 
 <h3>Overlays at runtime</h3>

@@ -79,6 +79,26 @@ describe("files and tokens", () => {
   });
 });
 
+describe("tokens that name the package, not the app that builds it", () => {
+  it("keys a file by its package's name and its place in it, looking above a manifest that names nothing", () => {
+    const { root, project } = analyze({
+      "package.json": JSON.stringify({ name: "@acme/app" }),
+      "packages/files/package.json": JSON.stringify({ name: "@acme/files" }),
+      "packages/files/src/model.ts": `export interface FilesModel { a: number }`,
+      "packages/nameless/package.json": JSON.stringify({ private: true }),
+      "packages/nameless/src/x.ts": `export interface X { a: number }`,
+      "packages/broken/package.json": "{ not json",
+      "packages/broken/src/y.ts": `export interface Y { a: number }`,
+    });
+    expect(project.fileKey(join(root, "packages/files/src/model.ts"))).toBe("@acme/files/model");
+    expect(project.tokenFor(join(root, "packages/files/src/model.ts"), "FilesModel")).toBe("@acme/files/model#FilesModel");
+    expect(project.fileKey(join(root, "packages/files/src/model.ts"))).toBe("@acme/files/model");
+    expect(project.fileKey(join(root, "packages/nameless/src/x.ts"))).toBe("@acme/app/packages/nameless/src/x");
+    expect(project.fileKey(join(root, "packages/broken/src/y.ts"))).toBe("@acme/app/packages/broken/src/y");
+    expect(project.fileKey(join(root, "src/HelloApp.ts"))).toBe("@acme/app/HelloApp");
+  });
+});
+
 describe("types it cannot bind", () => {
   it("reports untyped parameters, type parameters and Lazy or Factory of an unnamed type", () => {
     const { analysis } = analyze({

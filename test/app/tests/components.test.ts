@@ -331,7 +331,10 @@ describe("InjectEvent", () => {
   it("is a synchronous, bubbling, composed event answered by the nearest container", () => {
     const root = mountRoot();
     const probe = mount("div", undefined, root);
-    const event = new InjectEvent<{ count: number }>("components/CounterPanel#CounterPanelViewModel" as never, probe);
+    const event = new InjectEvent<{ count: number }>(
+      "@earkeep/framework/test/app/src/components/CounterPanel#CounterPanelViewModel" as never,
+      probe,
+    );
     expect(InjectEvent.type).toBe("earkeep:inject");
     expect(event.bubbles).toBe(true);
     expect(event.composed).toBe(true);
@@ -341,7 +344,7 @@ describe("InjectEvent", () => {
 
   it("is not answered outside any container", () => {
     const probe = mount("div");
-    const event = new InjectEvent("components/CounterPanel#CounterPanelViewModel" as never, probe);
+    const event = new InjectEvent("@earkeep/framework/test/app/src/components/CounterPanel#CounterPanelViewModel" as never, probe);
     probe.dispatchEvent(event);
     expect(event.instance).toBeUndefined();
   });
