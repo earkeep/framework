@@ -49,7 +49,9 @@ const providedBy = new Map<string, Set<string>>();
 /** Called by the code the plugin writes after a view that provides something. */
 export function registerOverlay(view: ComponentClass, spec: OverlaySpec) {
   specs.set(view, spec);
-  for (const m of spec.members) for (const t of m.provides) providedBy.set(t, (providedBy.get(t) ?? new Set()).add(metaOf(view)!.tag));
+  // Registered before the element is defined (no tag yet) and again after: the hints need the tag.
+  const tag = metaOf(view)?.tag;
+  if (tag) for (const m of spec.members) for (const t of m.provides) providedBy.set(t, (providedBy.get(t) ?? new Set()).add(tag));
 }
 
 export const overlaySpecOf = (view: unknown): OverlaySpec | undefined => specs.get(view as object);

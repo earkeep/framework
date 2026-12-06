@@ -813,17 +813,18 @@ function transformSource(
       const readonlyArg = readonly.length || fields.length ? `, ${JSON.stringify(readonly)}, ${JSON.stringify(fields)}` : "";
       if (component?.declared) {
         eraseDecorator(p, info, edits);
-        // After the class is defined (this edit is pushed first, so it lands after the next one at the same place).
-        const overlay = registration(name, component, (f) => relative(p.root, f).split(sep).join("/"));
-        if (overlay) {
-          helpers.add("__ekOverlay");
-          edits.push({ pos: node.end, text: overlay });
-        }
+      }
+      // Edits at one place land in the reverse of the order they are pushed.
+      const overlay = component?.declared && registration(name, component, (f) => relative(p.root, f).split(sep).join("/"));
+      if (overlay) {
+        helpers.add("__ekOverlay");
+        edits.push({ pos: node.end, text: overlay.after });
       }
       if (component) {
         helpers.add("__ekComponent");
         const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
         edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)}${readonlyArg});` });
+        if (overlay) edits.push({ pos: node.end, text: overlay.before });
         // With lazy elements, an element loads its ViewModel's class: nothing else imports it.
         if (options.lazy && component.vmToken) importClassOf(component.vmToken);
       } else if (!isComponent) {
