@@ -256,7 +256,8 @@ export class Overlay {
       if (found !== NONE) return found;
     }
     const event = new InjectEvent(token as Token, this.host as HTMLElement);
-    this.host.parentNode!.dispatchEvent(event);
+    // From the host itself: what provide() put on it answers its own needs too (its overlay ignores a token it does not build).
+    this.host.dispatchEvent(event);
     if (event.error) throw event.error;
     if (event.handled && !event.pending) return event.instance;
     const chain = [`<${this.host.localName}>`, ...building].join(" → ");
