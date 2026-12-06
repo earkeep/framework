@@ -257,11 +257,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!file.endsWith(".ts") || file.endsWith(".d.ts") || file.includes("/node_modules/") || file.startsWith(FRAMEWORK_SRC)) return null;
       const p = get();
       const inSources = p.includes(file);
-      // Outside the sources, a file the plugin still has to name types in: `value<T>()`, or `container.load<T>()`.
+      // Outside the sources, a file the plugin still has to name types in: `value<T>()`, `provide<T>()`, or `container.load<T>()`.
       const usesValue = /from\s+["']@earkeep\/framework\/di["']/.test(code) && /\bvalue\s*</.test(code);
       const usesLoad = /from\s+["']@earkeep\/framework["']/.test(code) && /\.load\s*</.test(code);
       const usesFake = /from\s+["']@earkeep\/framework\/testing["']/.test(code) && /\bfake\s*</.test(code);
-      if (!inSources && !usesValue && !usesLoad && !usesFake) return null;
+      const usesProvide = /from\s+["']@earkeep\/framework["']/.test(code) && /\bprovide\s*</.test(code);
+      if (!inSources && !usesValue && !usesLoad && !usesFake && !usesProvide) return null;
       if (!inSources) p.addFile(file);
       if (inSources) shapes.set(filePath(file), classShapes(file, code));
       const result = transformSource(p, p.analysis(), file, code, inSources, {
@@ -915,13 +916,16 @@ function transformSource(
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
         node.typeArguments?.length &&
-        ["value", "fake"].includes(p.frameworkName(node.expression) ?? "")
+        ["value", "fake", "provide"].includes(p.frameworkName(node.expression) ?? "")
       ) {
         const spec = p.typeSpec(node.typeArguments[0]);
         if (spec.kind !== "token") {
           error = `${node.expression.getText()}<${node.typeArguments[0].getText()}>() in ${file}: the type argument must be a named interface or class.`;
         } else {
-          edits.push({ pos: node.arguments.pos, text: `${JSON.stringify(spec.token)}, ` });
+          // provide<T>(host, instance) → provide<T>(host, "token", instance): the host comes first.
+          if (p.frameworkName(node.expression) === "provide") {
+            edits.push({ pos: node.arguments[0].end, text: `, ${JSON.stringify(spec.token)}` });
+          } else edits.push({ pos: node.arguments.pos, text: `${JSON.stringify(spec.token)}, ` });
         }
       }
       ts.forEachChild(node, valueCalls);

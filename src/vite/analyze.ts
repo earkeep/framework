@@ -88,7 +88,7 @@ export interface ProjectOptions {
   mode: string;
   /** View-model tokens an ancestor provides at runtime: by name, full token, or a token prefix ending in "*". */
   external?: string[];
-  /** Tokens the app's entry supplies to the root view (`override(document.body, [value<Backend>(api)])`). */
+  /** Tokens the app's entry supplies to the root view (`provide<Backend>(document.body, api)`). */
   boundaries?: string[];
 }
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { provide } from "@earkeep/framework";
 import { CounterPanel, type CounterPanelViewModel } from "../src/components/CounterPanel";
+import type { Backend } from "../src/overlays/types";
 import { mount, settle, text } from "./helpers";
 
 const panel = (count: number): CounterPanelViewModel => ({ count, doubled: count * 2, increment: () => {} });
@@ -34,5 +35,19 @@ describe("provide", () => {
     mount("x-counter-panel", undefined, host);
     window.removeEventListener("error", onError);
     expect(errors.length).toBe(1);
+  });
+
+  it("supplies an instance for a type, as an app's entry hands its root a boundary", async () => {
+    const host = mount("div");
+    const backend: Backend = { name: "entry", load: async () => ["ann"] };
+    const stop = provide<Backend>(host, backend);
+    const shelf = mount("x-shelf", undefined, host);
+    await settle();
+    expect(text(shelf.querySelector(".greeting"))).toBe("hello shelf of 1");
+    stop();
+  });
+
+  it("needs the type argument, which the plugin turns into the token", () => {
+    expect(() => (provide as (host: Element, instance: unknown) => unknown)(document.body, {})).toThrow(/needs its type argument/);
   });
 });

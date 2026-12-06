@@ -331,6 +331,16 @@ export function provide&lt;VM extends object&gt;(host: Element, element: ViewEle
 const view = document.createElement("ek-doc-editor") as DocEditor;
 provide(view, DocEditor, doc);</code></pre>
 
+<h4 id="api-provide-boundary"><code>provide&lt;T&gt;</code></h4>
+<p>How an app's entry supplies the <b>boundaries</b> its root view needs: the things only the entry has, such as the backend, its events and the options. <code>T</code> is a named class or interface; the Vite plugin writes its token, as it does for <code>fake&lt;T&gt;</code>. The host is an element above the root view (the page's body, or the element the app is mounted in), and what is supplied is handed out as it is, a function included. The root view lists each boundary in its Needs, and the plugin's <code>boundaries</code> option names the same types per app (<code>BOUNDARIES</code> in <code>scripts/framework_plugin.ts</code>): a root that needs anything else is a build error, since nothing on the path provides it.</p>
+<pre><code>export function provide&lt;T&gt;(host: Element, instance: T): Dispose;
+
+<span class="c">// main.ts, before the root view is put in the page:</span>
+provide&lt;Backend&gt;(document.body, api);
+provide&lt;BackendEvents&gt;(document.body, events);
+document.body.append(document.createElement("ek-app"));</code></pre>
+<p>In a story or a test the same boundaries are faked: <code>fake&lt;Backend&gt;(…)</code>, in the test services.</p>
+
 <h4 id="api-assigned-nodes"><code>assignedNodes</code></h4>
 <p>What is assigned to a light-DOM slot (its handle, taken with a ref), in order. See <a href="#slots">Slots</a>.</p>
 <pre><code>export function assignedNodes(slot: HTMLSlotElement): Node[];</code></pre>

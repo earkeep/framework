@@ -64,6 +64,30 @@ export class HelloAppViewModel implements ViewModel { text = String(binding); }`
     ).rejects.toThrow(/value<string>\(\) in .*HelloAppViewModel\.ts: the type argument must be a named interface or class/);
   });
 
+  it("names the type in provide<T>(host, instance) after the host, and rejects one that is not a named interface or class", async () => {
+    const code = await buildProject({
+      "src/Greeting.ts": `export interface Greeting { readonly text: string }`,
+      "src/HelloAppViewModel.ts": `
+import type { HelloAppViewModel as ViewModel } from "./HelloApp";
+import { entry } from "../lib/wire";
+export class HelloAppViewModel implements ViewModel { text = String(entry); }`,
+      "lib/wire.ts": `
+import { provide } from "@earkeep/framework";
+import type { Greeting } from "../src/Greeting";
+export const entry = provide<Greeting>(document.body, { text: "x" });`,
+    });
+    expect(code).toMatch(/provide\(document\.body, "[^"]*Greeting", \{/);
+    await expect(
+      buildProject({
+        "src/HelloAppViewModel.ts": `
+import { provide } from "@earkeep/framework";
+import type { HelloAppViewModel as ViewModel } from "./HelloApp";
+export const entry = provide<string>(document.body, "x");
+export class HelloAppViewModel implements ViewModel { text = String(entry); }`,
+      }),
+    ).rejects.toThrow(/provide<string>\(\) in .*HelloAppViewModel\.ts: the type argument must be a named interface or class/);
+  });
+
   it("passes readonly fields to the runtime, and leaves classes extending outside classes alone", async () => {
     const code = await buildProject({
       "src/AppError.ts": `export class AppError extends Error { readonly code = 1; }`,

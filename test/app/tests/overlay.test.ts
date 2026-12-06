@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { override } from "@earkeep/framework";
-import { value } from "@earkeep/framework/di";
+import { provide } from "@earkeep/framework";
 import { NamesModel, ShelfTicker } from "../src/overlays/models";
 import type { Backend } from "../src/overlays/types";
 import { captureErrors, mount, settle } from "./helpers";
@@ -11,7 +10,7 @@ const backend = (names: string[]): Backend => ({ name: "fake", load: async () =>
 function entry(names: string[] = ["ann", "bob"]) {
   const host = document.createElement("div");
   document.body.append(host);
-  override(host, [value<Backend>(backend(names))]);
+  provide<Backend>(host, backend(names));
   return host;
 }
 
