@@ -326,6 +326,10 @@ function depsCode(list: DepSpec[], props: string): string {
           return `c.lazy(${JSON.stringify(d.token)})`;
         case "factory":
           return `c.factory(${JSON.stringify(d.token)})`;
+        // A parameter only an overlay can answer (the instance and a promise of its start): this container is
+        // asked for the instance, so the argument is there and the code is valid JavaScript.
+        case "started":
+          return `c.dep(${JSON.stringify(d.token)})`;
         // Never reached: every caller leaves out recipes with an unresolved dependency, and the analysis
         // reports a provider's as an error before any code is written. A guard against a caller that forgets.
         /* v8 ignore next 2 */
