@@ -29,7 +29,12 @@ beforeEach(async () => {
   provide<TodoApi>(host, api);
   app = mount("x-todo-app", undefined, host);
   // The services start as the view's overlay is ready: the list is drawn as they do.
-  while (!app.querySelector("x-todo-list")) await Promise.resolve();
+  // Microtasks only, so the first frame is still "Loading…"; bounded, because a loop that never lets a timer or
+  // I/O run would spin forever (and did, under coverage) instead of failing.
+  for (let turns = 0; !app.querySelector("x-todo-list"); turns++) {
+    if (turns > 10_000) throw new Error("x-todo-list was not drawn within the microtasks");
+    await Promise.resolve();
+  }
   firstRender = text(app, "x-todo-list");
 });
 
