@@ -14,8 +14,8 @@ export interface Edit {
   text: string;
 }
 
-/** The `registerOverlay(View, …)` statement for a view with a declaration that provides something. */
-export function registration(name: string, c: ComponentInfo, relative: (file: string) => string): string | null {
+/** The `registerOverlay(View, …)` statements for a view with a declaration that provides something. */
+export function registration(name: string, c: ComponentInfo, relative: (file: string) => string): { before: string; after: string } | null {
   const d = c.declared;
   if (!d?.members.length) return null;
   const seen = new Set<string>();
@@ -34,7 +34,13 @@ export function registration(name: string, c: ComponentInfo, relative: (file: st
   const imports = modules.map((f) => `() => import(${JSON.stringify(f)})`).join(", ");
   // The modules by the path the build manifest knows them by: what a server render preloads for the views it drew.
   const files = JSON.stringify(modules.map(relative));
-  return `\n__ekOverlay(${name}, { imports: [${imports}], files: ${files}, members: ${JSON.stringify(list)} });`;
+  const spec = `{ imports: [${imports}], files: ${files}, members: ${JSON.stringify(list)} }`;
+  // Before the element is defined (defining upgrades the ones already in the page, which set up at once and need
+  // the overlay), and again after it, for the class a hot update keeps in use.
+  return {
+    before: `\nconst __ekSpec_${name} = ${spec};\n__ekOverlay(${name}, __ekSpec_${name});`,
+    after: `\n__ekOverlay(${name}, __ekSpec_${name});`,
+  };
 }
 
 /** The modules a view's overlay loads, for the loader of a lazy element to start them with the view. */
