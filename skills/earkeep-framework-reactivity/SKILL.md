@@ -1,0 +1,69 @@
+---
+name: earkeep-framework-reactivity
+description: Use when state in an @earkeep/framework app does not update the page, when adding computed values, effect, watch, batch, selector or rendered(), or when deciding where state lives (model, ViewModel, element field).
+---
+
+# Reactivity
+
+Entry point: `earkeep-framework`. Docs: `reactivity.html` (read with `scripts/doc.sh reactivity.html#<section>` from that skill).
+
+## The model
+
+Every class in the scanned sources (`include`, default `src/**/*.ts`) is made observable at build time. No base class, no decorator, no wrapper (RX-1). Whatever reads a field inside a tracking scope (a template part, `render()`, a getter, `effect`, `watch`) updates when the field changes by `Object.is`.
+
+```ts
+export class TodoModel {
+  items: Todo[] = [];            // tracked; the array is tracked deeply (RX-3)
+  loading = false;               // tracked
+  readonly id = "todos";         // readonly primitive: plain, never changes (RX-4)
+  get remaining() {              // cached; runs again only after a dependency changed (RX-2)
+    return this.items.filter((t) => !t.done).length;
+  }
+  toggle(id: string) {
+    const todo = this.items.find((t) => t.id === id);
+    if (todo) todo.done = !todo.done;     // a deep write notifies readers
+  }
+}
+```
+
+Mutate in place (`push`, `todo.done = true`, `map.set`) or assign a new value; both notify. Plain objects, arrays, Maps and Sets are deep; instances of other classes are stored as they are and are observable only if their own class is scanned (RX-3). `this` is always the real instance, so `#private` fields and callbacks work (RX-5).
+
+## Where state goes
+
+- Domain state and its loading: a **model**. Built once per overlay.
+- What one screen shows and edits (a draft, a selection, an open flag): the **ViewModel**, with getters that adapt model state to display-ready values.
+- Purely visual state of one control (menu open): a public field on the **UI element** (EL-5).
+- Derived values: a **getter**, never a copied field that must be kept in sync.
+
+## Reacting outside templates
+
+```ts
+import { effect, watch, batch, selector, renderNow } from "@earkeep/framework";
+
+effect(() => tracker.identify(session.user?.id));                      // now and on every change
+const stop = watch(() => todos.items.length, (n, before) => log(n, before));   // on change only
+batch(() => { model.items = next; model.loading = false; });           // observers see both at once
+```
+
+- `effect` and `watch` run synchronously after the write, at the end of the enclosing `batch` (RX-15). Renders are queued to a microtask (RX-9).
+- Made in the synchronous part of a model's `start()`, they are disposed when the model stops (RX-16, LC-7). After an `await`, keep the returned dispose function and call it in `stop()`.
+- Prefer reading another model's state in an `effect` or getter over waiting for an event: it is right whether the state arrived yet or not.
+- `selector(() => this.selectedId)` returns `isSelected(key)`; in a long list only the old and new row update (RX-17).
+- `renderNow()` flushes pending renders when code must see the DOM drawn first, such as before `showModal()`. Template handlers already do it (RX-12).
+- `rendered(vm, props)` runs after every draw and tracks nothing: read what it depends on in `render()` so a change draws again (RX-13, RX-14).
+
+## When something does not update
+
+1. The class is outside `include`, or comes from `node_modules`: its fields are not observable. Scan it or wrap the state in a scanned class.
+2. The value is read outside any tracking scope, for example in a constructor or a setTimeout callback that copies it. Read it again where it is used.
+3. A `readonly` primitive field was expected to change (RX-4). Drop `readonly`.
+4. A mock the framework never saw (an object inside a mock ViewModel changed by a test) needs `mock({…})` from `@earkeep/framework/testing` (RX-18).
+5. A getter that returns a new array or object each time is a different value (by `Object.is`) every time its inputs change (RX-7). Return a primitive, or keep the instance, when readers should not redraw.
+
+If none fits, read `reactivity.html#consistency` and `templates.html#compiled` (TPL-17, TPL-18) to see which scope the read happens in.
+
+## Common mistakes
+
+- Calling `structuredClone` or `postMessage` on observable data: it is a proxy. Copy the fields you need into a plain object first.
+- Starting an `effect` in a constructor: nothing stops it. Use `start()`.
+- Using a UI element's `effect`/`watch`: UI elements may not import the reactivity API (BLD-2). Move the logic to a ViewModel.

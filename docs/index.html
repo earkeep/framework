@@ -65,6 +65,10 @@
   <p>The code they show is what the plugin produces for the framework's own test app (<code>test/app/</code>), trimmed for length.</p>
 </details>
 
+<h2 id="skills">Agent skills</h2>
+<p>The package ships agent skills in <code>skills/</code>, one folder per job (writing elements, reactivity, services, testing, the gallery, server rendering, changing the framework itself) in the open Agent Skills format. They hold what an agent gets wrong without being told: the rules to write correct code first time, the habits from other frameworks that do not apply here, and which page or rule of these docs to read for depth. Start from <code>skills/earkeep-framework</code>. To use them, copy or symlink the folders into the directory your agent reads skills from. Its <code>scripts/doc.sh</code> reads one rule or section of these docs as plain text, and <code>scripts/docs-path.sh</code> prints where they are.</p>
+<p>The skills cite pages, sections and rule IDs, and <code>docs/skills_check.ts</code> fails when one of them no longer exists, so a rename here shows up there. The framework's tests run it.</p>
+
 <h2 id="files">The files you write</h2>
 <p>These are all the files you write. The framework generates or handles everything else.</p>
 <table>

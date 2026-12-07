@@ -1,0 +1,93 @@
+---
+name: earkeep-framework-elements
+description: Use when writing or editing an @earkeep/framework UIElement or ViewElement, an html template, props, attributes, events, conditionals, repeat lists, refs, classMap, slots or shadow DOM, or when a template binding fails the build.
+---
+
+# Elements and templates
+
+Entry point and mental model: `earkeep-framework`. Docs: `scripts/doc.sh <page.html#section>` there.
+
+## Pick the kind
+
+- **UIElement<Props>**: draws only its props. Buttons, chips, inputs. `render(props)`. May keep local UI state in public fields (`open = false`). Cannot import models, ViewModels or `watch`/`effect`/`selector`/`batch` (BLD-2).
+- **ViewElement<VM, Props?>**: draws a ViewModel interface. `render(vm, props)`. Needs a `@container` line (DI-4; see `earkeep-framework-services`).
+
+```ts
+import { UIElement, html } from "@earkeep/framework";
+
+export interface TagChipProps { label: string; removable?: boolean }
+
+export class TagChip extends UIElement<TagChipProps> {
+  render({ label, removable }: TagChipProps) {
+    return html`
+      <span class="tag">
+        ${label}
+        ${removable ? html`<button @click=${() => this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}>×</button>` : null}
+      </span>
+    `;
+  }
+}
+```
+
+Use it by tag anywhere: `<x-tag-chip label="urgent" removable @remove=${() => vm.removeTag("urgent")}></x-tag-chip>`. Never import a component to use it, never call `customElements.define`.
+
+A view element with a ViewModel interface:
+
+```ts
+@container<[], [TodoItemViewModel]>()
+export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
+  render(vm: TodoItemViewModel) {
+    return html`<label class=${classMap({ done: vm.done })}>
+      <input type="checkbox" .checked=${vm.done} @change=${() => vm.toggle()}> ${vm.title}
+    </label>`;
+  }
+}
+```
+
+## Tags and props
+
+- The tag is the class name in kebab case with the plugin prefix (default `x`); a trailing `View` or `Element` is dropped (EL-6). Do not write `static tag` unless the name must differ.
+- Each key of the props type is a property; `string`, `number` and `boolean` props are also kebab-case attributes (EL-1, EL-2). Objects go in with `.prop=${value}`.
+- Defaults are destructuring defaults: `render({ open = true })`.
+- A view's per-element ViewModel reads props through `Props<P>` (see the services skill), not through the view.
+- Components render into light DOM. Scope CSS by tag name or `@scope (x-name)` (EL-8).
+
+## Template syntax
+
+| Write | Meaning |
+|---|---|
+| `${v}` | child content, always escaped (TPL-1) |
+| `attr=${v}`, `class="a ${b}"` | attribute; `null` or `undefined` removes it (TPL-2) |
+| `.prop=${v}` | property: objects, props of components, `.value`, `.checked` |
+| `?attr=${bool}` | boolean attribute |
+| `@event=${fn}` | event handler, `fn(event)`; use an arrow function |
+| `@document:keydown=${fn}`, `@window:…` | listener that lives while this part is drawn (TPL-9) |
+| `ref=${r}` | `createRef()` object or a callback called with the element, then `null` |
+
+Rules that save a debugging session:
+
+- Conditions are `?:`, `&&` or an early return. `choose(value, { a: () => … })` switches over a string. There is no `when`/`if` helper (`templates.html#conditions`).
+- Lists: ``repeat(vm.items, (t) => t.id, (t) => html`<li>${t.title}</li>`)``. Keys unique and stable (TPL-14). A `.map()` array is matched by position and is only for short, replaced-whole lists (TPL-15).
+- Helpers are `classMap`, `styleMap`, `unsafeHTML`, `unsafeSVG`, `spread`, `choose`, `repeat`. For your own, write a function returning `html`; once it needs state or logic, make a component.
+- An inline `<script>`, `<style>`, `<textarea>` or `<title>` cannot hold a binding, and `<p ${x}>` is not allowed (BLD-5).
+- A handler's changes are drawn before the event ends (TPL-8). Bubbling events share one delegated listener, so a native listener on an ancestor runs first (TPL-7).
+- `ref` is for focus, measuring and third-party widgets. ViewModels never see refs (`templates.html#refs`). Work after every render goes in `rendered()` (RX-13, RX-14).
+- Anything that reads state outside a template part (an `if (vm.loading)` early return) re-runs `render()` when it changes; reads inside `${}` update only that part (TPL-17, TPL-18).
+
+## View-only behavior
+
+- Show something while the ViewModel loads with `renderLoading()` and `renderError(error)`; the nearest ancestor that defines them is used (VW-10, VW-11). Details in `views.html#loading`.
+- A view with a `Props`-taking ViewModel gets one ViewModel per element; inside `repeat` a row keeps it when moved (VW-7, VW-9).
+
+## Slots and shadow DOM
+
+Put `<slot>` and `<slot name="x">` in a light-DOM component; given children move into it, and fallback content shows when none are given (SL-1 to SL-4). `given(this, "actions")` returns what was given for a slot, to draw a wrapper only when needed. `static shadow = true` plus ``static styles = [css`…`]`` opts into a shadow root (SL-8). Read `composition.html` before using either.
+
+## Common mistakes
+
+- Passing a method as handler (`@click=${this.save}`): wrap it in an arrow function.
+- Setting an object through an attribute: use `.prop=`.
+- Using `.value=${x}` and expecting it to overwrite what the user typed when `x` did not change: it will not, by design (TPL-3).
+- Computing display strings in `render()` that several views need: put them in the ViewModel, where stories can show them.
+- Putting a loading flag in the template with `await`: there is no async support; model it as a ViewModel field.
+- Reaching into a child element right after render when it is lazily loaded: it may not be upgraded yet (SSR-15).

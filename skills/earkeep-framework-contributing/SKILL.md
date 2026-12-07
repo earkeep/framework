@@ -1,0 +1,38 @@
+---
+name: earkeep-framework-contributing
+description: Use when changing the source, docs or skills of @earkeep/framework itself (src/, test/, docs/, skills/), as opposed to using it in an app. Covers the coverage gate, where tests go, rule IDs, regenerating the spec index, and keeping the skills in sync.
+---
+
+# Changing the framework itself
+
+Entry point: `earkeep-framework`. This package must stay self-contained, so nothing in `src/`, `docs/` or `skills/` may point outside it or name an app that uses it.
+
+## The gate
+
+- `npm run typecheck`, then `npm run coverage` (the package's scripts). The suite must cover **100% of statements, branches, functions and lines** in `src/` (`vitest.config.ts`). A change arrives with the test that runs every line it adds; do not add `/* c8 ignore */`, delete the unreachable branch.
+- Tests live in `test/app/tests/` (the black-box suite over the todo app in `test/app/src`, run in happy-dom and again in Chrome) and `test/build/` (what `vite build` reports, run in node). Run one file with `npx vitest run <file>` from the package; use `--project build` for `test/build`.
+- Write the test first and watch it fail against the broken code. Anything that needs real browser behavior is a `*.browser.test.ts`.
+- Every example in the docs is exercised by a test (`test/app/tests/testing.test.ts` holds the "examples from the docs"). When you change an example, change the test with it.
+
+## Rules and docs move with the code
+
+- Pages are in `docs/*.html`. A behavior the framework guarantees is a `<p class="rule" id="XX-n">` or `<li class="rule" id="XX-n">` containing `<a class="id" href="#XX-n">XX-n</a>` then the text. IDs are stable: a changed behavior keeps its ID, a removed one leaves it unused, and a new one takes the next free number of its family.
+- Families are listed in `docs/spec_index.ts` (`families`). A new family needs an entry there.
+- After editing rules run `node docs/spec_index.ts`, which rewrites `docs/spec.html`. The suite fails when it is stale (`test/build/docs.test.ts` runs `node docs/spec_index.ts --check`).
+- Public API changes also change `docs/reference.html` (`#api-*` blocks), the chapter that teaches it, and the plugin options table in `docs/tooling.html#options`.
+- Build errors are listed in `docs/tooling.html#checks` with their rule.
+
+## The skills
+
+`skills/` teaches agents how to use the framework, so a stale skill misleads worse than none.
+
+- Each skill is one job. A new capability goes into the skill whose job it is, or a new `earkeep-framework-<job>` folder if no skill fits; add it to the table in `earkeep-framework/SKILL.md`.
+- Link to docs rather than copy them: cite `page.html#id` and rule IDs. `docs/skills_check.ts` verifies that every cited anchor and rule ID exists, that each `SKILL.md` has `name` equal to its folder and a `description`, and that every skill folder is in the umbrella's table. Run it with `node docs/skills_check.ts`; it also runs in the build test project.
+- Keep a skill between roughly 40 and 200 lines. Move depth to the docs.
+- When you rename an anchor or retire a rule ID, search the skills for it (the check will).
+- Check a code example against `test/app/src` or `src/` before writing it. Type-check a new one by dropping it in a scratch file under `test/app/src` and running `npm run typecheck`, then delete the file.
+- Describe the framework, not an app's conventions: file naming and class naming beyond what the docs state belong to the project that uses it.
+
+## Where things are
+
+`src/element.ts` (components), `template.ts` and `spread.ts` (templates), `reactivity.ts` and `scheduler.ts`, `di.ts`, `container.ts`, `overlay.ts`, `provide.ts` (injection), `slots.ts`, `vite/` (the plugin: class analysis, the DI plan, overlays, services files, annotations) with `plan.ts` and `scan.ts` beside the runtime, `fakes.ts` and `testing.ts`, `gallery*.ts` and `stories.ts`, `ssr.ts`, `cli.ts` and `server/` (the command line: `needs`, `screenshot`, `skill`). `docs/index.html#files` explains what the plugin writes for each file you author.
