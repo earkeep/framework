@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spec index · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<h1>Spec index</h1>
+<p class="lead">Every behavior the docs state with an ID, in one place. Each links to the page that explains it.</p>
+<p>The IDs are stable: cite them in tests (<code>it("RX-7: …")</code>), commits and issues. A changed behavior keeps its ID and its text is updated; a removed one leaves its ID unused. This page is generated from the other pages by <code>node docs/spec_index.ts</code>; <code>--check</code> fails when it is out of date or an ID is used twice.</p>
+
+<!-- spec:start -->
+<h2 id="DOC">These docs <code>DOC</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="index.html#DOC-1"><code>DOC-1</code></a></td><td>A paragraph or list item marked like this one states a behavior the framework guarantees. Its ID (RX-3, DI-12) is stable: tests, commit messages and issues can cite it, and the spec index lists every one. A behavior that changes keeps its ID; one that is removed leaves its ID unused.</td></tr>
+</table>
+<h2 id="BLD">Build checks <code>BLD</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="first-element.html#BLD-1"><code>BLD-1</code></a></td><td>Every class extending ViewElement or UIElement in the scanned sources (include, default src/**/*.ts) is defined as a custom element without being imported by the app. The plugin injects the script that defines them into index.html.</td></tr>
+  <tr><td><a href="first-element.html#BLD-2"><code>BLD-2</code></a></td><td>A UI element may not import a model, a ViewModel or the reactivity API (watch, effect, selector, batch). The build reports it as an error. Everything a UI element draws comes from its props and its own fields.</td></tr>
+  <tr><td><a href="first-element.html#BLD-3"><code>BLD-3</code></a></td><td>Two classes that derive the same tag are a build error. Set static tag on one of them to resolve it.</td></tr>
+  <tr><td><a href="first-element.html#BLD-4"><code>BLD-4</code></a></td><td>A view element whose class name is one word (List, Editor) is a build error: a view stands for a feature, so its name should say which. The check reads the whole class name, so EditorView passes. UI elements may be one word (Button becomes &lt;x-button&gt;).</td></tr>
+  <tr><td><a href="templates.html#BLD-5"><code>BLD-5</code></a></td><td>A binding the renderer cannot handle, such as one in element position (&lt;p ${x}&gt;) or inside &lt;script&gt;, &lt;style&gt;, &lt;textarea&gt; or &lt;title&gt;, is a build error naming its file and line.</td></tr>
+</table>
+<h2 id="EL">Elements and props <code>EL</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="first-element.html#EL-1"><code>EL-1</code></a></td><td>Each key of the props type P becomes a property of the element. Setting it re-renders what read it.</td></tr>
+  <tr><td><a href="first-element.html#EL-2"><code>EL-2</code></a></td><td>A prop of type string, number or boolean also becomes an observed attribute, named in kebab case (maxLength is max-length). A number attribute is read with Number(); a boolean one is true when present. Removing a string or number attribute sets the prop to undefined. Props of any other type are properties only.</td></tr>
+  <tr><td><a href="first-element.html#EL-3"><code>EL-3</code></a></td><td>Props set on an element before its class is defined (an element created by a parent's template while its module is still loading) are kept and applied when it upgrades, before its first render.</td></tr>
+  <tr><td><a href="first-element.html#EL-4"><code>EL-4</code></a></td><td>The first render happens when the element connects, once all its attributes are present. A UI element renders again whenever a prop it read changes.</td></tr>
+  <tr><td><a href="first-element.html#EL-5"><code>EL-5</code></a></td><td>Fields declared on a component class are observable, as on any class the plugin scans (RX-1): assigning one updates what its templates read from it.</td></tr>
+  <tr><td><a href="first-element.html#EL-6"><code>EL-6</code></a></td><td>The tag is the class name in kebab case after the plugin's tagPrefix (default x). A trailing View or Element is left out, since it says what kind of class it is, not what it draws: TodoListView and TodoList both become &lt;x-todo-list&gt;.</td></tr>
+  <tr><td><a href="first-element.html#EL-7"><code>EL-7</code></a></td><td>The tag is written into the class at build time, before any minifier runs, so a mangled class name in a release build does not change it. static tag = "…" on the class overrides the derived name.</td></tr>
+  <tr><td><a href="first-element.html#EL-8"><code>EL-8</code></a></td><td>Without static shadow, a component renders into its own children (light DOM). With it, the component renders into a shadow root; see Shadow DOM.</td></tr>
+</table>
+<h2 id="TPL">Templates <code>TPL</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="templates.html#TPL-1"><code>TPL-1</code></a></td><td>Text in a child part is always escaped. A string never becomes markup; only unsafeHTML and unsafeSVG insert markup.</td></tr>
+  <tr><td><a href="templates.html#TPL-2"><code>TPL-2</code></a></td><td>null, undefined and false in a child part render nothing. In an attribute part, null and undefined remove the attribute.</td></tr>
+  <tr><td><a href="templates.html#TPL-3"><code>TPL-3</code></a></td><td>.value, .checked and .selected are compared against what the element holds now, not against what was rendered last, so a value the user typed is never overwritten by an unchanged one and the caret never jumps.</td></tr>
+  <tr><td><a href="templates.html#TPL-4"><code>TPL-4</code></a></td><td>ref is reserved: it is never written to the DOM as an attribute.</td></tr>
+  <tr><td><a href="templates.html#TPL-5"><code>TPL-5</code></a></td><td>Whitespace-only text with a line break at the start and the end of a template is left out of the DOM, as is whitespace between the rows and cells of a table and the options of a &lt;select&gt;. Whitespace elsewhere is kept, since between inline elements it renders as a space.</td></tr>
+  <tr><td><a href="templates.html#TPL-6"><code>TPL-6</code></a></td><td>In a handler, e.currentTarget is the element that has the handler, as with a native listener.</td></tr>
+  <tr><td><a href="templates.html#TPL-7"><code>TPL-7</code></a></td><td>The common bubbling events (click, dblclick, auxclick, contextmenu, input, change, submit, keydown, keyup, pointerdown, pointerup, mousedown, mouseup, focusin, focusout) are dispatched from one listener per type on the document or shadow root, as in React and Solid. A native listener on an ancestor therefore runs before a template's handler for these events. stopPropagation() in a handler stops the handlers above it. Other events get a listener on the element itself.</td></tr>
+  <tr><td><a href="templates.html#TPL-8"><code>TPL-8</code></a></td><td>What a template's event handler changes is drawn before the event ends (the handler is followed by renderNow()), so the browser paints it in the same frame.</td></tr>
+  <tr><td><a href="templates.html#TPL-9"><code>TPL-9</code></a></td><td>A @document: or @window: listener is added when its part is drawn and removed when it goes (a branch switching, the element leaving the page). Moving the element within the page keeps it.</td></tr>
+  <tr><td><a href="templates.html#TPL-10"><code>TPL-10</code></a></td><td>When a part switches from one template to another, the old one's DOM is removed and the new one's created. When a part renders the same template again, its DOM is kept and only its parts update.</td></tr>
+  <tr><td><a href="templates.html#TPL-11"><code>TPL-11</code></a></td><td>Items are matched by key, not by position. A matched item's DOM is moved, not recreated, so it keeps focus, selection, scroll position, running transitions and, for view elements, their per-element ViewModel. Only items out of order move: swapping two items moves those two.</td></tr>
+  <tr><td><a href="templates.html#TPL-12"><code>TPL-12</code></a></td><td>Each item renders in its own reactive scope: a change to what an item read updates that item only. When the list changes, items that stayed are left as they are, new keys are rendered and missing keys are removed (their elements disconnect).</td></tr>
+  <tr><td><a href="templates.html#TPL-13"><code>TPL-13</code></a></td><td>An item renders again when the template around the list renders again, and when an item rendered with its index ((t, i) =&gt; …) moves to another index.</td></tr>
+  <tr><td><a href="templates.html#TPL-14"><code>TPL-14</code></a></td><td>Keys must be unique within a list and are read without tracking, so changing an item's key in place does not reorder the list. A duplicate key is an error in development builds.</td></tr>
+  <tr><td><a href="templates.html#TPL-15"><code>TPL-15</code></a></td><td>A plain array of templates (${items.map(…)}) is matched by position and renders every item when the list changes. It is fine for short lists that are only replaced as a whole.</td></tr>
+  <tr><td><a href="templates.html#TPL-16"><code>TPL-16</code></a></td><td>A ref is set once its element is where the template puts it, in the page, so a callback ref can measure it or open a dialog. It is set to null when the element is removed by the template or when the component disconnects.</td></tr>
+  <tr><td><a href="templates.html#TPL-17"><code>TPL-17</code></a></td><td>An expression in a part that may read state is evaluated by the part itself, in its own reactive scope. When what it read changes, that part updates, without render() running again.</td></tr>
+  <tr><td><a href="templates.html#TPL-18"><code>TPL-18</code></a></td><td>What render() reads outside a part (an early return on vm.loading, a local variable computed before the template) re-runs render() when it changes. The template it returns then updates in place (TPL-10).</td></tr>
+  <tr><td><a href="templates.html#TPL-19"><code>TPL-19</code></a></td><td>A template outside the scanned sources (in a package from node_modules, say) still works: it is prepared in the browser on first use, and its component re-renders as a whole on any change it read.</td></tr>
+</table>
+<h2 id="VW">Views and ViewModels <code>VW</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="views.html#VW-1"><code>VW-1</code></a></td><td>When a view element connects, it gets its ViewModel from the container, through the DOM above it (Injection). Its first render happens once it has it.</td></tr>
+  <tr><td><a href="views.html#VW-2"><code>VW-2</code></a></td><td>A view element with no provider for its ViewModel on its path throws when it connects, naming the token and, if some view provides it elsewhere, that view's tag. The build reports the same mistake earlier (DI-5).</td></tr>
+  <tr><td><a href="views.html#VW-3"><code>VW-3</code></a></td><td>Props work as for UI elements (EL-1, EL-2), declared as the second type argument: ViewElement&lt;VM, P&gt;. render receives them as its second argument.</td></tr>
+  <tr><td><a href="views.html#VW-4"><code>VW-4</code></a></td><td>A class that implements a ViewModel interface is what the container builds when a view asks for that interface. Exactly one provided class may implement it on a view's path (DI-6).</td></tr>
+  <tr><td><a href="views.html#VW-5"><code>VW-5</code></a></td><td>A ViewModel that takes no Props is built once per overlay and shared: a view element that is moved, or removed and drawn again, gets the same instance back, so draft survives.</td></tr>
+  <tr><td><a href="views.html#VW-6"><code>VW-6</code></a></td><td>A ViewModel is a plain class: its fields are observable and its getters are cached computed values (chapter 4), with no base class. new TodoListViewModel(todos) works in a test without the framework.</td></tr>
+  <tr><td><a href="views.html#VW-7"><code>VW-7</code></a></td><td>A class that takes Props&lt;P&gt; is built once per view element that asks for it, with that element's props, and lives as long as the element. Its other dependencies are the shared instances.</td></tr>
+  <tr><td><a href="views.html#VW-8"><code>VW-8</code></a></td><td>Props are observable: when the list sets .todo again, the same ViewModel sees the new value and the row updates. No new ViewModel is built.</td></tr>
+  <tr><td><a href="views.html#VW-9"><code>VW-9</code></a></td><td>Inside repeat, a row keeps its element, and so its ViewModel, when the list is reordered (TPL-11). A removed row drops its ViewModel.</td></tr>
+  <tr><td><a href="views.html#VW-10"><code>VW-10</code></a></td><td>A view whose ViewModel is not ready when it connects draws renderLoading(waiting), then render once it is. If loading fails, it draws renderError(error, waiting) and reports the error with reportError.</td></tr>
+  <tr><td><a href="views.html#VW-11"><code>VW-11</code></a></td><td>A view without renderLoading or renderError uses the nearest view above that has one, handed the waiting view. With none on the way, it draws nothing.</td></tr>
+  <tr><td><a href="views.html#VW-12"><code>VW-12</code></a></td><td>While a server-rendered view is being hydrated, the server's markup stays in place until the ViewModel is ready; it is not replaced by the loading content.</td></tr>
+</table>
+<h2 id="RX">Reactivity <code>RX</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="reactivity.html#RX-1"><code>RX-1</code></a></td><td>Every field of a class in the scanned sources is a tracked property: reading it inside a tracking scope (a template part, render(), a getter, effect, watch) subscribes that scope, and assigning a different value (by Object.is) notifies it.</td></tr>
+  <tr><td><a href="reactivity.html#RX-2"><code>RX-2</code></a></td><td>A getter is a cached computed value per instance: it runs once, keeps its result until something it read changes, and runs again only when read after that.</td></tr>
+  <tr><td><a href="reactivity.html#RX-3"><code>RX-3</code></a></td><td>Plain objects, arrays, Maps and Sets stored in a field are observed deeply: items.push(…), todo.done = true and tags.add(…) notify what read them. Instances of other classes (another model, a Date) are stored as they are; a scanned class is observable in its own right.</td></tr>
+  <tr><td><a href="reactivity.html#RX-4"><code>RX-4</code></a></td><td>A readonly field holding a primitive can never change, so it is a plain property with no tracking cost.</td></tr>
+  <tr><td><a href="reactivity.html#RX-5"><code>RX-5</code></a></td><td>this is always the real instance, never a proxy: #private fields, arrow functions and callbacks work as usual. A class built with new in a test is observable too.</td></tr>
+  <tr><td><a href="reactivity.html#RX-6"><code>RX-6</code></a></td><td>An effect never sees a half-updated state. When a value changes, every getter that depends on it is marked stale before any effect or part runs.</td></tr>
+  <tr><td><a href="reactivity.html#RX-7"><code>RX-7</code></a></td><td>A getter whose inputs changed works its value out again once the writes are done, and notifies what read it only when the value came out different (by Object.is). A count that stays the same updates nothing that read only the count.</td></tr>
+  <tr><td><a href="reactivity.html#RX-8"><code>RX-8</code></a></td><td>Array methods that make several writes (splice, sort, reverse) notify once, when they are done. Writes inside batch(fn) are seen together once it returns.</td></tr>
+  <tr><td><a href="reactivity.html#RX-9"><code>RX-9</code></a></td><td>Updates of template parts and re-renders are queued, and the queue runs in a microtask, so several changes in one task cause one update. Each document has its own queue.</td></tr>
+  <tr><td><a href="reactivity.html#RX-10"><code>RX-10</code></a></td><td>A part updates only for what it read (TPL-17); render() runs again only for what it read outside its parts (TPL-18).</td></tr>
+  <tr><td><a href="reactivity.html#RX-11"><code>RX-11</code></a></td><td>Removing an element stops its tracking: a disconnected element never renders.</td></tr>
+  <tr><td><a href="reactivity.html#RX-12"><code>RX-12</code></a></td><td>renderNow() runs the queued updates now. Template event handlers already end with it (TPL-8).</td></tr>
+  <tr><td><a href="reactivity.html#RX-13"><code>RX-13</code></a></td><td>rendered(vm, props) (a UI element's rendered(props)) is called after the first render and after every update of the component, a whole render or one part on its own, once all the updates under way are done and the refs are set. It is handed what render was.</td></tr>
+  <tr><td><a href="reactivity.html#RX-14"><code>RX-14</code></a></td><td>rendered() tracks nothing. What it needs from the ViewModel, render should read, so a change to it draws again and calls rendered after. What it changes in observable state is drawn before the browser paints.</td></tr>
+  <tr><td><a href="reactivity.html#RX-15"><code>RX-15</code></a></td><td>effect(fn) runs fn at once and again whenever something it read changes. watch(read, onChange) runs read at once and calls onChange(value, previous) when its result changes (by Object.is); onChange is not tracked. Unlike renders, both run synchronously after the write that changed what they read (at the end of the enclosing batch, if any), not in a microtask.</td></tr>
+  <tr><td><a href="reactivity.html#RX-16"><code>RX-16</code></a></td><td>effect and watch made in the synchronous part of a model's start() belong to the model and are disposed when it stops (LC-7).</td></tr>
+  <tr><td><a href="reactivity.html#RX-17"><code>RX-17</code></a></td><td>selector(source) returns isSelected(key), true for the key source() returns. When the source changes from one key to another, only what asked about those two keys is notified, however many asked.</td></tr>
+  <tr><td><a href="reactivity.html#RX-18"><code>RX-18</code></a></td><td>Plain objects handed to the framework as stand-ins (a story's vm, a fake, a provide value, a function's result in a services file) are made observable in place. A mock the framework never sees, such as an object inside a mock ViewModel that a test changes, is made observable with mock({…}) from @earkeep/framework/testing.</td></tr>
+</table>
+<h2 id="DI">Services and the container <code>DI</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="services.html#DI-1"><code>DI-1</code></a></td><td>A class is built by calling its constructor; each constructor parameter is resolved by its type. A function is called with its parameters resolved the same way; its return type is the token it provides, and a plain object it returns is made observable.</td></tr>
+  <tr><td><a href="services.html#DI-2"><code>DI-2</code></a></td><td>A constructor parameter may be a class or an interface (injected), Props&lt;P&gt; (VW-7), Lazy&lt;T&gt;, Factory&lt;T, P&gt; or Started&lt;T&gt;. A parameter nothing can resolve, such as a string, is a build error.</td></tr>
+  <tr><td><a href="services.html#DI-3"><code>DI-3</code></a></td><td>A services file exports nothing but services and types. Views and ViewModels never import it; the view that provides it loads it.</td></tr>
+  <tr><td><a href="services.html#DI-4"><code>DI-4</code></a></td><td>Every view element has a @container declaration. A view without one is a build error naming what to add.</td></tr>
+  <tr><td><a href="services.html#DI-5"><code>DI-5</code></a></td><td>Needs must be exactly what the view takes from above. A missing entry, an unused entry (with the chain to the element that would need it), and a need nothing on the path provides are build errors.</td></tr>
+  <tr><td><a href="services.html#DI-6"><code>DI-6</code></a></td><td>Two provided services that fit one need, and a service exported by two services files that do not nest, are build errors.</td></tr>
+  <tr><td><a href="services.html#DI-7"><code>DI-7</code></a></td><td>A dependency cycle is a build error showing the whole chain and suggesting where a Lazy would break it.</td></tr>
+  <tr><td><a href="services.html#DI-8"><code>DI-8</code></a></td><td>The decorator is types only: the plugin erases it and its import. tsc checks what it can see (each provided service's parameters are met); the plugin checks the rest, including the views in templates.</td></tr>
+  <tr><td><a href="services.html#DI-9"><code>DI-9</code></a></td><td>A view that provides something gets an overlay when it connects, and loads its services files then. The overlay is disposed when the view disconnects, a moment later, and is kept if the view is put back in the page in between (moving it keeps its services).</td></tr>
+  <tr><td><a href="services.html#DI-10"><code>DI-10</code></a></td><td>A service is built on first use, once per overlay, in the overlay of the nearest view above the asker that provides it. Its own dependencies are resolved from that overlay upward.</td></tr>
+  <tr><td><a href="services.html#DI-11"><code>DI-11</code></a></td><td>A service that takes Props is held by the view that asked, not by the providing overlay: each row gets its own, and it goes with its row (VW-7). A service shared by several views must not take Props; it reads what it needs from another service.</td></tr>
+  <tr><td><a href="services.html#DI-12"><code>DI-12</code></a></td><td>A second overlay of the same view (the editor opened again) reuses the services modules the first one loaded, so it is ready at once, with no loading content. Its instances are new.</td></tr>
+  <tr><td><a href="services.html#DI-13"><code>DI-13</code></a></td><td>An InjectEvent is synchronous, bubbling and composed. The nearest element above the requester (or the requester itself) that holds the token answers it and stops it; others let it bubble on.</td></tr>
+  <tr><td><a href="services.html#DI-14"><code>DI-14</code></a></td><td>An overlay whose services are loaded answers with the instance. One still loading answers with a promise, and the view draws its loading content meanwhile (VW-10).</td></tr>
+  <tr><td><a href="services.html#DI-15"><code>DI-15</code></a></td><td>What a service needs and no overlay on its path builds is asked of the DOM above its overlay's view, the same way, so provide() on an ancestor reaches the services of every overlay inside it.</td></tr>
+  <tr><td><a href="services.html#DI-16"><code>DI-16</code></a></td><td>provide&lt;T&gt;(host, instance) answers every request for T from inside host (and host itself) with instance, handed out as it is, a function included, until the returned dispose is called. T must be a named class or interface; called without the plugin having processed the file, it throws.</td></tr>
+  <tr><td><a href="services.html#DI-17"><code>DI-17</code></a></td><td>The root view (the element in index.html, or the class named by the plugin's root option) may need only the app's boundaries, listed in the boundaries option. A root that needs anything else is a build error.</td></tr>
+  <tr><td><a href="services.html#DI-18"><code>DI-18</code></a></td><td>provide(host, ViewClass, vm) answers the view elements of that class inside host (and host itself) with vm, or with what vm() returns each time one asks. An element answered this way does not ask the overlays above. The plugin's external option names such ViewModels, so the build wants no implementation for them: their view declares the ViewModel in its own Needs, and the views above it do not list it.</td></tr>
+  <tr><td><a href="services.html#DI-19"><code>DI-19</code></a></td><td>Lazy&lt;T&gt; resolves T on its first get(), and returns the same instance after. It does not order starts.</td></tr>
+  <tr><td><a href="services.html#DI-20"><code>DI-20</code></a></td><td>Factory&lt;T, P&gt; builds a new T on each create(props), with those props as its Props, in the overlay that provides T. Any class that takes Props&lt;P&gt; can be injected this way.</td></tr>
+  <tr><td><a href="services.html#DI-21"><code>DI-21</code></a></td><td>Started&lt;T&gt; gives the instance and a promise that settles with its start(), rejecting if it fails (LC-3).</td></tr>
+  <tr><td><a href="services.html#DI-22"><code>DI-22</code></a></td><td>A class with static eager = true is built and started as soon as its overlay is ready, though nothing asks for it.</td></tr>
+</table>
+<h2 id="LC">Lifecycle <code>LC</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="lifecycle.html#LC-1"><code>LC-1</code></a></td><td>A service's start(signal) is called as soon as it is built, which is on first use, or when its overlay is ready for an eager one (DI-22).</td></tr>
+  <tr><td><a href="lifecycle.html#LC-2"><code>LC-2</code></a></td><td>Its dependencies are built, and so started, before it: its start() is called after theirs was called. It is not delayed until theirs has finished. The order comes from constructor parameters only, dependencies of dependencies included; Lazy parameters order nothing.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-3"><code>LC-3</code></a></td><td>To wait for another service's start() to finish, inject Started&lt;T&gt; and await started, which rejects if that start fails.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-4"><code>LC-4</code></a></td><td>A start() that throws or rejects is reported with reportError, naming the service (TodoModel.start() failed: …). The overlay goes on: other services are built and started as usual.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-5"><code>LC-5</code></a></td><td>Disposing an overlay first aborts the signal given to every start() it made, also while a start() is still running. Pass it to fetch and similar calls, so a load for an editor that already closed is cancelled.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-6"><code>LC-6</code></a></td><td>Services then stop in the reverse order they were built, one at a time, each stop() awaited before the next. A service therefore stops before the services it depends on, and can still use them while cleaning up. stop() is called only on services whose start() was called; a stop() that throws is reported, and the rest still stop.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-7"><code>LC-7</code></a></td><td>watch and effect made in the synchronous part of a service's start() (before its first await) belong to it and are disposed as it stops, before its stop(). Those made after an await return a dispose function to call in stop().</td></tr>
+  <tr><td><a href="lifecycle.html#LC-8"><code>LC-8</code></a></td><td>After stopping, the overlay drops its instances. A view connecting later gets a new overlay with new instances. Disposing a nested overlay never stops services of the overlays above it.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-9"><code>LC-9</code></a></td><td>A view removed before its services finished loading builds nothing and starts nothing.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-10"><code>LC-10</code></a></td><td>An element that is moved within the page (disconnected and connected again in the same task) keeps its ViewModel, its overlay, its DOM and its state. Teardown happens a microtask after a disconnect, and only if the element is still out of the page.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-11"><code>LC-11</code></a></td><td>When descendants connect before their ancestors (some DOM implementations do), a component waits for the nearest component above to set itself up first, then connects in document order.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-12"><code>LC-12</code></a></td><td>OnConnect.connected() is called on a ViewModel when the first view element using it connects, and OnDisconnect.disconnected() after the last one disconnects. For a per-element ViewModel, first and last are the same element.</td></tr>
+</table>
+<h2 id="SL">Slots and shadow DOM <code>SL</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="composition.html#SL-1"><code>SL-1</code></a></td><td>The children an element is given (in markup, by a parent's template, or appended later) are assigned as a shadow root assigns them: one with slot="name" to the first slot of that name, any other to the first slot without a name. The slot a child goes to is read from its own slot attribute.</td></tr>
+  <tr><td><a href="composition.html#SL-2"><code>SL-2</code></a></td><td>A slot given nothing shows its own children, its fallback. A given child no slot takes is held out of the page.</td></tr>
+  <tr><td><a href="composition.html#SL-3"><code>SL-3</code></a></td><td>A drawn slot leaves no element in the page: what it shows (the assigned nodes, or its fallback) becomes the container's own children, between two comment markers. .body &gt; p matches a given &lt;p&gt;.</td></tr>
+  <tr><td><a href="composition.html#SL-4"><code>SL-4</code></a></td><td>Given nodes move, never copy. A parent template's parts among them keep updating where the slots put them, and a slot drawn again (its condition true again) gets the same nodes back. A focused control a slot moves keeps the focus, and a slot filled again moves only what is out of place.</td></tr>
+  <tr><td><a href="composition.html#SL-5"><code>SL-5</code></a></td><td>The &lt;slot&gt; element is kept out of the page as the slot's handle; take it with a ref. slotchange is dispatched on it when what is assigned changes, and assignedNodes(slot) answers what is, standing in for the native method, which answers only in a shadow root.</td></tr>
+  <tr><td><a href="composition.html#SL-6"><code>SL-6</code></a></td><td>A slot belongs to the element whose template drew it. An element may pass its own &lt;slot&gt; on among another element's children (re-projection): its markers and content then go, together, where the other element's slots put them.</td></tr>
+  <tr><td><a href="composition.html#SL-7"><code>SL-7</code></a></td><td>An element whose templates draw no &lt;slot&gt; leaves its given children as they are, after its rendered content.</td></tr>
+  <tr><td><a href="composition.html#SL-8"><code>SL-8</code></a></td><td>With static shadow, the component attaches a shadow root (true means { mode: "open" }) and renders into it; static styles are adopted by it. Native slots apply there.</td></tr>
+  <tr><td><a href="composition.html#SL-9"><code>SL-9</code></a></td><td>Injection and delegated events work the same in a shadow root: InjectEvent is composed, and events are delegated to the shadow root the element's template lives in.</td></tr>
+  <tr><td><a href="composition.html#SL-10"><code>SL-10</code></a></td><td>A declarative shadow root from a server render (&lt;template shadowrootmode&gt;), closed ones included, is kept and hydrated rather than attached again (SSR-9).</td></tr>
+</table>
+<h2 id="GAL">Gallery and stories <code>GAL</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="gallery.html#GAL-1"><code>GAL-1</code></a></td><td>Every *.stories.ts file (the plugin's stories glob) is collected into the gallery. Its default export is the meta; each named export is a story.</td></tr>
+  <tr><td><a href="gallery.html#GAL-2"><code>GAL-2</code></a></td><td>A vm story renders the view over that mock, made observable (RX-18), so interacting with the story works. vm may be a function that builds the mock for each mount.</td></tr>
+  <tr><td><a href="gallery.html#GAL-3"><code>GAL-3</code></a></td><td>A child view element inside a story gets its ViewModel from the story's nested, built from the child's props. With none given, it falls back to the first story of its own stories module.</td></tr>
+  <tr><td><a href="gallery.html#GAL-4"><code>GAL-4</code></a></td><td>A story(View, { real, fakes, services }) story runs the real services listed, with fakes for the rest (TST-3), and starts them before rendering. Its layout defaults to fullscreen.</td></tr>
+  <tr><td><a href="gallery.html#GAL-5"><code>GAL-5</code></a></td><td>Stories are type checked against the interface: when the interface changes, every story that no longer matches fails to compile.</td></tr>
+  <tr><td><a href="gallery.html#GAL-6"><code>GAL-6</code></a></td><td>A story with variantOf is shown next to the named story in a labelled "versions" set, rendered with its own component if it has one. To adopt the winner, move its code into the base component and delete the variant. It is a cheap way for an agent to offer alternatives.</td></tr>
+  <tr><td><a href="gallery.html#GAL-7"><code>GAL-7</code></a></td><td>The gallery opens on an index of every canvas, grouped by the first segment of the title (Components, Screens), sorted by rank (default 0, lower first), then alphabetically.</td></tr>
+  <tr><td><a href="gallery.html#GAL-8"><code>GAL-8</code></a></td><td>Each stories module is one canvas, and only the open canvas is mounted. It is a pannable, zoomable grid that never wraps: each entry of rows is a row, its stories left to right. Unlisted stories collect in a trailing "Other" row. Without rows, stories follow order, else they are alphabetical.</td></tr>
+  <tr><td><a href="gallery.html#GAL-9"><code>GAL-9</code></a></td><td>Layouts: inline (default) hugs the content; fullscreen fills a window-sized frame; page lays out at pageWidth and grows to the content's height. frameSize overrides the size.</td></tr>
+  <tr><td><a href="gallery.html#GAL-10"><code>GAL-10</code></a></td><td>Stories render on the page itself, with no iframes. Viewport units in css stylesheets become container units of the frame, and showModal() shows a dialog over its frame. Viewport units in global stylesheets are not rewritten.</td></tr>
+  <tr><td><a href="gallery.html#GAL-11"><code>GAL-11</code></a></td><td>A frame ignores input until it is entered with a double click, and Esc leaves it, so a story that focuses a field never takes over the canvas shortcuts.</td></tr>
+  <tr><td><a href="gallery.html#GAL-12"><code>GAL-12</code></a></td><td>Every frame is drawn as the picks say, each a data-* attribute on the frame: theme by default, plus the plugin's gallery.picks (such as platform: ["macos", "windows"]). Style by [data-platform="windows"] on any ancestor, not only html, so the styles apply inside frames.</td></tr>
+  <tr><td><a href="gallery.html#GAL-13"><code>GAL-13</code></a></td><td>?canvas=&lt;title&gt; opens a canvas; ?story=&lt;title&gt;/&lt;name&gt; renders one story alone with no controls. Each pick is a parameter too (&amp;theme=dark). A ?story= page sets &lt;html data-earkeep-story="ready"&gt; once the story has settled.</td></tr>
+  <tr><td><a href="gallery.html#GAL-14"><code>GAL-14</code></a></td><td>The folder (gallery.annotations, default .earkeep) is the whole state: a file is an open comment, and deleting the file resolves it. Resolving a pin on the canvas deletes its file. There is no index and no status field.</td></tr>
+  <tr><td><a href="gallery.html#GAL-15"><code>GAL-15</code></a></td><td>The dev server watches the folder, so a pin appears or disappears on the canvas as soon as its file is added or deleted.</td></tr>
+  <tr><td><a href="gallery.html#GAL-16"><code>GAL-16</code></a></td><td>The metadata comment is for the canvas (a locator to find the element again, and a fallback point). The body repeats it in prose for an agent. Component lists the custom elements around the element, innermost first; the first view element is usually the template to edit. Shown as is the picks the frame was drawn with.</td></tr>
+</table>
+<h2 id="TST">Testing <code>TST</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="testing.html#TST-1"><code>TST-1</code></a></td><td>fake&lt;T&gt;(value) names an interface through the plugin (the type argument becomes its token). fake(original, replacement) replaces a class or function with a value, or with a class that is built with the needs it has.</td></tr>
+  <tr><td><a href="testing.html#TST-2"><code>TST-2</code></a></td><td>Real services a view in the tree provides are built in that view's overlay; the rest in the test's own overlay, which starts and stops them. get(ClassOrToken) reads what the tree built; settle() waits for services to load and start and for the renders they cause; dispose() removes the tree and stops its services.</td></tr>
+  <tr><td><a href="testing.html#TST-3"><code>TST-3</code></a></td><td>Everything the view reaches must be real or faked. What is missing is an error naming the chain from the view and the production provider. An own entry nothing reaches, and the same service in a test's own real and fakes, are errors too. Entries of testServices are trimmed to what is reached, so a shared set may list more than one test needs. An own entry wins over a shared one.</td></tr>
+  <tr><td><a href="testing.html#TST-4"><code>TST-4</code></a></td><td>container(View, entries) builds without the DOM and returns at once; mount(View, entries, parent?) puts the view in the page (default document.body), sets entries.props on it, and resolves once it has settled.</td></tr>
+  <tr><td><a href="testing.html#TST-5"><code>TST-5</code></a></td><td>composeStories(module) returns one function per story, which mounts it as the gallery would and resolves with its element.</td></tr>
+  <tr><td><a href="testing.html#TST-6"><code>TST-6</code></a></td><td>flush() resolves once the pending re-renders have run. mock(object) makes a plain object observable in place (RX-18).</td></tr>
+</table>
+<h2 id="SSR">Server-side rendering <code>SSR</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="ssr.html#SSR-1"><code>SSR-1</code></a></td><td>The handler forwards each request to the upstream (an origin, or a fetcher such as a Workers service binding). An HTML response is rendered; every other response passes through unchanged. It sends Link: preload headers for the page's module scripts and stylesheets.</td></tr>
+  <tr><td><a href="ssr.html#SSR-2"><code>SSR-2</code></a></td><td>The page's own requests during a render go to the upstream with the visitor's cookies, authorization, language and user agent, and an x-earkeep-render header. Requests to other hosts fail unless allowed with allowHosts.</td></tr>
+  <tr><td><a href="ssr.html#SSR-3"><code>SSR-3</code></a></td><td>A render that fails returns the page as it was sent, with the error and the path of the element it came from reported, so the browser renders it as it would without SSR. timeout (default 10000 ms) gives up on a page that never finishes.</td></tr>
+  <tr><td><a href="ssr.html#SSR-4"><code>SSR-4</code></a></td><td>The framework speaks the pending-task protocol. Each overlay announces its loading and its start()s as a pending task, and so does each element module still loading. The renderer waits until all of them are done and the renders they caused have run, including overlays that appear while the page settles.</td></tr>
+  <tr><td><a href="ssr.html#SSR-5"><code>SSR-5</code></a></td><td>After a server render, the snapshot() of every built service that has one is written as JSON into &lt;script id="earkeep-state"&gt;, keyed by its overlay's path in the element tree and its token.</td></tr>
+  <tr><td><a href="ssr.html#SSR-6"><code>SSR-6</code></a></td><td>In the browser, a service with state under its key gets restore(state) right after it is built, before its start(). start() still runs, so listeners and sockets are set up; it skips what was restored.</td></tr>
+  <tr><td><a href="ssr.html#SSR-7"><code>SSR-7</code></a></td><td>A server render leaves the comment markers of the template's child parts in the markup. A view element that connects with server-rendered children adopts them: its first render walks the existing DOM along the markers instead of creating new nodes.</td></tr>
+  <tr><td><a href="ssr.html#SSR-8"><code>SSR-8</code></a></td><td>In development, a first render that would produce different markup is reported as a hydration mismatch, naming the element.</td></tr>
+  <tr><td><a href="ssr.html#SSR-9"><code>SSR-9</code></a></td><td>Shadow roots, closed ones included, are serialized as declarative shadow DOM (&lt;template shadowrootmode&gt;), with the adopted stylesheets as &lt;style&gt; elements that the browser swaps back for the shared stylesheets when it adopts the root.</td></tr>
+  <tr><td><a href="ssr.html#SSR-10"><code>SSR-10</code></a></td><td>window, document, location, history, navigator, the storages, fetch and the timers answer for the render the calling code runs in. Each document has its own render queue, run in its own render, so an element is always drawn against its own page, even when what changed is state every page shares.</td></tr>
+  <tr><td><a href="ssr.html#SSR-11"><code>SSR-11</code></a></td><td>When a render ends, its page disconnects: its overlays stop and the timers it left are cleared.</td></tr>
+  <tr><td><a href="ssr.html#SSR-12"><code>SSR-12</code></a></td><td>isServerRender() is true while the page is being rendered on the server (the renderer marks it with &lt;html data-earkeep-render="server"&gt; before its elements upgrade), and always false in a build with serverRender: false.</td></tr>
+  <tr><td><a href="ssr.html#SSR-13"><code>SSR-13</code></a></td><td>earkeep({ serverRender: false }) leaves hydration, the state handover and the pending-task events out of the build (about a tenth of the framework). Such a build must not be prerendered or served through the renderer, and earkeepSsr() next to it is a configuration error.</td></tr>
+  <tr><td><a href="ssr.html#SSR-14"><code>SSR-14</code></a></td><td>Hot-update code is left out of every production build, and so is the template preparer when every template is compiled (TPL-19).</td></tr>
+  <tr><td><a href="ssr.html#SSR-15"><code>SSR-15</code></a></td><td>An element whose module is not loaded yet renders empty the first time, then upgrades in place when its module arrives. Code that reaches into a child right after rendering (a method through a ref in rendered()) may find it not upgraded yet.</td></tr>
+  <tr><td><a href="ssr.html#SSR-16"><code>SSR-16</code></a></td><td>Props and the element's own accessors (a select's .options, then .value) set before the upgrade are set again through the class after it, in the order they were set, before it first renders (EL-3).</td></tr>
+  <tr><td><a href="ssr.html#SSR-17"><code>SSR-17</code></a></td><td>Code that creates an element by tag imports its module itself (await import("./SettingsView")), as with any custom element. A server render waits for the element modules it starts loading (SSR-4).</td></tr>
+</table>
+<h2 id="HMR">Hot module replacement <code>HMR</code></h2>
+<table>
+  <tr><th>ID</th><th>Rule</th></tr>
+  <tr><td><a href="tooling.html#HMR-1"><code>HMR-1</code></a></td><td>In the dev server, a module whose runtime exports are all scanned classes (components, ViewModels, models) updates in place: the class already in use gets the new methods, getters, render() and static styles, and every live element renders again. Instances keep their state.</td></tr>
+  <tr><td><a href="tooling.html#HMR-2"><code>HMR-2</code></a></td><td>Templates that did not change keep their DOM through a hot update, so a half-typed input survives an edit of a sibling template.</td></tr>
+  <tr><td><a href="tooling.html#HMR-3"><code>HMR-3</code></a></td><td>The page reloads instead when an edit changes what live instances cannot pick up: a constructor, a field initializer or a base class; a class with #private members (a method reading this.#x only works on instances of the class that declared it); the wiring (what a view provides, a constructor parameter type, a ViewModel token, props, a tag); a services file; or a source file added or removed.</td></tr>
+</table>
+<!-- spec:end -->
+
+</main>
+</div>
+</body>
+</html>

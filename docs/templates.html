@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Templates · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 2</p>
+<h1>Templates</h1>
+<p class="lead">A component's <code>render()</code> returns an <code>html</code> template. The syntax is lit-html's; the renderer underneath is the framework's own, compiled at build time and updated part by part.</p>
+
+<h2 id="syntax">Bindings</h2>
+<p>A template is a tagged template literal. Each <code>${…}</code> is a <b>part</b>: a hole in the markup that the renderer fills, and later updates on its own. Where the hole sits decides what it does:</p>
+<table>
+  <tr><th>Syntax</th><th>Meaning</th></tr>
+  <tr><td><code>${value}</code></td><td>Child content: text (always escaped), a nested template, an array of templates, or nothing</td></tr>
+  <tr><td><code>attr=${v}</code></td><td>Sets an attribute; <code>class="a ${b}"</code> interpolates into it</td></tr>
+  <tr><td><code>.prop=${v}</code></td><td>Sets a property: use it to pass objects, and to set props of a component</td></tr>
+  <tr><td><code>?attr=${bool}</code></td><td>Adds or removes a boolean attribute</td></tr>
+  <tr><td><code>@event=${fn}</code></td><td>Handles an event on the element</td></tr>
+  <tr><td><code>@document:event=${fn}</code>, <code>@window:event=${fn}</code></td><td>Handles an event on the element's document or window while the element is drawn</td></tr>
+  <tr><td><code>ref=${r}</code></td><td>Gives code the element (see <a href="#refs">Refs</a>)</td></tr>
+</table>
+<pre><code>render(vm: TodoListViewModel) {
+  return html`
+    &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
+      &lt;input .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
+      &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
+    &lt;/form&gt;
+    &lt;p class="count ${vm.remaining ? "" : "done"}"&gt;${vm.remaining} left&lt;/p&gt;
+  `;
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="TPL-1"><a class="id" href="#TPL-1">TPL-1</a>Text in a child part is always escaped. A string never becomes markup; only <a href="#unsafe"><code>unsafeHTML</code></a> and <code>unsafeSVG</code> insert markup.</li>
+  <li class="rule" id="TPL-2"><a class="id" href="#TPL-2">TPL-2</a><code>null</code>, <code>undefined</code> and <code>false</code> in a child part render nothing. In an attribute part, <code>null</code> and <code>undefined</code> remove the attribute.</li>
+  <li class="rule" id="TPL-3"><a class="id" href="#TPL-3">TPL-3</a><code>.value</code>, <code>.checked</code> and <code>.selected</code> are compared against what the element holds now, not against what was rendered last, so a value the user typed is never overwritten by an unchanged one and the caret never jumps.</li>
+  <li class="rule" id="TPL-4"><a class="id" href="#TPL-4">TPL-4</a><code>ref</code> is reserved: it is never written to the DOM as an attribute.</li>
+  <li class="rule" id="TPL-5"><a class="id" href="#TPL-5">TPL-5</a>Whitespace-only text with a line break at the start and the end of a template is left out of the DOM, as is whitespace between the rows and cells of a table and the options of a <code>&lt;select&gt;</code>. Whitespace elsewhere is kept, since between inline elements it renders as a space.</li>
+  <li class="rule" id="BLD-5"><a class="id" href="#BLD-5">BLD-5</a>A binding the renderer cannot handle, such as one in element position (<code>&lt;p ${x}&gt;</code>) or inside <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, <code>&lt;textarea&gt;</code> or <code>&lt;title&gt;</code>, is a build error naming its file and line.</li>
+</ul>
+
+<h2 id="events">Events</h2>
+<p><code>@click=${fn}</code> calls <code>fn(event)</code>. Use an arrow function, so <code>this</code> is the component.</p>
+<ul class="rules">
+  <li class="rule" id="TPL-6"><a class="id" href="#TPL-6">TPL-6</a>In a handler, <code>e.currentTarget</code> is the element that has the handler, as with a native listener.</li>
+  <li class="rule" id="TPL-7"><a class="id" href="#TPL-7">TPL-7</a>The common bubbling events (<code>click</code>, <code>dblclick</code>, <code>auxclick</code>, <code>contextmenu</code>, <code>input</code>, <code>change</code>, <code>submit</code>, <code>keydown</code>, <code>keyup</code>, <code>pointerdown</code>, <code>pointerup</code>, <code>mousedown</code>, <code>mouseup</code>, <code>focusin</code>, <code>focusout</code>) are dispatched from one listener per type on the document or shadow root, as in React and Solid. A native listener on an ancestor therefore runs before a template's handler for these events. <code>stopPropagation()</code> in a handler stops the handlers above it. Other events get a listener on the element itself.</li>
+  <li class="rule" id="TPL-8"><a class="id" href="#TPL-8">TPL-8</a>What a template's event handler changes is drawn before the event ends (the handler is followed by <a href="reactivity.html#RX-12"><code>renderNow()</code></a>), so the browser paints it in the same frame.</li>
+  <li class="rule" id="TPL-9"><a class="id" href="#TPL-9">TPL-9</a>A <code>@document:</code> or <code>@window:</code> listener is added when its part is drawn and removed when it goes (a branch switching, the element leaving the page). Moving the element within the page keeps it.</li>
+</ul>
+<p>Use <code>@document:</code> in place of a listener added in <code>connectedCallback</code> and removed in <code>disconnectedCallback</code>. Put it on the element that is drawn while it should listen, so a menu listens for a press outside only while its panel is open:</p>
+<pre><code>${vm.open ? html`&lt;div class="panel" @document:pointerdown=${() =&gt; vm.close()}&gt;…&lt;/div&gt;` : null}</code></pre>
+
+<h2 id="conditions">Conditions</h2>
+<p>There is no helper for conditions. Use <code>?:</code>, <code>&amp;&amp;</code>, or an early <code>return</code>:</p>
+<pre><code>render(vm: TodoListViewModel) {
+  if (vm.loading) return html`&lt;p&gt;Loading…&lt;/p&gt;`;
+  return html`
+    ${vm.error ? html`&lt;p class="error"&gt;${vm.error}&lt;/p&gt;` : null}
+    &lt;x-todo-table&gt;&lt;/x-todo-table&gt;
+  `;
+}</code></pre>
+<p>For a switch over a string or enum value, such as a status or a tab, there is <code>choose(value, cases, fallback?)</code>:</p>
+<pre><code>${choose(vm.filter, {
+  all: () =&gt; html`${vm.total} todos`,
+  active: () =&gt; html`${vm.remaining} left`,
+  done: () =&gt; html`${vm.completed} done`,
+})}</code></pre>
+<p class="rule" id="TPL-10"><a class="id" href="#TPL-10">TPL-10</a>When a part switches from one template to another, the old one's DOM is removed and the new one's created. When a part renders the same template again, its DOM is kept and only its parts update.</p>
+
+<h2 id="lists">Lists</h2>
+<p>Render a list with <code>repeat(items, key, render)</code>. Each item keeps its DOM by key:</p>
+<pre><code>&lt;ul&gt;
+  ${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`&lt;li&gt;&lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;&lt;/li&gt;`)}
+&lt;/ul&gt;</code></pre>
+<ul class="rules">
+  <li class="rule" id="TPL-11"><a class="id" href="#TPL-11">TPL-11</a>Items are matched by key, not by position. A matched item's DOM is moved, not recreated, so it keeps focus, selection, scroll position, running transitions and, for view elements, their per-element ViewModel. Only items out of order move: swapping two items moves those two.</li>
+  <li class="rule" id="TPL-12"><a class="id" href="#TPL-12">TPL-12</a>Each item renders in its own reactive scope: a change to what an item read updates that item only. When the list changes, items that stayed are left as they are, new keys are rendered and missing keys are removed (their elements disconnect).</li>
+  <li class="rule" id="TPL-13"><a class="id" href="#TPL-13">TPL-13</a>An item renders again when the template around the list renders again, and when an item rendered with its index (<code>(t, i) =&gt; …</code>) moves to another index.</li>
+  <li class="rule" id="TPL-14"><a class="id" href="#TPL-14">TPL-14</a>Keys must be unique within a list and are read without tracking, so changing an item's key in place does not reorder the list. A duplicate key is an error in development builds.</li>
+  <li class="rule" id="TPL-15"><a class="id" href="#TPL-15">TPL-15</a>A plain array of templates (<code>${items.map(…)}</code>) is matched by position and renders every item when the list changes. It is fine for short lists that are only replaced as a whole.</li>
+</ul>
+
+<h2 id="helpers">Helpers</h2>
+<p>A short, fixed set. Anything more belongs in the ViewModel, which already has the data in display-ready form.</p>
+<h3><code>classMap</code> and <code>styleMap</code></h3>
+<pre><code>&lt;li class=${classMap({ done: t.done, overdue: t.overdue })}&gt;
+&lt;div class="bar" style=${styleMap({ width: `${vm.progress}%`, background: vm.color ?? null })}&gt;&lt;/div&gt;</code></pre>
+<p><code>classMap</code> keeps each class whose value is truthy. <code>styleMap</code> leaves out a property that is <code>null</code> or <code>undefined</code>. Both return strings.</p>
+<h3 id="unsafe"><code>unsafeHTML</code> and <code>unsafeSVG</code></h3>
+<p>Insert markup that is already safe, such as sanitized rendered markdown. The names are deliberate: everything else is escaped. <code>unsafeSVG</code> parses its markup as SVG, for a part inside an <code>&lt;svg&gt;</code>; parsed as HTML, the shapes would be unknown elements drawn as nothing.</p>
+<pre><code>&lt;div class="description"&gt;${unsafeHTML(vm.descriptionHtml)}&lt;/div&gt;
+&lt;svg viewBox=${box}&gt;${unsafeSVG(vm.chartShapes)}&lt;/svg&gt;</code></pre>
+<h3><code>spread</code></h3>
+<p>Writes the attributes of a record, for when a template cannot name them in advance, such as the <code>data-*</code> a caller hands on. It is a ref: each render's record replaces the last one's, so an attribute it no longer names comes off. <code>true</code> writes a bare attribute; <code>false</code>, <code>null</code> and <code>undefined</code> leave it out.</p>
+<pre><code>html`&lt;li ref=${spread(attrs)} class="row"&gt;${name}&lt;/li&gt;`</code></pre>
+<h3>Your own helpers</h3>
+<p>There is no API for writing helpers. A helper is a function that returns a template, and the plugin compiles the templates inside it like any other:</p>
+<pre><code>export const icon = (name: string, label?: string) =&gt; html`
+  &lt;svg class="icon" role="img" aria-label=${label ?? ""}&gt;&lt;use href=${`/icons.svg#${name}`}&gt;&lt;/use&gt;&lt;/svg&gt;
+`;</code></pre>
+<p>There is deliberately no helper for promises (<code>until</code>, <code>async</code>): loading and error states belong in the ViewModel, where stories can show them. Markup that grows its own state or logic should become a component rather than a helper.</p>
+
+<h2 id="refs">Refs</h2>
+<p>A ref gives the component an element it rendered, for what markup cannot do: focus, measuring, or handing the element to a third-party widget. ViewModels never see refs.</p>
+<p>An object ref from <code>createRef()</code> holds the element in <code>.value</code> while it is rendered, and <code>null</code> otherwise. Use it from event handlers:</p>
+<pre><code>#input = createRef&lt;HTMLInputElement&gt;();
+
+render(vm: TodoListViewModel) {
+  return html`
+    &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.add(); this.#input.value?.focus(); }}&gt;
+      &lt;input ref=${this.#input} .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
+    &lt;/form&gt;
+  `;
+}</code></pre>
+<p>A callback ref is called with the element when it appears and with <code>null</code> when it goes. Use it to set something up and tear it down:</p>
+<pre><code>&lt;canvas ref=${(el: HTMLCanvasElement | null) =&gt; {
+  if (el) this.#chart = new Chart(el, vm.series);
+  else { this.#chart?.destroy(); this.#chart = null; }
+}}&gt;&lt;/canvas&gt;</code></pre>
+<ul class="rules">
+  <li class="rule" id="TPL-16"><a class="id" href="#TPL-16">TPL-16</a>A ref is set once its element is where the template puts it, in the page, so a callback ref can measure it or open a dialog. It is set to <code>null</code> when the element is removed by the template or when the component disconnects.</li>
+</ul>
+<p>For DOM work after every render, such as placing a popover, there is the <a href="reactivity.html#rendered"><code>rendered()</code></a> hook.</p>
+
+<h2 id="css">Styles</h2>
+<p><code>css</code> makes a constructable stylesheet, used with <a href="composition.html#shadow-dom">shadow DOM</a> (<code>static styles</code>). Light-DOM components are styled by ordinary stylesheets scoped with the tag name.</p>
+
+<h2 id="compiled">How templates are compiled</h2>
+<p>You write templates as if they were evaluated on every render. In fact the plugin prepares each one at build time, and the page updates only the parts that read something that changed. You rarely need to think about it, but it explains two rules worth knowing:</p>
+<ul class="rules">
+  <li class="rule" id="TPL-17"><a class="id" href="#TPL-17">TPL-17</a>An expression in a part that may read state is evaluated by the part itself, in its own reactive scope. When what it read changes, that part updates, without <code>render()</code> running again.</li>
+  <li class="rule" id="TPL-18"><a class="id" href="#TPL-18">TPL-18</a>What <code>render()</code> reads outside a part (an early <code>return</code> on <code>vm.loading</code>, a local variable computed before the template) re-runs <code>render()</code> when it changes. The template it returns then updates in place (<a href="#TPL-10">TPL-10</a>).</li>
+  <li class="rule" id="TPL-19"><a class="id" href="#TPL-19">TPL-19</a>A template outside the scanned sources (in a package from <code>node_modules</code>, say) still works: it is prepared in the browser on first use, and its component re-renders as a whole on any change it read.</li>
+</ul>
+<details class="impl">
+  <summary>Under the hood: what a compiled template looks like</summary>
+  <p>The plugin finds each <code>html`…`</code> whose tag is the framework's <code>html</code>, parses the markup with parse5 (the parser the HTML standard describes, so the result matches what the browser would build) and hoists the result to the top of the module. For <code>TodoList</code>'s form it writes:</p>
+<pre><code>const __ekT1 = __ekCompiled(
+  "&lt;form&gt;\n  &lt;input&gt;\n  &lt;button&gt;Add&lt;/button&gt;\n&lt;/form&gt;&lt;ul&gt;&lt;!--[--&gt;&lt;!--]--&gt;&lt;/ul&gt;&lt;p class=\"remaining\"&gt;&lt;!--[--&gt;&lt;!--]--&gt; left&lt;/p&gt;",
+  [
+    [0, 0, [0],    "@submit",   ["", ""]],   <span class="c">// [walk index, value index, path, binding name, static strings]</span>
+    [1, 1, [0, 1], "ref",       ["", ""]],
+    [1, 2, [0, 1], ".value",    ["", ""]],
+    [1, 3, [0, 1], "@input",    ["", ""]],
+    [2, 4, [0, 3], "?disabled", ["", ""]],
+    [4, 5, [2, 1]],                          <span class="c">// a child part: the start marker's path</span>
+    [7, 6, [4, 0]],
+  ],
+  0,                                         <span class="c">// 1 when the markup is one root element</span>
+  [0, 1, 1, 0, 1, 1, 1],                     <span class="c">// which values are thunks</span>
+  { "x-todo-item": () =&gt; import("/src/todos/TodoItem.ts") },   <span class="c">// lazy element loaders</span>
+);
+
+render(vm) {
+  if (vm.loading) return __ekHtml(__ekT0, []);
+  return __ekHtml(__ekT1, [
+    (e) =&gt; { e.preventDefault(); vm.add(); this.#input.value?.focus(); },   <span class="c">// passed as is</span>
+    () =&gt; this.#input,
+    () =&gt; vm.draft,                                                            <span class="c">// a thunk</span>
+    (e) =&gt; (vm.draft = e.target.value),
+    () =&gt; !vm.draft,
+    () =&gt; repeat(vm.items, (t) =&gt; t.id, (t) =&gt; __ekHtml(__ekT2, [t])),
+    () =&gt; vm.remaining,
+  ]);
+}</code></pre>
+  <ul>
+    <li><b>Clean markup.</b> The binding attributes are gone from the markup; each part is a row saying which node it is on (a path of child indexes) and which values it takes. A child part becomes a pair of comment markers, <code>&lt;!--[--&gt;</code> and <code>&lt;!--]--&gt;</code>. A part that is all its element holds (<code>&lt;td&gt;${x}&lt;/td&gt;</code>) needs no markers.</li>
+    <li><b>Thunks.</b> Every expression is wrapped in <code>() =&gt; (…)</code> unless it cannot read observable state: a function (an event handler), a literal, or a bare identifier such as a local variable. That is <a href="#TPL-17">TPL-17</a>: the part calls the thunk while tracking what it reads.</li>
+    <li><b>Preparing, once.</b> On first use, <code>__ekCompiled</code>'s markup is parsed into a <code>&lt;template&gt;</code> once, an empty text node is placed after each start marker, and the result is kept. Each instance is a <code>cloneNode</code> of it, walked along the paths to find the part nodes. No markup is parsed again.</li>
+    <li><b>Parts are observers.</b> A child part or an attribute part is itself the reactive observer of its thunk (no extra object per part), so a list of a thousand rows allocates little. When a dependency changes, the part queues itself; the queue runs in a microtask (<a href="reactivity.html#RX-9">RX-9</a>).</li>
+    <li><b>Event delegation.</b> An <code>@click</code> part stores its handler on the element under a symbol and makes sure one <code>click</code> listener exists on the root (document or shadow root). That listener walks <code>event.composedPath()</code> up to the root, calls each handler it finds with <code>currentTarget</code> set, and stops at <code>cancelBubble</code>. Then it flushes pending renders (<a href="#TPL-8">TPL-8</a>).</li>
+    <li><b>Lists.</b> <code>repeat</code> matches old and new keys, then moves only the items outside a longest increasing subsequence of their old positions: the fewest moves that put the list in order.</li>
+    <li><b>Hot updates.</b> In the dev server, prepared templates are cached by their content, so after an edit a template that did not change keeps its DOM.</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>

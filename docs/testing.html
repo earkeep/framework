@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 9</p>
+<h1>Testing</h1>
+<p class="lead">Three levels, from cheapest to most complete: plain classes with <code>new</code>, a view's real services without the DOM, and mounted views. Stories double as test fixtures.</p>
+
+<h2 id="classes">Plain classes</h2>
+<p>ViewModels and models are classes, observable without the framework running (<a href="reactivity.html#RX-5">RX-5</a>), so most logic is tested with <code>new</code>:</p>
+<pre><code>const todos = new TodoModel(fakeApi);
+await todos.start(new AbortController().signal);
+const vm = new TodoListViewModel(todos);
+vm.draft = "Buy milk";
+vm.add();
+expect(vm.remaining).toBe(1);
+expect(vm.draft).toBe("");</code></pre>
+<p><code>watch</code> and <code>effect</code> work in such a test too, so a model that reacts to another can be checked the same way.</p>
+
+<h2 id="fake-by-default">Real services, fake by default</h2>
+<p>To test the wiring, build what a view reaches. A test builds <b>only what it lists</b>: <code>real</code> names services to run (a class, a function, or a whole services module); <code>fakes</code> take the place of the rest.</p>
+<pre><code>import { container, mount, fake, testServices } from "@earkeep/framework/testing";
+import * as app from "./TodoApp.services";
+
+const shared = testServices({ real: [app], fakes: [fake&lt;TodoApi&gt;(fakeApi)] });
+
+it("loads the todos", async () =&gt; {
+  const tree = container(TodoApp, { services: [shared] });   <span class="c">// no DOM views</span>
+  await tree.settle();
+  expect(tree.get(TodoModel).items).toHaveLength(1);
+  tree.dispose();
+});
+
+it("lists the todos", async () =&gt; {
+  const { element, dispose } = await mount(TodoList, {
+    services: [shared],
+    fakes: [fake&lt;TodoApi&gt;({ list: async () =&gt; [{ id: "1", title: "Read", done: false }] })],   <span class="c">// an own entry wins</span>
+  });
+  expect(element.textContent).toContain("Read");
+  dispose();
+});</code></pre>
+<ul class="rules">
+  <li class="rule" id="TST-1"><a class="id" href="#TST-1">TST-1</a><code>fake&lt;T&gt;(value)</code> names an interface through the plugin (the type argument becomes its token). <code>fake(original, replacement)</code> replaces a class or function with a value, or with a class that is built with the needs it has.</li>
+  <li class="rule" id="TST-2"><a class="id" href="#TST-2">TST-2</a>Real services a view in the tree provides are built in that view's overlay; the rest in the test's own overlay, which starts and stops them. <code>get(ClassOrToken)</code> reads what the tree built; <code>settle()</code> waits for services to load and start and for the renders they cause; <code>dispose()</code> removes the tree and stops its services.</li>
+  <li class="rule" id="TST-3"><a class="id" href="#TST-3">TST-3</a>Everything the view reaches must be real or faked. What is missing is an error naming the chain from the view and the production provider. An own entry nothing reaches, and the same service in a test's own <code>real</code> and <code>fakes</code>, are errors too. Entries of <code>testServices</code> are trimmed to what is reached, so a shared set may list more than one test needs. An own entry wins over a shared one.</li>
+  <li class="rule" id="TST-4"><a class="id" href="#TST-4">TST-4</a><code>container(View, entries)</code> builds without the DOM and returns at once; <code>mount(View, entries, parent?)</code> puts the view in the page (default <code>document.body</code>), sets <code>entries.props</code> on it, and resolves once it has settled.</li>
+</ul>
+<p>The reach is computed from the plugin's manifest, which is why tests must run through Vite (Vitest) with the plugin.</p>
+
+<h2 id="stories">Stories in tests</h2>
+<pre><code>import { composeStories, flush } from "@earkeep/framework/testing";
+import * as stories from "./TodoList.stories";
+
+const { WithItems, FromApi } = composeStories(stories);
+
+expect((await WithItems()).querySelectorAll("x-todo-item")).toHaveLength(2);
+expect((await FromApi()).textContent).toContain("From the fake API");</code></pre>
+<ul class="rules">
+  <li class="rule" id="TST-5"><a class="id" href="#TST-5">TST-5</a><code>composeStories(module)</code> returns one function per story, which mounts it as the gallery would and resolves with its element.</li>
+  <li class="rule" id="TST-6"><a class="id" href="#TST-6">TST-6</a><code>flush()</code> resolves once the pending re-renders have run. <code>mock(object)</code> makes a plain object observable in place (<a href="reactivity.html#RX-18">RX-18</a>).</li>
+</ul>
+
+<h2 id="browser">Which environment</h2>
+<p>Logic, wiring and most rendering run in a DOM emulation such as happy-dom. Anything that depends on real browser behavior (focus, selection, <code>beforeinput</code>, layout, the top layer of dialogs) belongs in a browser test, Vitest's browser mode with Playwright, as the framework's own <code>*.browser.test.ts</code> files do.</p>
+
+<details class="impl">
+  <summary>Under the hood: how a test decides what to build</summary>
+  <ul>
+    <li>The plugin generates <code>virtual:earkeep/manifest</code>: every service and view as data (tokens, dependencies, what each view provides). <code>mount</code> and <code>container</code> walk it from the view to find everything it reaches, then check each against the test's <code>real</code> and <code>fakes</code>.</li>
+    <li>The test then builds an overlay on a host element with a <em>test context</em>: for each member, the class the test made real or the fake that replaces it. A member nothing makes real is not built at all, which is how "fake by default" is enforced at runtime.</li>
+    <li>Fakes are handed out as values, made observable (<a href="reactivity.html#RX-18">RX-18</a>); a fake class takes the member's token but is built with its own constructor's needs.</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>

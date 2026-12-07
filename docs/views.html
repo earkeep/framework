@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Views and ViewModels · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 3</p>
+<h1>Views and ViewModels</h1>
+<p class="lead">A UI element draws only its props. A feature, such as a todo list that loads, adds and toggles items, is a <b>view element</b>: it draws a <b>ViewModel</b>, an interface whose implementation lives elsewhere.</p>
+
+<h2 id="three-parts">One feature, three parts</h2>
+<table>
+  <tr><th>Part</th><th>Knows about</th><th>Lives in</th></tr>
+  <tr><td>View element</td><td>the ViewModel interface, UI elements, other views</td><td><code>TodoList.ts</code></td></tr>
+  <tr><td>ViewModel interface</td><td>nothing: display-ready data and commands</td><td><code>TodoList.ts</code>, next to the view</td></tr>
+  <tr><td>ViewModel implementation</td><td>the interface, the models</td><td><code>TodoListViewModel.ts</code></td></tr>
+</table>
+<p>The split is what lets the gallery show any state with a plain object, and lets you test the logic without a DOM.</p>
+
+<h2 id="interface">The ViewModel interface</h2>
+<p>Start from what the view needs to draw and what the user can do. Nothing about where the data comes from:</p>
+<p class="file">src/todos/TodoList.ts</p>
+<pre><code>import type { Todo } from "./TodoModel";
+
+export interface TodoListViewModel {
+  readonly items: readonly Todo[];
+  readonly remaining: number;
+  readonly loading: boolean;
+  draft: string;           <span class="c">// writable: the view binds the input to it</span>
+  add(): void;
+}</code></pre>
+
+<h2 id="view">The view element</h2>
+<p>A view element extends <code>ViewElement&lt;VM&gt;</code> and implements <code>render(vm, props)</code>. It does not know which class implements the interface.</p>
+<pre><code>import { ViewElement, container, html, repeat } from "@earkeep/framework";
+import type { TodoItemViewModel } from "./TodoItem";
+
+@container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
+export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
+  render(vm: TodoListViewModel) {
+    if (vm.loading) return html`&lt;p&gt;Loading…&lt;/p&gt;`;
+    return html`
+      &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
+        &lt;input .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
+        &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
+      &lt;/form&gt;
+      &lt;ul&gt;${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`&lt;li&gt;&lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;&lt;/li&gt;`)}&lt;/ul&gt;
+      &lt;p&gt;${vm.remaining} left&lt;/p&gt;
+    `;
+  }
+}</code></pre>
+<p>The <code>@container&lt;Provides, Needs&gt;()</code> line says what the view provides and what it takes from above. Here it provides nothing and takes its own ViewModel and the one its rows use. <a href="services.html">Chapter 5</a> is about that line; for now, <code>npx earkeep needs</code> prints the right one for every view.</p>
+<ul class="rules">
+  <li class="rule" id="VW-1"><a class="id" href="#VW-1">VW-1</a>When a view element connects, it gets its ViewModel from the container, through the DOM above it (<a href="services.html#injection">Injection</a>). Its first render happens once it has it.</li>
+  <li class="rule" id="VW-2"><a class="id" href="#VW-2">VW-2</a>A view element with no provider for its ViewModel on its path throws when it connects, naming the token and, if some view provides it elsewhere, that view's tag. The build reports the same mistake earlier (<a href="services.html#DI-5">DI-5</a>).</li>
+  <li class="rule" id="VW-3"><a class="id" href="#VW-3">VW-3</a>Props work as for UI elements (<a href="first-element.html#EL-1">EL-1</a>, <a href="first-element.html#EL-2">EL-2</a>), declared as the second type argument: <code>ViewElement&lt;VM, P&gt;</code>. <code>render</code> receives them as its second argument.</li>
+</ul>
+
+<h2 id="implementation">The implementation</h2>
+<p>The implementation is a class that <code>implements</code> the interface, in its own file. There is one implementation, so file and class take the interface's name; the interface is imported under another name. It gets its dependencies through its constructor and adapts the model to what the view needs.</p>
+<p class="file">src/todos/TodoListViewModel.ts</p>
+<pre><code>import type { TodoListViewModel as ViewModel } from "./TodoList";
+import { TodoModel } from "./TodoModel";
+
+export class TodoListViewModel implements ViewModel {
+  draft = "";
+
+  constructor(private todos: TodoModel) {}
+
+  get items() { return this.todos.items; }
+  get loading() { return this.todos.loading; }
+  get remaining() { return this.items.filter((t) =&gt; !t.done).length; }
+
+  add() {
+    if (!this.draft.trim()) return;
+    this.todos.add(this.draft.trim());
+    this.draft = "";
+  }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="VW-4"><a class="id" href="#VW-4">VW-4</a>A class that <code>implements</code> a ViewModel interface is what the container builds when a view asks for that interface. Exactly one provided class may implement it on a view's path (<a href="services.html#DI-6">DI-6</a>).</li>
+  <li class="rule" id="VW-5"><a class="id" href="#VW-5">VW-5</a>A ViewModel that takes no <code>Props</code> is built once per overlay and shared: a view element that is moved, or removed and drawn again, gets the same instance back, so <code>draft</code> survives.</li>
+  <li class="rule" id="VW-6"><a class="id" href="#VW-6">VW-6</a>A ViewModel is a plain class: its fields are observable and its getters are cached computed values (<a href="reactivity.html">chapter 4</a>), with no base class. <code>new TodoListViewModel(todos)</code> works in a test without the framework.</li>
+</ul>
+
+<h2 id="model">The model</h2>
+<p>The ViewModel adapts a <b>model</b>: any class holding the app's state and the ways to change it. A model talks to the outside world through what it is given (here an API) and does its first work in <code>start()</code>, which <a href="lifecycle.html">chapter 6</a> covers.</p>
+<p class="file">src/todos/TodoModel.ts</p>
+<pre><code>import type { OnStart } from "@earkeep/framework";
+
+export interface Todo { id: string; title: string; done: boolean }
+export interface TodoApi { list(signal?: AbortSignal): Promise&lt;Todo[]&gt; }
+
+export class TodoModel implements OnStart {
+  items: Todo[] = [];
+  loading = false;
+
+  constructor(private api: TodoApi) {}   <span class="c">// no side effects here</span>
+
+  async start(signal: AbortSignal) {
+    this.loading = true;
+    this.items = await this.api.list(signal);
+    this.loading = false;
+  }
+
+  add(title: string) { this.items.push({ id: crypto.randomUUID(), title, done: false }); }
+  toggle(id: string) {
+    const todo = this.items.find((t) =&gt; t.id === id);
+    if (todo) todo.done = !todo.done;
+  }
+}</code></pre>
+
+<h2 id="per-element">A ViewModel per element</h2>
+<p>A shared ViewModel is right for a list. A row, drawn once per todo, needs its own. Declare the view's props, and take <code>Props&lt;P&gt;</code> in the implementation's constructor next to its other dependencies. Nothing else is needed.</p>
+<p class="file">src/todos/TodoItem.ts</p>
+<pre><code>export interface TodoItemProps { todo: Todo }
+
+export interface TodoItemViewModel {
+  readonly title: string;
+  readonly done: boolean;
+  toggle(): void;
+}
+
+@container&lt;[], [TodoItemViewModel]&gt;()
+export class TodoItem extends ViewElement&lt;TodoItemViewModel, TodoItemProps&gt; {
+  render(vm: TodoItemViewModel) {
+    return html`
+      &lt;label class=${classMap({ done: vm.done })}&gt;
+        &lt;input type="checkbox" .checked=${vm.done} @change=${() =&gt; vm.toggle()}&gt; ${vm.title}
+      &lt;/label&gt;
+    `;
+  }
+}</code></pre>
+<p class="file">src/todos/TodoItemViewModel.ts</p>
+<pre><code>import type { Props } from "@earkeep/framework";
+
+export class TodoItemViewModel implements ViewModel {
+  constructor(private props: Props&lt;TodoItemProps&gt;, private todos: TodoModel) {}
+
+  get title() { return this.props.todo.title; }
+  get done() { return this.props.todo.done; }
+  toggle() { this.todos.toggle(this.props.todo.id); }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="VW-7"><a class="id" href="#VW-7">VW-7</a>A class that takes <code>Props&lt;P&gt;</code> is built once per view element that asks for it, with that element's props, and lives as long as the element. Its other dependencies are the shared instances.</li>
+  <li class="rule" id="VW-8"><a class="id" href="#VW-8">VW-8</a><code>Props</code> are observable: when the list sets <code>.todo</code> again, the same ViewModel sees the new value and the row updates. No new ViewModel is built.</li>
+  <li class="rule" id="VW-9"><a class="id" href="#VW-9">VW-9</a>Inside <code>repeat</code>, a row keeps its element, and so its ViewModel, when the list is reordered (<a href="templates.html#TPL-11">TPL-11</a>). A removed row drops its ViewModel.</li>
+</ul>
+<p>A view can also use its props directly in <code>render(vm, props)</code>, for things that need no logic, such as a heading's text.</p>
+
+<h2 id="loading">While the ViewModel loads</h2>
+<p>A view's services may still be loading when it connects (its services file is a separate chunk). It then draws <code>renderLoading()</code>, and <code>renderError(error)</code> if loading fails:</p>
+<pre><code>export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+  renderLoading() { return html`&lt;x-spinner&gt;&lt;/x-spinner&gt;`; }
+  renderError(error: unknown) { return html`&lt;p class="error"&gt;Could not load: ${String(error)}&lt;/p&gt;`; }
+  render(vm: TodoAppViewModel) { … }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="VW-10"><a class="id" href="#VW-10">VW-10</a>A view whose ViewModel is not ready when it connects draws <code>renderLoading(waiting)</code>, then <code>render</code> once it is. If loading fails, it draws <code>renderError(error, waiting)</code> and reports the error with <code>reportError</code>.</li>
+  <li class="rule" id="VW-11"><a class="id" href="#VW-11">VW-11</a>A view without <code>renderLoading</code> or <code>renderError</code> uses the nearest view above that has one, handed the waiting view. With none on the way, it draws nothing.</li>
+  <li class="rule" id="VW-12"><a class="id" href="#VW-12">VW-12</a>While a server-rendered view is being hydrated, the server's markup stays in place until the ViewModel is ready; it is not replaced by the loading content.</li>
+</ul>
+
+<h2 id="together">Putting it together</h2>
+<p>The root view draws the list and, when a todo is being edited, the editor:</p>
+<p class="file">src/TodoApp.ts</p>
+<pre><code>@container&lt;[typeof import("./TodoApp.services.ts")], [TodoApi]&gt;()
+export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+  render(vm: TodoAppViewModel) {
+    return html`
+      &lt;x-todo-list&gt;&lt;/x-todo-list&gt;
+      ${vm.editing ? html`&lt;x-todo-editor .id=${vm.editing}&gt;&lt;/x-todo-editor&gt;` : null}
+    `;
+  }
+}</code></pre>
+<p>Only the app's entry knows the real API, so it supplies it, then puts the root element in the page:</p>
+<p class="file">src/main.ts</p>
+<pre><code>import { provide } from "@earkeep/framework";
+import type { TodoApi } from "./todos/TodoModel";
+
+provide&lt;TodoApi&gt;(document.body, new HttpTodoApi());
+document.body.append(document.createElement("x-todo-app"));</code></pre>
+<p>There is no <code>mount()</code> and no app object. A view element creates everything it needs when it connects. An app with no boundaries needs no <code>main.ts</code> at all: its <code>index.html</code> holds <code>&lt;x-todo-app&gt;&lt;/x-todo-app&gt;</code>, and props of the root are attributes.</p>
+
+<h3 id="runtime">What happens when the page loads</h3>
+<ol>
+  <li><b>Build.</b> The plugin scans the sources, checks each view's declaration, writes the tag and the ViewModel token into each component class, makes the classes observable and compiles the templates.</li>
+  <li><b>Upgrade.</b> The generated registry defines the elements, and the browser upgrades <code>&lt;x-todo-app&gt;</code>, whether it is empty or was rendered by the server.</li>
+  <li><b>Overlay.</b> <code>&lt;x-todo-app&gt;</code> connects and creates its overlay, which loads <code>TodoApp.services.ts</code>.</li>
+  <li><b>Inject.</b> The element asks for <code>TodoAppViewModel</code> with an <code>InjectEvent</code>; its overlay builds it, and the models it needs, starting them as they are built.</li>
+  <li><b>Render.</b> <code>render(vm)</code> runs, and <code>&lt;x-todo-list&gt;</code> appears. Its own <code>InjectEvent</code> bubbles up to the app's overlay, which builds <code>TodoListViewModel</code> on first use.</li>
+  <li><b>Rows.</b> When the todos arrive, each <code>&lt;x-todo-item&gt;</code> connects and gets a ViewModel built for its props.</li>
+  <li><b>Update.</b> The user types; the handler sets <code>vm.draft</code>; the parts that read it update before the event ends.</li>
+  <li><b>Disconnect.</b> A removed element stops tracking. A per-element ViewModel goes with its element; an element with an overlay stops it.</li>
+</ol>
+
+<details class="impl">
+  <summary>Under the hood: what a view element connecting does</summary>
+  <p>For a view, <code>__ekComponent</code> records its ViewModel's <b>token</b> next to the tag: a string naming the interface by package, file and name, so it is the same in every build.</p>
+<pre><code>TodoList = __ekComponent(TodoList, {
+  "kind": "view",
+  "tag": "x-todo-list",
+  "token": "@earkeep/framework/test/app/src/todos/TodoList#TodoListViewModel",
+  "props": {}
+});</code></pre>
+  <p>Connecting, simplified:</p>
+<pre><code>connectedCallback() {
+  if (this.#connected) return;               <span class="c">// moved within the page: keep everything</span>
+  this.#overlay ??= spec ? new Overlay(this, spec) : null;   <span class="c">// only for views that provide services</span>
+  const event = new InjectEvent(meta.token, this);           <span class="c">// bubbles, composed, synchronous</span>
+  this.dispatchEvent(event);
+  if (!event.handled) throw new Error(`&lt;x-todo-list&gt; asked for … and nothing provides it`);
+  if (event.pending) return this.#wait(event);   <span class="c">// services still loading: renderLoading()</span>
+  this.#vm = event.instance;
+  this.#update();                                <span class="c">// render(vm, props), tracked</span>
+}</code></pre>
+  <ul>
+    <li><code>dispatchEvent</code> is synchronous, so when the overlay above already has its services loaded, the ViewModel is there as soon as it returns, and the first render happens in the same task as the connect.</li>
+    <li>The event is <code>composed</code>, so it crosses shadow roots: injection works the same with and without shadow DOM.</li>
+    <li>Disconnecting tears down a microtask later, and a reconnect in between cancels it: moving an element with <code>append</code> keeps its ViewModel, its overlay and its DOM.</li>
+    <li>The implementation is matched to the interface by <code>implements</code>: the plugin records each class's tokens (its own and those of the interfaces it implements), so a request for <code>TodoList#TodoListViewModel</code> finds the class <code>TodoListViewModel</code>.</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>

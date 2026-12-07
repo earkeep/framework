@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server-side rendering · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 10</p>
+<h1>Server-side rendering</h1>
+<p class="lead">The same elements, services and models run on the server and in the browser. A page is rendered on the server, its models' state is handed over, and the browser adopts the markup instead of drawing it again.</p>
+
+<h2 id="renderer">The renderer</h2>
+<p><code>@earkeep/framework-ssr</code>, a package of its own, renders pages in process. It installs a small server DOM as the runtime's globals, loads the app's modules once, and for each request parses the page into a document of its own, lets its elements upgrade and connect, waits until the page is done, and serializes the result. It runs in Node, Bun and Cloudflare Workers (with <code>nodejs_compat</code>), and needs no browser.</p>
+<p>The server's module is built with Vite and the plugin like the app (<code>vite build --ssr</code>). It imports the registry the page loads first in the browser, and answers requests with a fetch handler, the shape all three runtimes take:</p>
+<pre><code>import { createRenderer, createHandler } from "@earkeep/framework-ssr";
+import "virtual:earkeep/registry";
+
+const renderer = createRenderer({ allowHosts: ["api.example.com"] });
+export default { fetch: createHandler({ renderer, upstream: "http://localhost:3000" }) };</code></pre>
+<ul class="rules">
+  <li class="rule" id="SSR-1"><a class="id" href="#SSR-1">SSR-1</a>The handler forwards each request to the upstream (an origin, or a fetcher such as a Workers service binding). An HTML response is rendered; every other response passes through unchanged. It sends <code>Link: preload</code> headers for the page's module scripts and stylesheets.</li>
+  <li class="rule" id="SSR-2"><a class="id" href="#SSR-2">SSR-2</a>The page's own requests during a render go to the upstream with the visitor's cookies, authorization, language and user agent, and an <code>x-earkeep-render</code> header. Requests to other hosts fail unless allowed with <code>allowHosts</code>.</li>
+  <li class="rule" id="SSR-3"><a class="id" href="#SSR-3">SSR-3</a>A render that fails returns the page as it was sent, with the error and the path of the element it came from reported, so the browser renders it as it would without SSR. <code>timeout</code> (default 10000 ms) gives up on a page that never finishes.</li>
+</ul>
+<p><code>renderer.render({ url, html, headers, fetch })</code> renders one page without the handler. From the command line: <code>npx earkeep-ssr render --entry dist-server/entry.js --upstream http://localhost:3000</code> is a reverse proxy in front of any web server, and <code>npx earkeep-ssr prerender / /about --entry dist-server/entry.js --out dist</code> renders routes into HTML files. The renderer's <code>chunks</code> option takes <code>chunksFrom(manifest, base)</code> over a Vite build manifest, and the result then lists as <code>preload</code> the chunks of the services files the page drew.</p>
+
+<h2 id="done">Knowing when the page is done</h2>
+<p class="rule" id="SSR-4"><a class="id" href="#SSR-4">SSR-4</a>The framework speaks the <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/pending-task.md">pending-task protocol</a>. Each overlay announces its loading and its <code>start()</code>s as a pending task, and so does each element module still loading. The renderer waits until all of them are done and the renders they caused have run, including overlays that appear while the page settles.</p>
+
+<h2 id="state">Handing state to the browser</h2>
+<p>A model that implements <code>Snapshot&lt;T&gt;</code> has its state written into the page, and restored in the browser before its <code>start()</code>:</p>
+<pre><code>export class TodoModel implements OnStart, Snapshot&lt;{ items: Todo[] }&gt; {
+  items: Todo[] = [];
+  #restored = false;
+
+  snapshot() { return { items: this.items }; }
+  restore(state: { items: Todo[] }) { this.items = state.items; this.#restored = true; }
+
+  async start(signal: AbortSignal) {
+    if (!this.#restored) this.items = await this.api.list(signal);
+  }
+}</code></pre>
+<pre><code>&lt;script type="application/json" id="earkeep-state"&gt;{"x-todo-app[0]::…/todos/TodoModel": {"items": […]}}&lt;/script&gt;</code></pre>
+<ul class="rules">
+  <li class="rule" id="SSR-5"><a class="id" href="#SSR-5">SSR-5</a>After a server render, the <code>snapshot()</code> of every built service that has one is written as JSON into <code>&lt;script id="earkeep-state"&gt;</code>, keyed by its overlay's path in the element tree and its token.</li>
+  <li class="rule" id="SSR-6"><a class="id" href="#SSR-6">SSR-6</a>In the browser, a service with state under its key gets <code>restore(state)</code> right after it is built, before its <code>start()</code>. <code>start()</code> still runs, so listeners and sockets are set up; it skips what was restored.</li>
+</ul>
+
+<h2 id="hydration">Hydration</h2>
+<ul class="rules">
+  <li class="rule" id="SSR-7"><a class="id" href="#SSR-7">SSR-7</a>A server render leaves the comment markers of the template's child parts in the markup. A view element that connects with server-rendered children adopts them: its first render walks the existing DOM along the markers instead of creating new nodes.</li>
+  <li class="rule" id="SSR-8"><a class="id" href="#SSR-8">SSR-8</a>In development, a first render that would produce different markup is reported as a hydration mismatch, naming the element.</li>
+  <li class="rule" id="SSR-9"><a class="id" href="#SSR-9">SSR-9</a>Shadow roots, closed ones included, are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>), with the adopted stylesheets as <code>&lt;style&gt;</code> elements that the browser swaps back for the shared stylesheets when it adopts the root.</li>
+</ul>
+
+<h2 id="concurrency">Several pages at once</h2>
+<p>One server renders many pages at the same time, so nothing of a page is global.</p>
+<ul class="rules">
+  <li class="rule" id="SSR-10"><a class="id" href="#SSR-10">SSR-10</a><code>window</code>, <code>document</code>, <code>location</code>, <code>history</code>, <code>navigator</code>, the storages, <code>fetch</code> and the timers answer for the render the calling code runs in. Each document has its own render queue, run in its own render, so an element is always drawn against its own page, even when what changed is state every page shares.</li>
+  <li class="rule" id="SSR-11"><a class="id" href="#SSR-11">SSR-11</a>When a render ends, its page disconnects: its overlays stop and the timers it left are cleared.</li>
+</ul>
+<p>Two consequences. <b>A module's top-level code runs once per server</b>, not once per request: per-request work, such as picking a language, goes in a model's <code>start()</code>, or in the renderer's <code>setup(page)</code>, which runs in each render before its elements upgrade. And <b>state at a module's top level is shared by every visitor</b>: keep what belongs to one visitor in models.</p>
+
+<h2 id="missing-apis">Missing browser APIs</h2>
+<p>The server DOM is what rendering needs: elements, attributes, text, shadow roots, custom elements, events, selectors and constructable stylesheets. For browser APIs components commonly call, there is a harmless stand-in, and a warning naming the API and the element:</p>
+<table>
+  <tr><th>API</th><th>Stand-in on the server</th></tr>
+  <tr><td><code>IntersectionObserver</code></td><td>never reports anything as visible</td></tr>
+  <tr><td><code>ResizeObserver</code></td><td>never calls back</td></tr>
+  <tr><td><code>matchMedia()</code></td><td>matches no query, so the default branch renders</td></tr>
+  <tr><td><code>requestAnimationFrame()</code></td><td>never calls back; animations start in the browser</td></tr>
+  <tr><td><code>getComputedStyle()</code></td><td>has no styles</td></tr>
+  <tr><td><code>localStorage</code>, <code>sessionStorage</code></td><td>empty and in memory, one per render</td></tr>
+  <tr><td><code>navigator.clipboard</code>, <code>geolocation</code>, <code>Notification</code></td><td>reject or deny, as when permission is refused</td></tr>
+  <tr><td><code>location.assign()</code>, <code>replace()</code>, <code>reload()</code></td><td>do nothing; <code>history.pushState()</code> and <code>replaceState()</code> move <code>location</code></td></tr>
+</table>
+<p>Anything else the DOM lacks fails with a clear error, and the page is sent unrendered (<a href="#SSR-3">SSR-3</a>). There is no layout on the server: sizes and positions read there are zero, so keep <code>render()</code> independent of layout and measure in a ref or in <code>rendered()</code>.</p>
+
+<h2 id="server-only">Code that should not run on the server</h2>
+<pre><code>export class AnalyticsModel implements OnStart {
+  start() {
+    if (isServerRender()) return;   <span class="c">// runs again in the browser, after hydration</span>
+    effect(() =&gt; this.tracker.identify(this.session.user?.id));
+  }
+}</code></pre>
+<p class="rule" id="SSR-12"><a class="id" href="#SSR-12">SSR-12</a><code>isServerRender()</code> is true while the page is being rendered on the server (the renderer marks it with <code>&lt;html data-earkeep-render="server"&gt;</code> before its elements upgrade), and always false in a build with <code>serverRender: false</code>.</p>
+
+<h2 id="development">In development</h2>
+<p>With <code>earkeepSsr()</code> from <code>@earkeep/framework-ssr/vite</code> next to <code>earkeep()</code>, the dev server renders pages too, from the app's modules as Vite loads them for the server, so hydration mismatches show up while you work. Render errors and stand-in warnings go to the dev server's log.</p>
+
+<h2 id="client-only">Client-only apps</h2>
+<ul class="rules">
+  <li class="rule" id="SSR-13"><a class="id" href="#SSR-13">SSR-13</a><code>earkeep({ serverRender: false })</code> leaves hydration, the state handover and the pending-task events out of the build (about a tenth of the framework). Such a build must not be prerendered or served through the renderer, and <code>earkeepSsr()</code> next to it is a configuration error.</li>
+  <li class="rule" id="SSR-14"><a class="id" href="#SSR-14">SSR-14</a>Hot-update code is left out of every production build, and so is the template preparer when every template is compiled (<a href="templates.html#TPL-19">TPL-19</a>).</li>
+</ul>
+
+<h2 id="lazy-elements">Lazy elements</h2>
+<p>Templates name elements by tag, so a naive registry would import every element up front. By default the registry imports only the root element, and each compiled template loads the modules of the elements it holds the first time it is drawn, together with their services files. The bundler then splits the app along what it shows. <code>earkeep({ lazyElements: false })</code> loads every element at once.</p>
+<ul class="rules">
+  <li class="rule" id="SSR-15"><a class="id" href="#SSR-15">SSR-15</a>An element whose module is not loaded yet renders empty the first time, then upgrades in place when its module arrives. Code that reaches into a child right after rendering (a method through a ref in <code>rendered()</code>) may find it not upgraded yet.</li>
+  <li class="rule" id="SSR-16"><a class="id" href="#SSR-16">SSR-16</a>Props and the element's own accessors (a select's <code>.options</code>, then <code>.value</code>) set before the upgrade are set again through the class after it, in the order they were set, before it first renders (<a href="first-element.html#EL-3">EL-3</a>).</li>
+  <li class="rule" id="SSR-17"><a class="id" href="#SSR-17">SSR-17</a>Code that creates an element by tag imports its module itself (<code>await import("./SettingsView")</code>), as with any custom element. A server render waits for the element modules it starts loading (<a href="#SSR-4">SSR-4</a>).</li>
+</ul>
+<p>The root's class is found from the element in <code>index.html</code>; an entry that appends the root itself names it with the plugin's <code>root</code> option, so the root and its services load with the entry and the page preloads them.</p>
+
+<details class="impl">
+  <summary>Under the hood: what a lazy template carries</summary>
+  <p>A compiled template lists a loader per element of another module it holds, starting the element's services files alongside it:</p>
+<pre><code>const __ekT1 = __ekCompiled("&lt;x-todo-editor&gt;&lt;/x-todo-editor&gt;", […], 1, [1], {
+  "x-todo-editor": () =&gt; Promise.all([
+    import("/src/todos/TodoEditor.ts"),
+    import("/src/todos/TodoEditor.services.ts").catch(() =&gt; {}),   <span class="c">// a failure is the overlay's to report</span>
+  ]).then(([m]) =&gt; m),
+});</code></pre>
+  <p>The first time the template is prepared, each tag not yet defined is requested once. Elements a module imports for good, or that live in the same module, get no loader, since splitting them off would gain nothing. During a server render, each pending load is a pending task, which holds every page that draws that element, not only the one that asked first.</p>
+</details>
+
+</main>
+</div>
+</body>
+</html>

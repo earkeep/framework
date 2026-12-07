@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slots and shadow DOM · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 7</p>
+<h1>Slots and shadow DOM</h1>
+<p class="lead">A card, a dialog or a toolbar takes content from whoever uses it. In shadow DOM that is what <code>&lt;slot&gt;</code> does; the framework gives light-DOM components the same, so you rarely need shadow DOM at all.</p>
+
+<h2 id="slots">Slots</h2>
+<p>Put <code>&lt;slot&gt;</code> and <code>&lt;slot name="…"&gt;</code> in a template where the given content goes, as you would in a shadow root's template:</p>
+<pre><code>class Card extends UIElement&lt;{ open?: boolean }&gt; {
+  render({ open = true }) {
+    return html`&lt;section class="card"&gt;
+      &lt;h2&gt;&lt;slot name="title"&gt;Untitled&lt;/slot&gt;&lt;/h2&gt;
+      ${open ? html`&lt;div class="body"&gt;&lt;slot&gt;Nothing here&lt;/slot&gt;&lt;/div&gt;` : null}
+    &lt;/section&gt;`;
+  }
+}
+
+<span class="c">// A parent's template fills it; its parts go on updating in the slots.</span>
+html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-card&gt;`</code></pre>
+<ul class="rules">
+  <li class="rule" id="SL-1"><a class="id" href="#SL-1">SL-1</a>The children an element is given (in markup, by a parent's template, or appended later) are assigned as a shadow root assigns them: one with <code>slot="name"</code> to the first slot of that name, any other to the first slot without a name. The slot a child goes to is read from its own <code>slot</code> attribute.</li>
+  <li class="rule" id="SL-2"><a class="id" href="#SL-2">SL-2</a>A slot given nothing shows its own children, its fallback. A given child no slot takes is held out of the page.</li>
+  <li class="rule" id="SL-3"><a class="id" href="#SL-3">SL-3</a>A drawn slot leaves no element in the page: what it shows (the assigned nodes, or its fallback) becomes the container's own children, between two comment markers. <code>.body &gt; p</code> matches a given <code>&lt;p&gt;</code>.</li>
+  <li class="rule" id="SL-4"><a class="id" href="#SL-4">SL-4</a>Given nodes move, never copy. A parent template's parts among them keep updating where the slots put them, and a slot drawn again (its condition true again) gets the same nodes back. A focused control a slot moves keeps the focus, and a slot filled again moves only what is out of place.</li>
+  <li class="rule" id="SL-5"><a class="id" href="#SL-5">SL-5</a>The <code>&lt;slot&gt;</code> element is kept out of the page as the slot's handle; take it with a ref. <code>slotchange</code> is dispatched on it when what is assigned changes, and <code>assignedNodes(slot)</code> answers what is, standing in for the native method, which answers only in a shadow root.</li>
+  <li class="rule" id="SL-6"><a class="id" href="#SL-6">SL-6</a>A slot belongs to the element whose template drew it. An element may pass its own <code>&lt;slot&gt;</code> on among another element's children (re-projection): its markers and content then go, together, where the other element's slots put them.</li>
+  <li class="rule" id="SL-7"><a class="id" href="#SL-7">SL-7</a>An element whose templates draw no <code>&lt;slot&gt;</code> leaves its given children as they are, after its rendered content.</li>
+</ul>
+
+<h3 id="given">Drawing a part only when given</h3>
+<p><code>given(this, "name")</code> in <code>render()</code> returns what the element was given for a slot (the default slot without a name), leaving out comments and blank text. Use it to draw a wrapper only when there is something to wrap:</p>
+<pre><code>render() {
+  return html`
+    ${given(this, "actions").length ? html`&lt;footer class="actions"&gt;&lt;slot name="actions"&gt;&lt;/slot&gt;&lt;/footer&gt;` : null}
+  `;
+}</code></pre>
+<p class="note">Not yet covered by tests: a server render and the hydration of an element with slotted content. An element whose children are its server-rendered drawing takes no given content.</p>
+
+<h2 id="shadow-dom">Shadow DOM</h2>
+<p>Set <code>static shadow</code> to render into a shadow root, for widgets that must be isolated from the page's styles:</p>
+<pre><code>export class DatePicker extends ViewElement&lt;DatePickerViewModel&gt; {
+  static shadow = true;                    <span class="c">// or { mode: "closed" }, any ShadowRootInit</span>
+  static styles = [css`:host { display: inline-block; }`];
+  render(vm: DatePickerViewModel) { … }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="SL-8"><a class="id" href="#SL-8">SL-8</a>With <code>static shadow</code>, the component attaches a shadow root (<code>true</code> means <code>{ mode: "open" }</code>) and renders into it; <code>static styles</code> are adopted by it. Native slots apply there.</li>
+  <li class="rule" id="SL-9"><a class="id" href="#SL-9">SL-9</a>Injection and delegated events work the same in a shadow root: <code>InjectEvent</code> is composed, and events are delegated to the shadow root the element's template lives in.</li>
+  <li class="rule" id="SL-10"><a class="id" href="#SL-10">SL-10</a>A declarative shadow root from a server render (<code>&lt;template shadowrootmode&gt;</code>), closed ones included, is kept and hydrated rather than attached again (<a href="ssr.html#SSR-9">SSR-9</a>).</li>
+</ul>
+
+<details class="impl">
+  <summary>Under the hood: slots without a shadow root</summary>
+  <ul>
+    <li>A compiled template records whether it contains a <code>&lt;slot&gt;</code>. Before a light-DOM element's first render, its existing children are taken aside as its given content.</li>
+    <li>When a render commits, each drawn <code>&lt;slot&gt;</code> is replaced by two comment markers, and the slot element is kept detached as the handle. The assigned nodes are moved between the markers; when nothing is assigned, the slot's fallback children are.</li>
+    <li>A <code>MutationObserver</code> on the host notices children appended later and assigns them.</li>
+    <li>Moving nodes, not cloning them, is what keeps a parent template's parts and the focus alive (<a href="#SL-4">SL-4</a>).</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>

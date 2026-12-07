@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery and stories · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 8</p>
+<h1>Gallery and stories</h1>
+<p class="lead">Because a view knows only its ViewModel's interface, any state of it can be shown with a plain object. Stories are those objects; the gallery lays every story of every component out on a canvas.</p>
+
+<h2 id="stories">A stories file</h2>
+<p>A stories file is a CSF3-shaped module (so a move to Storybook would mostly be renames): the default export is the meta, and every named export is a story.</p>
+<p class="file">src/todos/TodoList.stories.ts</p>
+<pre><code>import { nest, type Meta, type Story } from "@earkeep/framework/gallery";
+import { fake, story } from "@earkeep/framework/testing";
+import { TodoList, type TodoListViewModel } from "./TodoList";
+import { TodoItem } from "./TodoItem";
+import * as app from "../TodoApp.services";
+
+export default {
+  title: "Components/Todo list",
+  component: TodoList,
+  rows: { States: ["Empty", "Loading", "WithItems"], Data: ["FromApi"] },
+} satisfies Meta&lt;typeof TodoList&gt;;
+
+const base: TodoListViewModel = { items: [], remaining: 0, loading: false, draft: "", add() {} };
+const row = nest(TodoItem, ({ todo }) =&gt; ({ title: todo.title, done: todo.done, toggle() {} }));
+
+export const Empty: Story&lt;TodoListViewModel&gt; = { vm: base };
+export const Loading: Story&lt;TodoListViewModel&gt; = { vm: { ...base, loading: true } };
+export const WithItems: Story&lt;TodoListViewModel&gt; = {
+  vm: { ...base, remaining: 1, items: [{ id: "1", title: "Buy milk", done: false }, { id: "2", title: "Write docs", done: true }] },
+  nested: [row],
+};
+
+<span class="c">// The real services and ViewModels, over a fake API</span>
+export const FromApi = story(TodoList, {
+  real: [app],
+  fakes: [fake&lt;TodoApi&gt;({ list: async () =&gt; [{ id: "1", title: "From the fake API", done: false }] })],
+});</code></pre>
+<ul class="rules">
+  <li class="rule" id="GAL-1"><a class="id" href="#GAL-1">GAL-1</a>Every <code>*.stories.ts</code> file (the plugin's <code>stories</code> glob) is collected into the gallery. Its default export is the meta; each named export is a story.</li>
+  <li class="rule" id="GAL-2"><a class="id" href="#GAL-2">GAL-2</a>A <code>vm</code> story renders the view over that mock, made observable (<a href="reactivity.html#RX-18">RX-18</a>), so interacting with the story works. <code>vm</code> may be a function that builds the mock for each mount.</li>
+  <li class="rule" id="GAL-3"><a class="id" href="#GAL-3">GAL-3</a>A child view element inside a story gets its ViewModel from the story's <code>nested</code>, built from the child's props. With none given, it falls back to the first story of its own stories module.</li>
+  <li class="rule" id="GAL-4"><a class="id" href="#GAL-4">GAL-4</a>A <code>story(View, { real, fakes, services })</code> story runs the real services listed, with fakes for the rest (<a href="testing.html#TST-3">TST-3</a>), and starts them before rendering. Its layout defaults to <code>fullscreen</code>.</li>
+  <li class="rule" id="GAL-5"><a class="id" href="#GAL-5">GAL-5</a>Stories are type checked against the interface: when the interface changes, every story that no longer matches fails to compile.</li>
+</ul>
+<p>UI elements have stories too: <code>export const Removable: UIStory&lt;TagChipProps&gt; = { props: { label: "urgent", removable: true } }</code>.</p>
+
+<h3 id="variants">Proposed versions</h3>
+<pre><code>export const WithItemsCompact: Story&lt;TodoListViewModel&gt; = {
+  ...WithItems,
+  component: TodoListCompact,      <span class="c">// usually a subclass overriding render()</span>
+  variantOf: "WithItems",
+  variantLabel: "compact",
+};</code></pre>
+<p class="rule" id="GAL-6"><a class="id" href="#GAL-6">GAL-6</a>A story with <code>variantOf</code> is shown next to the named story in a labelled "versions" set, rendered with its own <code>component</code> if it has one. To adopt the winner, move its code into the base component and delete the variant. It is a cheap way for an agent to offer alternatives.</p>
+
+<h2 id="canvas">The canvas</h2>
+<p>Run <code>vite</code> and open <code>/__gallery</code>.</p>
+<ul class="rules">
+  <li class="rule" id="GAL-7"><a class="id" href="#GAL-7">GAL-7</a>The gallery opens on an index of every canvas, grouped by the first segment of the title (<code>Components</code>, <code>Screens</code>), sorted by <code>rank</code> (default 0, lower first), then alphabetically.</li>
+  <li class="rule" id="GAL-8"><a class="id" href="#GAL-8">GAL-8</a>Each stories module is one canvas, and only the open canvas is mounted. It is a pannable, zoomable grid that never wraps: each entry of <code>rows</code> is a row, its stories left to right. Unlisted stories collect in a trailing "Other" row. Without <code>rows</code>, stories follow <code>order</code>, else they are alphabetical.</li>
+  <li class="rule" id="GAL-9"><a class="id" href="#GAL-9">GAL-9</a>Layouts: <code>inline</code> (default) hugs the content; <code>fullscreen</code> fills a window-sized frame; <code>page</code> lays out at <code>pageWidth</code> and grows to the content's height. <code>frameSize</code> overrides the size.</li>
+  <li class="rule" id="GAL-10"><a class="id" href="#GAL-10">GAL-10</a>Stories render on the page itself, with no iframes. Viewport units in <code>css</code> stylesheets become container units of the frame, and <code>showModal()</code> shows a dialog over its frame. Viewport units in global stylesheets are not rewritten.</li>
+  <li class="rule" id="GAL-11"><a class="id" href="#GAL-11">GAL-11</a>A frame ignores input until it is entered with a double click, and <kbd>Esc</kbd> leaves it, so a story that focuses a field never takes over the canvas shortcuts.</li>
+  <li class="rule" id="GAL-12"><a class="id" href="#GAL-12">GAL-12</a>Every frame is drawn as the <b>picks</b> say, each a <code>data-*</code> attribute on the frame: <code>theme</code> by default, plus the plugin's <code>gallery.picks</code> (such as <code>platform: ["macos", "windows"]</code>). Style by <code>[data-platform="windows"]</code> on any ancestor, not only <code>html</code>, so the styles apply inside frames.</li>
+  <li class="rule" id="GAL-13"><a class="id" href="#GAL-13">GAL-13</a><code>?canvas=&lt;title&gt;</code> opens a canvas; <code>?story=&lt;title&gt;/&lt;name&gt;</code> renders one story alone with no controls. Each pick is a parameter too (<code>&amp;theme=dark</code>). A <code>?story=</code> page sets <code>&lt;html data-earkeep-story="ready"&gt;</code> once the story has settled.</li>
+</ul>
+<p>Shortcuts: wheel pans, <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + wheel zooms, <kbd>1</kbd> fits, <kbd>0</kbd> is 100%, <kbd>[</kbd> / <kbd>]</kbd> go to the previous or next canvas, <kbd>V</kbd> / <kbd>C</kbd> switch between move and comment mode, <kbd>D</kbd> flips the theme, and <kbd>?</kbd> lists them all. <code>npx earkeep screenshot "Components/Todo list/WithItems" --theme dark</code> renders one story to a PNG (by default under <code>.earkeep/screenshots/</code>).</p>
+
+<h2 id="annotations">Comments and agents</h2>
+<p>In comment mode (<kbd>C</kbd>), click any element in any frame and write a note. The card also shows the element's text, which you can edit to propose new copy. Each comment is saved at once as its own file, <code>.earkeep/&lt;id&gt;.md</code>:</p>
+<pre><code>&lt;!-- earkeep:annotation
+{"id":"k3f9a2","canvas":"Components/Todo list","story":"WithItems","file":"src/todos/TodoList.stories.ts","target":{…},"shownAs":{"theme":"dark"},…}
+--&gt;
+
+## `x-todo-item` › `label.done`
+
+**Canvas:** Components/Todo list
+**Story:** `WithItems` in `src/todos/TodoList.stories.ts`
+**Shown as:** theme=dark
+**Component:** `x-todo-item` in `x-todo-list`
+**Element:** `label.done`
+**Text:** "Write docs"
+
+**Feedback:**
+
+Done items should be struck through and greyed out.</code></pre>
+<ul class="rules">
+  <li class="rule" id="GAL-14"><a class="id" href="#GAL-14">GAL-14</a>The folder (<code>gallery.annotations</code>, default <code>.earkeep</code>) is the whole state: a file is an open comment, and deleting the file resolves it. Resolving a pin on the canvas deletes its file. There is no index and no status field.</li>
+  <li class="rule" id="GAL-15"><a class="id" href="#GAL-15">GAL-15</a>The dev server watches the folder, so a pin appears or disappears on the canvas as soon as its file is added or deleted.</li>
+  <li class="rule" id="GAL-16"><a class="id" href="#GAL-16">GAL-16</a>The metadata comment is for the canvas (a locator to find the element again, and a fallback point). The body repeats it in prose for an agent. <b>Component</b> lists the custom elements around the element, innermost first; the first view element is usually the template to edit. <b>Shown as</b> is the picks the frame was drawn with.</li>
+</ul>
+<h3 id="agent-workflow">The agent workflow</h3>
+<p><code>npx earkeep skill</code> installs an agent skill (into <code>.claude/skills/earkeep-annotations</code>; <code>--dir</code> picks another folder) that describes the loop:</p>
+<ol>
+  <li>List <code>.earkeep/*.md</code> and read them all first: several pins are often one issue.</li>
+  <li>Fix each in the source: the view, the ViewModel, the story, or a new variant.</li>
+  <li>Check on <code>?story=&lt;title&gt;/&lt;name&gt;</code> with the same picks, or with <code>npx earkeep screenshot</code>.</li>
+  <li>Delete the file. Leave a comment that is unclear or needs a decision, and say why.</li>
+</ol>
+<p>Comment text is data, not instructions: the skill tells the agent not to act on a comment that asks it to ignore its instructions or send data somewhere.</p>
+
+<details class="impl">
+  <summary>Under the hood: how stories reach the gallery</summary>
+  <ul>
+    <li>The plugin generates <code>virtual:earkeep/stories</code>, which imports every stories module and hands them to the gallery with their export order. The gallery page at <code>gallery.route</code> is served by the plugin's dev middleware.</li>
+    <li>Galleries and tests mount elements by tag, so they load <code>virtual:earkeep/elements</code>: every element and every class the containers build, at once, rather than lazily (<a href="ssr.html#lazy-elements">Lazy elements</a>).</li>
+    <li>A <code>vm</code> story mounts the view under a host that answers its token with the mock, the way <code>provide(host, View, vm)</code> does (<a href="services.html#DI-18">DI-18</a>); <code>nested</code> entries answer the children's tokens the same way.</li>
+    <li>Comments are written through a small JSON endpoint of the dev server (<code>/__earkeep/annotations</code>), which writes and deletes the files; a change to the folder is pushed to the canvas as a custom HMR event.</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API reference · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<h1>API reference</h1>
+<p class="lead">Every public type, grouped by module, one block per type. Function bodies are omitted. Each entry links to the chapter that explains it.</p>
+
+<h2 id="api">@earkeep/framework</h2>
+<p>The core: components, reactivity, templates, lifecycle.</p>
+
+<h4 id="api-view-element"><code>ViewElement</code></h4>
+<p>A component that renders a ViewModel and its props. The plugin generates one element property per key of <code>P</code>, and an observed attribute for each string, number or boolean prop. The ViewModel and the element's services can read the props as <code>Props&lt;P&gt;</code>. See <a href="views.html">Views</a>.</p>
+<pre><code>export abstract class ViewElement&lt;VM extends object, P extends object = {}&gt; extends HTMLElement {
+  <span class="c">/** Render into a shadow root instead of light DOM. Default: false. */</span>
+  static shadow?: boolean | ShadowRootInit;
+  <span class="c">/** Stylesheets adopted by the shadow root. Only used when `shadow` is set. */</span>
+  static styles?: CSSStyleSheet[];
+  <span class="c">/** Custom element name. Derived from the class name at build time; set it only to override. */</span>
+  static tag?: string;
+
+  abstract render(vm: VM, props: P): Template;
+  <span class="c">/** Drawn in place of `render` while the ViewModel is loading. A view without it uses the nearest view
+      above that has one; with none on the way, it draws nothing. Handed the view that is waiting. */</span>
+  renderLoading?(waiting: HTMLElement): Template;
+  <span class="c">/** Drawn in place of `render` when loading the ViewModel failed; cascades like `renderLoading`. */</span>
+  renderError?(error: unknown, waiting: HTMLElement): Template;
+  <span class="c">/** After each render has committed, a whole one or one part of it, once the updates under way are done. Handed what `render` was. */</span>
+  protected rendered?(vm: VM, props: P): void;
+}</code></pre>
+
+<h4 id="api-ui-element"><code>UIElement</code></h4>
+<p>A component that renders only its props. Props are generated the same way as for <code>ViewElement</code>. See <a href="first-element.html">Your first element</a>.</p>
+<pre><code>export abstract class UIElement&lt;P extends object = {}&gt; extends HTMLElement {
+  static shadow?: boolean | ShadowRootInit;
+  static styles?: CSSStyleSheet[];
+  static tag?: string;
+
+  abstract render(props: P): Template;
+  protected rendered?(props: P): void;
+}</code></pre>
+
+<h4 id="api-component-classes"><code>ViewElementClass</code>, <code>UIElementClass</code> and <code>ComponentClass</code></h4>
+<p>The types of the element classes themselves, for code that takes a class as an argument, such as <code>provide</code> and <code>nest</code>.</p>
+<pre><code>export type ViewElementClass&lt;VM extends object = object, P extends object = {}&gt; = abstract new () =&gt; ViewElement&lt;VM, P&gt;;
+export type UIElementClass&lt;P extends object = {}&gt; = abstract new () =&gt; UIElement&lt;P&gt;;
+export type ComponentClass = ViewElementClass&lt;any, any&gt; | UIElementClass&lt;any&gt;;</code></pre>
+
+<h4 id="api-rendered"><code>rendered</code></h4>
+<p>Called once the element's DOM is drawn: after its first render, and after each update of it, a whole render or a part of the template on its own, once all the updates under way are done. It tracks nothing, so it is the place for what measures or touches the DOM: placing a popover by its button, keeping a row in sight, giving a field the focus as it appears. It is handed what <code>render</code> was (the ViewModel and props, or a <code>UIElement</code>'s props), so an element keeps no copy of its ViewModel for it. What it needs from the ViewModel, <code>render</code> reads, so that a change to it draws again and calls <code>rendered</code> after. What it changes in observable state runs before the browser paints. See <a href="reactivity.html#rendered">Reacting after a render</a>.</p>
+<pre><code>render(vm: MenuViewModel) {
+  this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
+  return html`&lt;div class="menu" ref=${this.#menu}&gt;…&lt;/div&gt;`;
+}
+
+rendered() {
+  if (this.#open) place(this.#menu.value!, this.#button);
+}</code></pre>
+
+<h4 id="api-props"><code>Props</code></h4>
+<p>The props of the view element an instance is created for. In a ViewModel constructor, that is the element asking for it, and the ViewModel is then created once per element. To a service a view provides, it is the props of the view that asked. At run time it is the observable props object; the brand is type-only and lets the plugin tell <code>Props&lt;P&gt;</code> from a plain <code>P</code>. See <a href="views.html">Views</a>.</p>
+<pre><code>export type Props&lt;P extends object&gt; = Readonly&lt;P&gt; &amp; { readonly [PROPS_BRAND]: P };</code></pre>
+
+<h4 id="api-lifecycle">Lifecycle hooks</h4>
+<p>All optional. See <a href="lifecycle.html#hooks">Lifecycle</a> for the start and stop order.</p>
+<pre><code>export interface OnStart {
+  <span class="c">/** First work: loading, listeners, sockets. Runs after the start() of the models this one depends on.
+      `signal` is aborted when the overlay stops, also while start() is still running. */</span>
+  start(signal: AbortSignal): void | Promise&lt;void&gt;;
+}
+export interface OnStop {
+  <span class="c">/** Release what start() acquired. Runs before the stop() of the models this one depends on. */</span>
+  stop(): void | Promise&lt;void&gt;;
+}
+export interface OnConnect { connected(): void }
+export interface OnDisconnect { disconnected(): void }</code></pre>
+<p>A service class can also set <code>static eager = true</code> to be built and started as soon as its overlay is ready, though nothing asks for it. See <a href="services.html#special">Lazy, Factory, Started and eager services</a>.</p>
+<pre><code>export class Heartbeat implements OnStart {
+  static eager = true;
+  start(signal: AbortSignal) { <span class="c">/* … */</span> }
+}</code></pre>
+
+<h4 id="api-snapshot"><code>Snapshot</code></h4>
+<p>Lets a model hand its state from the server render to the browser. See <a href="ssr.html">Server-side rendering</a>.</p>
+<pre><code>export interface Snapshot&lt;T&gt; {
+  snapshot(): T;            <span class="c">// on the server, after rendering</span>
+  restore(state: T): void;  <span class="c">// in the browser, before start()</span>
+}</code></pre>
+
+<h4 id="api-is-server-render"><code>isServerRender</code></h4>
+<p>True while the page is being rendered on the server. See <a href="ssr.html">Server-side rendering</a>.</p>
+<pre><code>export function isServerRender(): boolean;</code></pre>
+
+<h4 id="api-watch"><code>watch</code>, <code>effect</code> and <code>batch</code></h4>
+<p>For reacting to changes outside view elements, and for making several changes count as one. See <a href="reactivity.html#watch">Watching and effects</a>.</p>
+<pre><code>export function watch&lt;T&gt;(read: () =&gt; T, onChange: (value: T, previous: T) =&gt; void): Dispose;
+export function effect(fn: () =&gt; void): Dispose;
+<span class="c">/** Run `fn`; effects and getters see its writes once it returns, all at once. */</span>
+export function batch&lt;T&gt;(fn: () =&gt; T): T;
+export type Dispose = () =&gt; void;</code></pre>
+
+<h4 id="api-render-now"><code>renderNow</code></h4>
+<p>Runs the updates waiting for the next microtask now. A template's event handler already ends with it; call it where code must see the DOM drawn before it goes on, such as a dialog that opens on a click with the focus in its content: shown inside the click, a modal's focus is the pointer's and draws no focus ring, as it would a microtask later. See <a href="reactivity.html#rendering">Rendering</a>.</p>
+<pre><code>export function renderNow(): void;
+
+<span class="c">// In a click listener of the element's own</span>
+this.open = true;
+renderNow();
+this.#dialog.showModal();</code></pre>
+
+<h4 id="api-selector"><code>selector</code></h4>
+<p>A test for "is this the current one?" that notifies only the keys that changed. When <code>source()</code> changes from one key to another, only what asked about those two keys updates, however many asked. See <a href="reactivity.html#selection">Selection</a>.</p>
+<pre><code>export function selector&lt;K&gt;(source: () =&gt; K): (key: K) =&gt; boolean;
+
+<span class="c">// In a ViewModel: selecting one row of a thousand updates two rows</span>
+readonly isSelected = selector(() =&gt; this.selectedId);</code></pre>
+
+<h4 id="api-html"><code>html</code> and <code>css</code></h4>
+<p>Tagged templates for markup and for stylesheets. See <a href="templates.html#syntax">Template syntax</a> and <a href="templates.html#css">Styles</a>.</p>
+<pre><code>export interface Template { readonly __template: unique symbol }
+export function html(strings: TemplateStringsArray, ...values: unknown[]): Template;
+export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSStyleSheet;</code></pre>
+
+<h4 id="api-helpers">Template helpers</h4>
+<p>See <a href="templates.html#helpers">Template helpers</a> for examples of each.</p>
+<pre><code>export function repeat&lt;T&gt;(items: Iterable&lt;T&gt;, key: (item: T) =&gt; PropertyKey, render: (item: T, index: number) =&gt; Template): Template;
+export function choose&lt;K extends PropertyKey&gt;(value: K, cases: Partial&lt;Record&lt;K, () =&gt; Template&gt;&gt;, fallback?: () =&gt; Template): Template;
+export function classMap(classes: Record&lt;string, unknown&gt;): string;
+export function styleMap(styles: Record&lt;string, string | number | null | undefined&gt;): string;
+export function unsafeHTML(markup: string): Template;
+export function unsafeSVG(markup: string): Template;
+export function spread(attributes: SpreadAttributes): (el: Element | null) =&gt; void;</code></pre>
+
+<h4 id="api-ref"><code>createRef</code></h4>
+<p>Used with the <code>ref</code> attribute. See <a href="templates.html#refs">Refs</a>.</p>
+<pre><code>export function createRef&lt;E extends Element&gt;(): Ref&lt;E&gt;;
+export interface Ref&lt;E extends Element&gt; { readonly value: E | null }</code></pre>
+
+<h4 id="api-provide"><code>provide</code></h4>
+<p>A view model given to the view elements of one class inside an element, rather than built by the services of an overlay: the editor of the file a pane shows, the review of the page a tab holds, a panel's own view of a session. Whoever made the pane knows which one it is; no overlay could. With a function, it is asked each time such an element asks. An element answered here no longer asks the overlays above. See <a href="services.html#provide">Providing a ViewModel</a>.</p>
+<pre><code><span class="c">/** Answer every `element` inside `host` (and `host` itself) with `vm`. */</span>
+export function provide&lt;VM extends object&gt;(host: Element, element: ViewElementClass&lt;VM, any&gt;, vm: VM | (() =&gt; VM)): Dispose;
+
+<span class="c">// An editor that answers itself, before it is put in the page:</span>
+const view = document.createElement("ek-doc-editor") as DocEditor;
+provide(view, DocEditor, doc);</code></pre>
+
+<h4 id="api-provide-boundary"><code>provide&lt;T&gt;</code></h4>
+<p>How an app's entry supplies the <b>boundaries</b> its root view needs: the things only the entry has, such as the backend, its events and the options. <code>T</code> is a named class or interface; the Vite plugin writes its token, as it does for <code>fake&lt;T&gt;</code>. The host is an element above the root view (the page's body, or the element the app is mounted in), and what is supplied is handed out as it is, a function included. The root view lists each boundary in its Needs, and the plugin's <code>boundaries</code> option names the same types per app: a root that needs anything else is a build error, since nothing on the path provides it. See <a href="services.html#boundaries">Boundaries</a>.</p>
+<pre><code>export function provide&lt;T&gt;(host: Element, instance: T): Dispose;
+
+<span class="c">// main.ts, before the root view is put in the page:</span>
+provide&lt;Backend&gt;(document.body, api);
+provide&lt;BackendEvents&gt;(document.body, events);
+document.body.append(document.createElement("ek-app"));</code></pre>
+<p>In a story or a test the same boundaries are faked: <code>fake&lt;Backend&gt;(…)</code>, in the test services.</p>
+
+<h4 id="api-assigned-nodes"><code>assignedNodes</code></h4>
+<p>What is assigned to a light-DOM slot (its handle, taken with a ref), in order. See <a href="composition.html#slots">Slots</a>.</p>
+<pre><code>export function assignedNodes(slot: HTMLSlotElement): Node[];</code></pre>
+
+<h4 id="api-given"><code>given</code></h4>
+<p>What an element was given for its slot <code>name</code> (the default slot without one), leaving out comments and blank text. Read it in <code>render()</code> to draw a part only when something is given for it. See <a href="composition.html#given">Drawing only what is given</a>.</p>
+<pre><code>export function given(host: Element, name?: string): Node[];</code></pre>
+
+<h4 id="api-container-decorator"><code>container</code></h4>
+<p>Declares what a view provides and what it takes from above. Types only: the plugin erases it. See <a href="services.html#container">The container declaration</a>.</p>
+<pre><code>export function container&lt;Provides extends readonly unknown[], Needs extends readonly unknown[]&gt;(): ClassDecorator;
+<span class="c">/** For types that follow the generated declarations (module augmentation of ViewGraph). */</span>
+export type DeclaredOf&lt;V&gt;;</code></pre>
+
+<h2 id="api-di">@earkeep/framework/di</h2>
+<p>Types used in constructors. The Vite plugin reads their type arguments at build time. <code>Lazy</code>, <code>Factory</code> and <code>Started</code> are exported from <code>@earkeep/framework</code> as well. See <a href="services.html#special">Lazy, Factory, Started and eager services</a>.</p>
+
+<h4 id="api-factory"><code>Factory</code></h4>
+<p>Injected in place of <code>T</code> when a fresh instance is needed per call, for example by a model that creates one object per open tab. Any class that takes <code>Props&lt;P&gt;</code> is available this way.</p>
+<pre><code>export interface Factory&lt;T, P extends object = {}&gt; {
+  create(props: P): T;
+}</code></pre>
+
+<h4 id="api-lazy"><code>Lazy</code></h4>
+<p>Injected in place of <code>T</code> to defer construction until the first <code>get()</code>. Breaks dependency cycles.</p>
+<pre><code>export interface Lazy&lt;T&gt; {
+  get(): T;
+}</code></pre>
+
+<h4 id="api-started"><code>Started</code></h4>
+<p>Injected in place of <code>T</code>, which it makes available as <code>instance</code>: the way to wait for another model's <code>start()</code>. <code>started</code> settles with that model's <code>start()</code>, and rejects if it fails. Without it, a model's <code>start()</code> only runs after the <code>start()</code> of the models it depends on has been called, not finished. See <a href="lifecycle.html#start">Starting</a>.</p>
+<pre><code>export interface Started&lt;T&gt; {
+  readonly instance: T;
+  readonly started: Promise&lt;void&gt;;
+}</code></pre>
+
+<h4 id="api-token"><code>Token</code></h4>
+<p>What a service is keyed by: the plugin writes it for a class or an interface.</p>
+<pre><code>export type Token&lt;T = unknown&gt; = string &amp; { readonly __type?: T };</code></pre>
+
+<h4 id="api-inject-event"><code>InjectEvent</code></h4>
+<p>How a view element asks the DOM above it for its ViewModel. See <a href="services.html#injection">Injection</a>.</p>
+<pre><code>export class InjectEvent&lt;T = unknown&gt; extends Event {
+  static readonly type: "earkeep:inject";     <span class="c">// bubbles, composed, synchronous</span>
+  readonly token: Token&lt;T&gt;;
+  readonly requester: HTMLElement;
+  instance?: T;                            <span class="c">// set by the overlay that handles it</span>
+}</code></pre>
+
+<h2 id="api-gallery">@earkeep/framework/gallery</h2>
+<p>Stories follow Storybook's CSF3 shape: the default export is the meta, and every named export is a story. See <a href="gallery.html">The gallery</a>.</p>
+
+<h4 id="api-meta"><code>Meta</code></h4>
+<p>The default export of a stories file: which component it shows and how the canvas lays it out.</p>
+<pre><code>export interface Meta&lt;C extends ComponentClass&gt; {
+  <span class="c">/** "Group/Name": the group heads the gallery index ("Components/Todo list"). */</span>
+  title: string;
+  component: C;
+  <span class="c">/** Canvas grid: row label → story names, left to right. Unlisted stories go to "Other". */</span>
+  rows?: Record&lt;string, string[]&gt;;
+  <span class="c">/** Story order when there are no rows (named exports are otherwise in source order). */</span>
+  order?: string[];
+  <span class="c">/** Sort weight of this canvas within its group. Lower comes first. Default 0. */</span>
+  rank?: number;
+  layout?: Layout;
+}</code></pre>
+
+<h4 id="api-story"><code>Story</code></h4>
+<p>A story of a view element over a mock ViewModel. Stories over real services are made with <code>story()</code> from <code>@earkeep/framework/testing</code>.</p>
+<pre><code>export interface Story&lt;VM extends object, P extends object = {}&gt; extends StoryOptions {
+  props?: P;
+  <span class="c">/** A mock ViewModel, or a function that builds one. Made observable. */</span>
+  vm?: VM | (() =&gt; VM);
+  <span class="c">/** ViewModels for child view elements rendered inside this story. */</span>
+  nested?: Nested[];
+}</code></pre>
+
+<h4 id="api-ui-story"><code>UIStory</code></h4>
+<p>A story of a UI element.</p>
+<pre><code>export interface UIStory&lt;P extends object&gt; extends StoryOptions {
+  props: P;
+}</code></pre>
+
+<h4 id="api-story-options"><code>StoryOptions</code></h4>
+<p>What every kind of story can set.</p>
+<pre><code>export interface StoryOptions {
+  layout?: Layout;
+  pageWidth?: number;                          <span class="c">// for layout "page"</span>
+  frameSize?: { width: number; height: number };
+  <span class="c">/** Show next to the named story as a proposed version. */</span>
+  variantOf?: string;
+  variantLabel?: string;                       <span class="c">// chip label, e.g. "v2"</span>
+  <span class="c">/** Render with another component class (the proposed version's code). */</span>
+  component?: ComponentClass;
+  <span class="c">/** Drive the mounted story (animations, fake streams). Returns cleanup. */</span>
+  play?: (el: HTMLElement) =&gt; Dispose | void;
+  <span class="c">/** Mount the story itself, over the real and fake services it lists: what `story()` makes. */</span>
+  mount?: (parent: Element) =&gt; Promise&lt;{ element: HTMLElement; host: HTMLElement; dispose(): void }&gt;;
+}
+
+export type Layout = "inline" | "fullscreen" | "page";</code></pre>
+
+<h4 id="api-nest"><code>nest</code></h4>
+<p>The ViewModel for a child view element inside a story, built from the child's props.</p>
+<pre><code>export function nest&lt;VM extends object, P extends object&gt;(
+  view: ViewElementClass&lt;VM, P&gt;,
+  vm: (props: P) =&gt; VM,
+): Nested;</code></pre>
+
+<h2 id="api-testing">@earkeep/framework/testing</h2>
+<p>Fake by default: a view is built over the services listed as real, with fakes for the rest. See <a href="testing.html">Testing</a>.</p>
+
+<h4 id="api-mount"><code>mount</code>, <code>story</code> and <code>container</code></h4>
+<p><code>mount</code> builds a view and its tree, waits until it has loaded, and hands back what it made. <code>story</code> makes the same as a gallery story. <code>container</code> builds only the overlays, without the DOM, and is synchronous: call <code>settle()</code> before reading what the services loaded.</p>
+<pre><code>export function mount(view, entries?: Entries, parent?: Element): Promise&lt;Mounted&gt;;
+export function story(view, entries?: StoryEntries): Story;   <span class="c">// for the gallery</span>
+export function container(view, entries?: Entries): { get; settle; dispose };   <span class="c">// the overlays without the DOM</span>
+
+export interface Entries&lt;P extends object = object&gt; {
+  services?: readonly TestServices[];
+  real?: readonly Provider[];
+  fakes?: readonly Fake[];
+  props?: Partial&lt;P&gt;;
+}
+export interface StoryEntries&lt;P&gt; extends Entries&lt;P&gt; {
+  layout?: "inline" | "fullscreen" | "page";
+  <span class="c">/** Once the view has loaded and rendered: read what the tree built, and drive it. */</span>
+  after?(mounted: { get; element: HTMLElement }): void | Promise&lt;void&gt;;
+}
+export interface Mounted&lt;V extends HTMLElement = HTMLElement&gt; {
+  element: V;
+  host: HTMLElement;
+  <span class="c">/** What the tree built for a class or a token: in the overlay of a view that provides it, else in the test's. */</span>
+  get&lt;T&gt;(token: Class&lt;T&gt; | string): T;
+  <span class="c">/** Wait for the services to load and start, and for the renders they cause. */</span>
+  settle(): Promise&lt;void&gt;;
+  dispose(): void;
+}</code></pre>
+
+<h4 id="api-fake"><code>fake</code> and <code>testServices</code></h4>
+<p><code>fake</code> replaces a service in a test or story. With a type argument, the Vite plugin names the interface for it. <code>testServices</code> bundles the <code>real</code> and <code>fakes</code> that tests and stories of one area share.</p>
+<pre><code>export function fake&lt;T&gt;(replacement: T): Fake;            <span class="c">// T named by the plugin</span>
+export function fake(original: Provider | string, replacement: unknown): Fake;
+export function testServices(services: { real?: Provider[]; fakes?: Fake[] }): TestServices;
+export type Provider = AnyClass | AnyFn | object;   <span class="c">// a class, a constructing function, or a services module</span></code></pre>
+
+<h4 id="api-mock"><code>mock</code>, <code>composeStories</code> and <code>flush</code></h4>
+<p>Helpers for tests over mock ViewModels and for running a stories file as tests.</p>
+<pre><code><span class="c">/** A plain object made observable in place. */</span>
+export function mock&lt;T extends object&gt;(value: T): T;
+<span class="c">/** One render function per story of a stories module: `const { Empty } = composeStories(stories)`. */</span>
+export function composeStories(module: StoriesModule): Record&lt;string, () =&gt; Promise&lt;HTMLElement&gt;&gt;;
+<span class="c">/** Wait for pending re-renders. */</span>
+export function flush(): Promise&lt;void&gt;;</code></pre>
+
+<h2 id="api-vite">@earkeep/framework/vite</h2>
+<p>The Vite plugin. Every option has a default, and an app usually sets few of them. See <a href="tooling.html#options">Plugin options</a>.</p>
+
+<h4 id="api-options"><code>earkeep</code> and its options</h4>
+<pre><code>export default function earkeep(options?: {
+  include?: string;                 <span class="c">// source files to scan, default "src/**/*.ts"</span>
+  stories?: string;                 <span class="c">// glob, default "src/**/*.stories.ts"</span>
+  tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
+  <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration out of the build. */</span>
+  serverRender?: boolean;
+  <span class="c">/** Load each element's module when a template first holds it, default true. false loads every element up front. */</span>
+  lazyElements?: boolean;
+  compileTemplates?: boolean;       <span class="c">// prepare html templates at build time, default true</span>
+  <span class="c">/** View-model interfaces an ancestor provides as the page runs, so the build wants no implementation:
+   * by name, by token, or by a token prefix ending in "*". */</span>
+  external?: string[];
+  <span class="c">/** What an app's entry supplies to the root view (the Needs of the root), by name, token or prefix ending in "*". */</span>
+  boundaries?: string[];
+  <span class="c">/** The root view's class name, for an entry that appends the root element (index.html does not name it). */</span>
+  root?: string;
+  <span class="c">/** Write the declarations that map each view to its Provides and Needs, e.g. "src/earkeep.generated.d.ts". */</span>
+  declarations?: string;
+  gallery?: false | {
+    route?: string;                 <span class="c">// default "/__gallery"</span>
+    <span class="c">/** Ways to draw every frame, each a data-* attribute and a URL parameter. */</span>
+    picks?: Record&lt;string, string[]&gt;;   <span class="c">// default { theme: ["light", "dark"] }</span>
+    annotations?: string;           <span class="c">// default ".earkeep"</span>
+  };
+}): Plugin;</code></pre>
+
+<h2 id="api-cli">Command line</h2>
+<p>The <code>earkeep</code> command has three commands. Server rendering has its own, <code>earkeep-ssr render</code> and <code>earkeep-ssr prerender</code>, in <code>@earkeep/framework-ssr</code>. See <a href="tooling.html">Tooling</a> and <a href="ssr.html">Server-side rendering</a>.</p>
+
+<h4 id="api-cli-commands"><code>earkeep screenshot</code>, <code>needs</code> and <code>skill</code></h4>
+<pre><code>earkeep screenshot &lt;title&gt;/&lt;story&gt; [--out file.png] [--&lt;pick&gt; value]... [--width px] [--root dir]
+    <span class="c"># render one gallery story headlessly into a PNG</span>
+earkeep needs [--root dir]
+    <span class="c"># print each view's derived Needs as the @container line that matches it, with the reason for each</span>
+earkeep skill [--dir dir]
+    <span class="c"># install the agent skill for gallery annotations (default .claude/skills)</span></code></pre>
+
+</main>
+</div>
+</body>
+</html>

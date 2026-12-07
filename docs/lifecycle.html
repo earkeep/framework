@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lifecycle · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 6</p>
+<h1>Lifecycle</h1>
+<p class="lead">Overlays come and go with their views: an editor opens and closes, a tab is closed. Models load data, open sockets and subscribe to things, and must let go of them again. This chapter is about when that happens.</p>
+
+<h2 id="hooks">The hooks</h2>
+<table>
+  <tr><th>Hook</th><th>On</th><th>Called</th></tr>
+  <tr><td><code>Snapshot.restore(state)</code></td><td>any service</td><td>in the browser after a server render, as it is built, before its <code>start()</code></td></tr>
+  <tr><td><code>OnStart.start(signal)</code></td><td>any service</td><td>as it is built, after the <code>start()</code> of what it depends on was called</td></tr>
+  <tr><td><code>OnStop.stop()</code></td><td>any service that was started</td><td>when its overlay is disposed, before the services it depends on</td></tr>
+  <tr><td><code>OnConnect.connected()</code></td><td>ViewModel</td><td>when the first view element using it connects</td></tr>
+  <tr><td><code>OnDisconnect.disconnected()</code></td><td>ViewModel</td><td>after the last view element using it disconnects</td></tr>
+</table>
+<p>Keep constructors free of side effects. Fetches and subscriptions belong in <code>start()</code>, so tests and stories decide when they run.</p>
+
+<h2 id="start">Starting</h2>
+<pre><code>export class SessionModel implements OnStart {
+  user: User | null = null;
+  constructor(private api: AuthApi) {}
+  async start(signal: AbortSignal) { this.user = await this.api.me({ signal }); }
+}
+
+export class AnalyticsModel implements OnStart {
+  constructor(private session: SessionModel, private tracker: Tracker) {}
+  start() {
+    <span class="c">// the current user now, and again on every change (sign in, sign out)</span>
+    effect(() =&gt; this.tracker.identify(this.session.user?.id));
+  }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="LC-1"><a class="id" href="#LC-1">LC-1</a>A service's <code>start(signal)</code> is called as soon as it is built, which is on first use, or when its overlay is ready for an eager one (<a href="services.html#DI-22">DI-22</a>).</li>
+  <li class="rule" id="LC-2"><a class="id" href="#LC-2">LC-2</a>Its dependencies are built, and so started, before it: its <code>start()</code> is called after theirs was called. It is not delayed until theirs has finished. The order comes from constructor parameters only, dependencies of dependencies included; <code>Lazy</code> parameters order nothing.</li>
+  <li class="rule" id="LC-3"><a class="id" href="#LC-3">LC-3</a>To wait for another service's <code>start()</code> to finish, inject <code>Started&lt;T&gt;</code> and await <code>started</code>, which rejects if that start fails.</li>
+  <li class="rule" id="LC-4"><a class="id" href="#LC-4">LC-4</a>A <code>start()</code> that throws or rejects is reported with <code>reportError</code>, naming the service (<code>TodoModel.start() failed: …</code>). The overlay goes on: other services are built and started as usual.</li>
+</ul>
+<p>Most of the time you do not need <code>Started</code>. A model that reads another model's state through an <code>effect</code> or a getter is right whether that state has arrived yet or not, and stays right when it changes later. <code>AnalyticsModel</code> above does not care when the session finishes loading.</p>
+<pre><code>export class TodoModel implements OnStart {
+  constructor(private api: TodoApi, private session: Started&lt;SessionModel&gt;) {}
+  async start() {
+    await this.session.started;               <span class="c">// the user is known now</span>
+    this.items = await this.api.list(this.session.instance.user!.id);
+  }
+}</code></pre>
+
+<h2 id="stop">Stopping</h2>
+<p>A nested overlay is disposed when its view is removed (the editor closes); the root one on a hot update and at test teardown. Its services must then release what they started, or sockets, timers and listeners outlive them:</p>
+<pre><code>export class PresenceModel implements OnStart, OnStop {
+  users: User[] = [];
+  #socket: WebSocket | null = null;
+  constructor(private edited: EditedTodo) {}
+
+  start() {
+    this.#socket = new WebSocket(`/presence/${this.edited.id}`);
+    this.#socket.onmessage = (e) =&gt; (this.users = JSON.parse(e.data));
+  }
+  stop() { this.#socket?.close(); }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="LC-5"><a class="id" href="#LC-5">LC-5</a>Disposing an overlay first aborts the <code>signal</code> given to every <code>start()</code> it made, also while a <code>start()</code> is still running. Pass it to <code>fetch</code> and similar calls, so a load for an editor that already closed is cancelled.</li>
+  <li class="rule" id="LC-6"><a class="id" href="#LC-6">LC-6</a>Services then stop in the reverse order they were built, one at a time, each <code>stop()</code> awaited before the next. A service therefore stops before the services it depends on, and can still use them while cleaning up. <code>stop()</code> is called only on services whose <code>start()</code> was called; a <code>stop()</code> that throws is reported, and the rest still stop.</li>
+  <li class="rule" id="LC-7"><a class="id" href="#LC-7">LC-7</a><code>watch</code> and <code>effect</code> made in the synchronous part of a service's <code>start()</code> (before its first <code>await</code>) belong to it and are disposed as it stops, before its <code>stop()</code>. Those made after an <code>await</code> return a dispose function to call in <code>stop()</code>.</li>
+  <li class="rule" id="LC-8"><a class="id" href="#LC-8">LC-8</a>After stopping, the overlay drops its instances. A view connecting later gets a new overlay with new instances. Disposing a nested overlay never stops services of the overlays above it.</li>
+  <li class="rule" id="LC-9"><a class="id" href="#LC-9">LC-9</a>A view removed before its services finished loading builds nothing and starts nothing.</li>
+</ul>
+
+<h2 id="elements">Elements coming and going</h2>
+<ul class="rules">
+  <li class="rule" id="LC-10"><a class="id" href="#LC-10">LC-10</a>An element that is moved within the page (disconnected and connected again in the same task) keeps its ViewModel, its overlay, its DOM and its state. Teardown happens a microtask after a disconnect, and only if the element is still out of the page.</li>
+  <li class="rule" id="LC-11"><a class="id" href="#LC-11">LC-11</a>When descendants connect before their ancestors (some DOM implementations do), a component waits for the nearest component above to set itself up first, then connects in document order.</li>
+  <li class="rule" id="LC-12"><a class="id" href="#LC-12">LC-12</a><code>OnConnect.connected()</code> is called on a ViewModel when the first view element using it connects, and <code>OnDisconnect.disconnected()</code> after the last one disconnects. For a per-element ViewModel, first and last are the same element.</li>
+</ul>
+
+<details class="impl">
+  <summary>Under the hood: how an overlay starts and stops</summary>
+  <p>Each instance an overlay builds is recorded with what it was built from, in build order:</p>
+<pre><code>interface Built { instance; label; token; deps: Built[]; started: boolean; start?: Promise&lt;void&gt;; scope: Dispose[] }</code></pre>
+  <ul>
+    <li><b>Start.</b> Building resolves the constructor's dependencies first (which builds and starts them), then calls <code>new</code>, then <code>restore()</code> from the server state if there is any, then <code>start(signal)</code> inside a <em>scope</em>: every <code>effect</code> and <code>watch</code> created while it runs synchronously is pushed onto <code>scope</code> (<a href="#LC-7">LC-7</a>). The returned promise is kept as <code>start</code>, which is what <code>Started&lt;T&gt;.started</code> hands out.</li>
+    <li><b>Settling.</b> <code>whenStarted()</code> awaits every recorded <code>start</code>, again and again until no new instance was built meanwhile. Tests' <code>settle()</code> and the server renderer use it.</li>
+    <li><b>Stop.</b> <code>dispose()</code> aborts its <code>AbortController</code>, stops listening for injections, then walks the recorded list backwards: disposing each scope, and awaiting each <code>stop()</code>.</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>

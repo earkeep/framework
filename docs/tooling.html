@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build, HMR and tooling · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 11</p>
+<h1>Build, HMR and tooling</h1>
+<p class="lead">What the plugin checks, how to configure it, what happens when you save a file, and the command line.</p>
+
+<h2 id="checks">What the build checks</h2>
+<p>Wiring and template mistakes are build errors, shown both in the dev server's overlay and by <code>vite build</code>, and gone as soon as they are fixed:</p>
+<table>
+  <tr><th>Mistake</th><th>Rule</th></tr>
+  <tr><td>A view with no <code>@container</code> declaration</td><td><a href="services.html#DI-4">DI-4</a></td></tr>
+  <tr><td>Needs that are not exactly what the view takes from above</td><td><a href="services.html#DI-5">DI-5</a></td></tr>
+  <tr><td>Two services for one need; one service in two unrelated services files</td><td><a href="services.html#DI-6">DI-6</a></td></tr>
+  <tr><td>A dependency cycle (the error suggests a <code>Lazy</code>)</td><td><a href="services.html#DI-7">DI-7</a></td></tr>
+  <tr><td>A constructor parameter nothing can resolve</td><td><a href="services.html#DI-2">DI-2</a></td></tr>
+  <tr><td>A root that needs more than the app's boundaries</td><td><a href="services.html#DI-17">DI-17</a></td></tr>
+  <tr><td>A UI element importing a model, a ViewModel or the reactivity API</td><td><a href="first-element.html#BLD-2">BLD-2</a></td></tr>
+  <tr><td>Two classes with the same tag; a one-word view name</td><td><a href="first-element.html#BLD-3">BLD-3</a>, <a href="first-element.html#BLD-4">BLD-4</a></td></tr>
+  <tr><td>A binding the renderer cannot handle</td><td><a href="templates.html#BLD-5">BLD-5</a></td></tr>
+</table>
+
+<h2 id="options">Plugin options</h2>
+<table>
+  <tr><th>Option</th><th>Default</th><th>What it does</th></tr>
+  <tr><td><code>include</code></td><td><code>"src/**/*.ts"</code></td><td>The source files to scan</td></tr>
+  <tr><td><code>stories</code></td><td><code>"src/**/*.stories.ts"</code></td><td>The stories files</td></tr>
+  <tr><td><code>tagPrefix</code></td><td><code>"x"</code></td><td>Prepended to every tag (<a href="first-element.html#EL-6">EL-6</a>)</td></tr>
+  <tr><td><code>serverRender</code></td><td><code>true</code></td><td><code>false</code> leaves hydration out (<a href="ssr.html#SSR-13">SSR-13</a>)</td></tr>
+  <tr><td><code>lazyElements</code></td><td><code>true</code></td><td>Load each element's module when a template first holds it (<a href="ssr.html#lazy-elements">Lazy elements</a>)</td></tr>
+  <tr><td><code>compileTemplates</code></td><td><code>true</code></td><td>Prepare <code>html</code> templates at build time</td></tr>
+  <tr><td><code>boundaries</code></td><td>none</td><td>What the entry supplies to the root, by name, token, or a token prefix ending in <code>*</code> (<a href="services.html#DI-17">DI-17</a>)</td></tr>
+  <tr><td><code>external</code></td><td>none</td><td>ViewModels an ancestor provides as the page runs (<a href="services.html#DI-18">DI-18</a>)</td></tr>
+  <tr><td><code>root</code></td><td>the element in <code>index.html</code></td><td>The root view's class name, for an entry that appends the root itself</td></tr>
+  <tr><td><code>declarations</code></td><td>not written</td><td>A <code>.d.ts</code> mapping each view to its Provides and Needs, which types <code>mount()</code> and <code>story()</code></td></tr>
+  <tr><td><code>gallery</code></td><td><code>{ route: "/__gallery", picks: { theme: ["light", "dark"] }, annotations: ".earkeep" }</code></td><td><code>false</code> turns the gallery off (<a href="gallery.html">chapter 8</a>)</td></tr>
+</table>
+
+<h2 id="hmr">Hot module replacement</h2>
+<ul class="rules">
+  <li class="rule" id="HMR-1"><a class="id" href="#HMR-1">HMR-1</a>In the dev server, a module whose runtime exports are all scanned classes (components, ViewModels, models) updates in place: the class already in use gets the new methods, getters, <code>render()</code> and <code>static styles</code>, and every live element renders again. Instances keep their state.</li>
+  <li class="rule" id="HMR-2"><a class="id" href="#HMR-2">HMR-2</a>Templates that did not change keep their DOM through a hot update, so a half-typed input survives an edit of a sibling template.</li>
+  <li class="rule" id="HMR-3"><a class="id" href="#HMR-3">HMR-3</a>The page reloads instead when an edit changes what live instances cannot pick up: a constructor, a field initializer or a base class; a class with <code>#private</code> members (a method reading <code>this.#x</code> only works on instances of the class that declared it); the wiring (what a view provides, a constructor parameter type, a ViewModel token, props, a tag); a services file; or a source file added or removed.</li>
+</ul>
+<details class="impl">
+  <summary>Under the hood: patching classes in place</summary>
+  <p>In the dev server, the plugin brackets each module's classes with <code>__ekModule(hash, swappable)</code> and <code>__ekModule(null)</code>, where <code>swappable</code> is false when a class uses <code>#private</code> names. The first class seen for each token or tag is kept as the canonical one. When the module runs again with a different source hash, the new class's prototype members and statics are copied onto the canonical class (and stale ones deleted), and a microtask later every live element renders again. A non-swappable module calls <code>location.reload()</code>. The plugin also keeps a signature of the wiring; an edit that changes it reloads the page.</p>
+</details>
+
+<h2 id="cli">The command line</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>npx earkeep needs [--root dir]</code></td><td>Prints each view's derived Needs as the <code>@container</code> line that matches it, with the reason for each need</td></tr>
+  <tr><td><code>npx earkeep screenshot "&lt;title&gt;/&lt;story&gt;" [--theme dark]</code></td><td>Renders one story through the project's dev server and prints the PNG's path</td></tr>
+  <tr><td><code>npx earkeep skill [--dir path]</code></td><td>Installs the agent skill for gallery comments</td></tr>
+  <tr><td><code>npx earkeep-ssr render</code>, <code>prerender</code></td><td>The server renderer as a proxy, or rendering routes to files (<a href="ssr.html#renderer">chapter 10</a>)</td></tr>
+</table>
+
+<h2 id="performance">Performance</h2>
+<p>The <code>bench/</code> folder runs the duration benchmarks of <a href="https://github.com/krausest/js-framework-benchmark">js-framework-benchmark</a> against Earkeep and other frameworks on one machine, with the same keyed table app in each, the official warmups and CPU throttling, and durations from the click to the end of rendering in a Chrome trace. Median milliseconds of 15 samples (25 for select row), Chrome on an Apple laptop:</p>
+<table>
+  <tr><th>Benchmark</th><th>Solid 1.9</th><th>Svelte 5</th><th>Vue 3.5</th><th>Lit 3.3</th><th>React 19</th><th>Earkeep</th></tr>
+  <tr><td>create rows <span class="c">(1,000 rows)</span></td><td>18.0</td><td>17.7</td><td>18.0</td><td>20.8</td><td>19.6</td><td>19.1</td></tr>
+  <tr><td>replace all rows <span class="c">(1,000 rows)</span></td><td>18.7</td><td>20.2</td><td>21.3</td><td>49.4</td><td>23.7</td><td>19.7</td></tr>
+  <tr><td>partial update <span class="c">(every 10th row, 4x slower CPU)</span></td><td>12.1</td><td>13.0</td><td>13.1</td><td>12.1</td><td>14.4</td><td>11.9</td></tr>
+  <tr><td>select row <span class="c">(4x slower CPU)</span></td><td>3.3</td><td>5.3</td><td>4.2</td><td>3.8</td><td>5.2</td><td>3.2</td></tr>
+  <tr><td>swap rows <span class="c">(4x slower CPU)</span></td><td>13.1</td><td>14.7</td><td>14.5</td><td>14.1</td><td>84.5</td><td>13.6</td></tr>
+  <tr><td>remove row <span class="c">(2x slower CPU)</span></td><td>14.1</td><td>15.5</td><td>16.4</td><td>15.3</td><td>15.2</td><td>15.3</td></tr>
+  <tr><td>create many rows <span class="c">(10,000 rows)</span></td><td>172.3</td><td>177.9</td><td>184.5</td><td>219.7</td><td>285.0</td><td>179.4</td></tr>
+  <tr><td>append rows <span class="c">(1,000 to 1,000)</span></td><td>19.6</td><td>20.7</td><td>21.1</td><td>21.7</td><td>22.7</td><td>21.0</td></tr>
+  <tr><td>clear rows <span class="c">(1,000 rows, 4x slower CPU)</span></td><td>9.4</td><td>11.6</td><td>11.3</td><td>186.0</td><td>14.4</td><td>9.5</td></tr>
+  <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.06</td><td>1.19</td><td>1.19</td><td>1.79</td><td>1.64</td><td>1.09</td></tr>
+  <tr><td><b>Against Solid, over three runs</b> <span class="c">(geometric mean)</span></td><td>1.00</td><td>1.13</td><td>1.12</td><td>1.70</td><td>1.57</td><td>1.03</td></tr>
+</table>
+<p>Results move a few percent from run to run, so the last row averages three full runs on a quiet machine. <code>bench/parity.sh</code> runs three more rounds of Earkeep, Solid and hand-written code, each on a quiet machine. Averaged over them, Earkeep is within 2% of Solid overall and within 8% on every benchmark:</p>
+<table>
+  <tr><th>Benchmark</th><th>Earkeep against Solid</th></tr>
+  <tr><td>create rows</td><td>0.99</td></tr>
+  <tr><td>replace all rows</td><td>1.03</td></tr>
+  <tr><td>partial update</td><td>1.02</td></tr>
+  <tr><td>select row</td><td>0.96</td></tr>
+  <tr><td>swap rows</td><td>1.03</td></tr>
+  <tr><td>remove row</td><td>1.01</td></tr>
+  <tr><td>create many rows</td><td>1.06</td></tr>
+  <tr><td>append rows</td><td>1.08</td></tr>
+  <tr><td>clear rows</td><td>1.04</td></tr>
+  <tr><td><b>Geometric mean</b></td><td>1.02</td></tr>
+</table>
+<p>The Earkeep app is written the way these docs teach: a view element, a ViewModel class and a model class per row, with <code>repeat()</code>, and <code>selector()</code> for the selected row as Solid's app uses <code>createSelector</code>. What makes it fast is covered in the "under the hood" sections: fine-grained parts (<a href="templates.html#compiled">templates</a>), keyed lists that move the fewest rows, cloned prepared markup and delegated events, and cheap tracking (<a href="reactivity.html#observable-classes">reactivity</a>). The numbers compare frameworks with each other on one machine; they are not comparable with the official results table. See <code>bench/README.md</code> to run them.</p>
+
+</main>
+</div>
+</body>
+</html>

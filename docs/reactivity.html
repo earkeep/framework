@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reactivity · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 4</p>
+<h1>Reactivity</h1>
+<p class="lead">In the last chapter, typing set <code>vm.draft</code> and the button enabled itself. Nothing called an update: models and ViewModels are observable, and whatever read a value updates when it changes.</p>
+
+<h2 id="observable-classes">Observable classes</h2>
+<p>You write ordinary classes. The plugin makes every class in the scanned sources observable, without a base class or decorators:</p>
+<pre><code>export class TodoModel {
+  items: Todo[] = [];          <span class="c">// tracked field; the array is tracked deeply</span>
+  loading = false;             <span class="c">// tracked field</span>
+  readonly id = "todos";       <span class="c">// readonly primitive: a plain property</span>
+
+  get remaining() {            <span class="c">// cached computed value</span>
+    return this.items.filter((t) =&gt; !t.done).length;
+  }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="RX-1"><a class="id" href="#RX-1">RX-1</a>Every field of a class in the scanned sources is a tracked property: reading it inside a tracking scope (a template part, <code>render()</code>, a getter, <code>effect</code>, <code>watch</code>) subscribes that scope, and assigning a different value (by <code>Object.is</code>) notifies it.</li>
+  <li class="rule" id="RX-2"><a class="id" href="#RX-2">RX-2</a>A getter is a cached computed value per instance: it runs once, keeps its result until something it read changes, and runs again only when read after that.</li>
+  <li class="rule" id="RX-3"><a class="id" href="#RX-3">RX-3</a>Plain objects, arrays, <code>Map</code>s and <code>Set</code>s stored in a field are observed deeply: <code>items.push(…)</code>, <code>todo.done = true</code> and <code>tags.add(…)</code> notify what read them. Instances of other classes (another model, a <code>Date</code>) are stored as they are; a scanned class is observable in its own right.</li>
+  <li class="rule" id="RX-4"><a class="id" href="#RX-4">RX-4</a>A <code>readonly</code> field holding a primitive can never change, so it is a plain property with no tracking cost.</li>
+  <li class="rule" id="RX-5"><a class="id" href="#RX-5">RX-5</a><code>this</code> is always the real instance, never a proxy: <code>#private</code> fields, arrow functions and callbacks work as usual. A class built with <code>new</code> in a test is observable too.</li>
+</ul>
+<p class="note">Data read from an observable field is a proxy, which <code>structuredClone</code> and <code>postMessage</code> cannot copy. <code>JSON.stringify</code> works as usual.</p>
+
+<h2 id="consistency">Consistent, and only real changes</h2>
+<ul class="rules">
+  <li class="rule" id="RX-6"><a class="id" href="#RX-6">RX-6</a>An effect never sees a half-updated state. When a value changes, every getter that depends on it is marked stale before any effect or part runs.</li>
+  <li class="rule" id="RX-7"><a class="id" href="#RX-7">RX-7</a>A getter whose inputs changed works its value out again once the writes are done, and notifies what read it only when the value came out different (by <code>Object.is</code>). A count that stays the same updates nothing that read only the count.</li>
+  <li class="rule" id="RX-8"><a class="id" href="#RX-8">RX-8</a>Array methods that make several writes (<code>splice</code>, <code>sort</code>, <code>reverse</code>) notify once, when they are done. Writes inside <code>batch(fn)</code> are seen together once it returns.</li>
+</ul>
+<pre><code>batch(() =&gt; {
+  model.items = next;
+  model.loading = false;
+});   <span class="c">// the view updates once, seeing both</span></code></pre>
+
+<h2 id="rendering">When the page updates</h2>
+<ul class="rules">
+  <li class="rule" id="RX-9"><a class="id" href="#RX-9">RX-9</a>Updates of template parts and re-renders are queued, and the queue runs in a microtask, so several changes in one task cause one update. Each document has its own queue.</li>
+  <li class="rule" id="RX-10"><a class="id" href="#RX-10">RX-10</a>A part updates only for what it read (<a href="templates.html#TPL-17">TPL-17</a>); <code>render()</code> runs again only for what it read outside its parts (<a href="templates.html#TPL-18">TPL-18</a>).</li>
+  <li class="rule" id="RX-11"><a class="id" href="#RX-11">RX-11</a>Removing an element stops its tracking: a disconnected element never renders.</li>
+  <li class="rule" id="RX-12"><a class="id" href="#RX-12">RX-12</a><code>renderNow()</code> runs the queued updates now. Template event handlers already end with it (<a href="templates.html#TPL-8">TPL-8</a>).</li>
+</ul>
+<p>Call <code>renderNow()</code> where code must see the DOM drawn before it goes on, such as a dialog opened from a listener of your own, with the focus in its content:</p>
+<pre><code>this.open = true;
+renderNow();
+this.#dialog.showModal();</code></pre>
+
+<h2 id="rendered">After a render: <code>rendered()</code></h2>
+<p>Some work must happen once the DOM is drawn: placing a popover by its button, keeping a row in sight, focusing a field as it appears. Put it in <code>rendered()</code>:</p>
+<pre><code>render(vm: MenuViewModel) {
+  this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
+  return html`&lt;div class="menu" ref=${this.#menu}&gt;…&lt;/div&gt;`;
+}
+
+rendered() {
+  if (this.#open) place(this.#menu.value!, this.#button);
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="RX-13"><a class="id" href="#RX-13">RX-13</a><code>rendered(vm, props)</code> (a UI element's <code>rendered(props)</code>) is called after the first render and after every update of the component, a whole render or one part on its own, once all the updates under way are done and the refs are set. It is handed what <code>render</code> was.</li>
+  <li class="rule" id="RX-14"><a class="id" href="#RX-14">RX-14</a><code>rendered()</code> tracks nothing. What it needs from the ViewModel, <code>render</code> should read, so a change to it draws again and calls <code>rendered</code> after. What it changes in observable state is drawn before the browser paints.</li>
+</ul>
+
+<h2 id="watch">Reacting outside views</h2>
+<p>A model that must do something when state changes uses <code>effect</code> or <code>watch</code>. Both return a dispose function.</p>
+<pre><code>import { effect, watch } from "@earkeep/framework";
+
+effect(() =&gt; tracker.identify(session.user?.id));                  <span class="c">// now, and on every change</span>
+const stop = watch(() =&gt; todos.items.length, (n, before) =&gt; log(n, before));   <span class="c">// on change only</span>
+stop();</code></pre>
+<ul class="rules">
+  <li class="rule" id="RX-15"><a class="id" href="#RX-15">RX-15</a><code>effect(fn)</code> runs <code>fn</code> at once and again whenever something it read changes. <code>watch(read, onChange)</code> runs <code>read</code> at once and calls <code>onChange(value, previous)</code> when its result changes (by <code>Object.is</code>); <code>onChange</code> is not tracked. Unlike renders, both run synchronously after the write that changed what they read (at the end of the enclosing <code>batch</code>, if any), not in a microtask.</li>
+  <li class="rule" id="RX-16"><a class="id" href="#RX-16">RX-16</a><code>effect</code> and <code>watch</code> made in the synchronous part of a model's <code>start()</code> belong to the model and are disposed when it stops (<a href="lifecycle.html#LC-7">LC-7</a>).</li>
+</ul>
+<p>Prefer reading state over waiting for events: a model whose <code>effect</code> reads another model's state covers both the state as it is now and every later change, whichever order things happen in.</p>
+
+<h2 id="selection">Selection in long lists</h2>
+<p>When every row of a list asks <code>vm.selectedId === row.id</code>, all rows read <code>selectedId</code>, so selecting another row updates every row. <code>selector</code> updates only the two that matter:</p>
+<pre><code>export class TableViewModel {
+  selectedId: string | null = null;
+  readonly isSelected = selector(() =&gt; this.selectedId);
+}
+
+html`&lt;tr class=${classMap({ selected: vm.isSelected(row.id) })}&gt;…&lt;/tr&gt;`</code></pre>
+<p class="rule" id="RX-17"><a class="id" href="#RX-17">RX-17</a><code>selector(source)</code> returns <code>isSelected(key)</code>, true for the key <code>source()</code> returns. When the source changes from one key to another, only what asked about those two keys is notified, however many asked.</p>
+
+<h2 id="mocks">Mocks</h2>
+<p class="rule" id="RX-18"><a class="id" href="#RX-18">RX-18</a>Plain objects handed to the framework as stand-ins (a story's <code>vm</code>, a <code>fake</code>, a <code>provide</code> value, a function's result in a services file) are made observable in place. A mock the framework never sees, such as an object inside a mock ViewModel that a test changes, is made observable with <code>mock({…})</code> from <code>@earkeep/framework/testing</code>.</p>
+<p>Outside tests there is nothing to call: state lives in classes.</p>
+
+<details class="impl">
+  <summary>Under the hood: how classes become observable</summary>
+  <p>The plugin appends one call to every constructor and wraps the class after its declaration. It also passes the list of declared fields, known at build time, so the runtime never has to inspect instances:</p>
+<pre><code>export class TodoListViewModel {
+  todos;
+  draft = "";
+  constructor(todos) {
+    this.todos = todos;
+    <span class="hl">__ekObserve(this, new.target, TodoListViewModel);</span>
+  }
+  get remaining() { return this.items.filter((t) =&gt; !t.done).length; }
+  …
+}
+<span class="hl">TodoListViewModel = __ekObservable(TodoListViewModel, "…/TodoListViewModel", [], ["draft", "todos"]);</span>
+<span class="c">//                                   class               token            readonly  fields</span></code></pre>
+  <ul>
+    <li><b>Fields.</b> <code>__ekObserve</code> runs at the end of the most derived constructor (<code>new.target</code>), so every field initializer has run. It replaces each field with an accessor on the instance whose value and subscriber set live in the accessor's closure. A readonly primitive is skipped (<a href="#RX-4">RX-4</a>). Because the instance is changed in place rather than wrapped, <code>this</code> stays real (<a href="#RX-5">RX-5</a>).</li>
+    <li><b>Getters.</b> <code>__ekObservable</code> replaces each getter on the prototype with one that looks up a per-instance <code>Computed</code> (held in a <code>WeakMap</code>) and returns its cached value.</li>
+    <li><b>Deep data.</b> A field's getter returns plain data wrapped in a <code>Proxy</code>, made on first read and cached per object. Arrays are tracked as one dependency for iteration, with their mutating methods wrapped to notify once (<a href="#RX-8">RX-8</a>).</li>
+    <li><b>Tracking.</b> There is one "active observer" at a time. Reading a tracked value adds the active observer to the value's subscriber set. Each run of an observer has an epoch number, and dependencies not read in the latest run are dropped afterwards, so a branch not taken stops subscribing. An observer with a single dependency (the common case for a template part) keeps it in a field, without allocating a map.</li>
+    <li><b>Propagation.</b> A write notifies subscribers inside a batch. Computed values are "eager": they mark themselves stale at once and are queued to settle at the end of the batch, where each works its value out again and notifies its own readers only if it changed (<a href="#RX-7">RX-7</a>). Effects and parts are queued and run after that, so they see the settled state (<a href="#RX-6">RX-6</a>).</li>
+    <li><b>Scheduling.</b> A template part or an element's render, when notified, puts itself on its document's queue, flushed in a microtask (<a href="#RX-9">RX-9</a>). After the flush, the components that drew get their <code>rendered()</code> (<a href="#RX-13">RX-13</a>).</li>
+  </ul>
+</details>
+
+</main>
+</div>
+</body>
+</html>
