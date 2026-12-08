@@ -49,6 +49,13 @@ describe("the layers", () => {
     expect(layerOf("Backend")).toBe(3);
   });
 
+  it("keeps a service a view uses on its layer, and one its container also provides a layer below", () => {
+    const plain = data([node("v", "view"), node("s", "service")], [["v", "s", "uses"]]);
+    expect(layout(plain).placed.get("s")!.layer).toBe(0);
+    const provided = { ...plain, edges: [{ ...plain.edges[0], provided: true }] };
+    expect(layout(provided).placed.get("s")!.layer).toBe(1);
+  });
+
   it("puts views in a band on the left and services in a band on the right, one box to a place", () => {
     const views = ["app", "list", "row", "badge"].map((id) => placed.get(id)!);
     const rest = ["AppVM", "AppVMImpl", "Store", "Backend"].map((id) => placed.get(id)!);

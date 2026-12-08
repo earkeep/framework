@@ -2,6 +2,7 @@
 import { relative, sep } from "node:path";
 import type { ViteDevServer } from "vite";
 import type { Analysis } from "./analyze.ts";
+import { collapseViewModels } from "../graph.ts";
 import { buildGraph } from "./graph.ts";
 import { storyLinks, type StoryRef } from "./graph_stories.ts";
 
@@ -73,7 +74,7 @@ export function graphData(
       stories.url,
       a.components.map((c) => ({ token: c.cls.token, tag: c.tag, name: c.cls.name, file: c.cls.file })),
     );
-  return buildGraph(a, rel, root, links ?? undefined, packageOf);
+  return collapseViewModels(buildGraph(a, rel, root, links ?? undefined, packageOf));
 }
 
 export function serveGraph(

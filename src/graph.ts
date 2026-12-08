@@ -4,8 +4,10 @@
  * This module holds the shape and the pure questions asked of it, so the browser never loads the TypeScript compiler.
  */
 
-/** What a node is. A `viewmodel` is the interface a view names; an `interface` is any other token a service answers;
- * a `boundary` is a token no service in the project answers (what the app's entry or an ancestor supplies). */
+/** What a node is. A `viewmodel` is the interface a view names (the analysis finds it; `collapseViewModels` folds it
+ * into the edge from the view to its implementation, so the served graph has none that is implemented); an `interface`
+ * is any other token a service answers (and, after the fold, a ViewModel interface no service implements, which stays a
+ * box); a `boundary` is a token no service in the project answers (what the app's entry or an ancestor supplies). */
 export type NodeKind = "view" | "ui" | "viewmodel" | "interface" | "service" | "boundary";
 
 /**
@@ -50,8 +52,11 @@ export interface GraphNode {
   props?: Record<string, string>;
   /** Why the view's use of its ViewModel could not be followed. */
   escaped?: string;
-  /** A ViewModel interface's members, with who reads and writes each. */
+  /** A ViewModel's members, with who reads and writes each. On a service that implements a ViewModel interface (after
+   * `collapseViewModels`), the members of that interface. */
   members?: GraphMember[];
+  /** On a service, the names of the ViewModel interfaces whose nodes `collapseViewModels` folded into the edges to it. */
+  answers?: string[];
   /** The package the node's file belongs to, by the name in the nearest package.json (the graph groups its boxes by it).
    * Absent when the host does not name packages. */
   package?: string;
@@ -74,6 +79,10 @@ export interface GraphEdge {
   written?: string[];
   called?: string[];
   passed?: string[];
+  /** On an edge made by `collapseViewModels`: the name of the ViewModel interface the edge to its implementation stands for. */
+  label?: string;
+  /** On a `uses` edge: the view's `@container` declaration also provides the service (merged in by `collapseViewModels`). */
+  provided?: boolean;
 }
 
 export interface GraphData {
@@ -87,6 +96,67 @@ export interface GraphData {
   storiesKnown?: boolean;
   /** The build problems the analysis found (the graph is still drawn from what it could read). */
   errors: string[];
+}
+
+const union = (a: string[] | undefined, b: string[]) => [...new Set([...(a ?? []), ...b])];
+
+/**
+ * Folds the ViewModel interface nodes into edges. Each view that names an interface gets one `uses` edge to every
+ * service that implements it, labelled with the interface's name, carrying what the view reads, writes and calls, and
+ * `provided` when the view's container also provides that service (the `provides` edge is then gone). A `depends` on
+ * the interface moves to the implementations the same way. The interface's members move to each implementation, which
+ * lists the interface in `answers`. An interface no service implements stays, as an `interface` node, with its edges.
+ * A view that uses a service directly (no interface) keeps one edge too: its `provides` merges into the `uses`.
+ */
+export function collapseViewModels(data: GraphData): GraphData {
+  const kinds = new Map(data.nodes.map((n) => [n.id, n]));
+  const impls = new Map<string, string[]>();
+  for (const e of data.edges)
+    if (e.kind === "implements" && kinds.get(e.to)?.kind === "viewmodel") impls.set(e.to, [...(impls.get(e.to) ?? []), e.from]);
+
+  const merged = new Map<string, GraphEdge>();
+  const put = (e: GraphEdge) => {
+    const key = `${e.kind} ${e.from} ${e.to} ${e.mode ?? ""}`;
+    const had = merged.get(key);
+    if (!had) return void merged.set(key, e);
+    if (e.label) had.label = had.label ? `${had.label}, ${e.label}` : e.label;
+    for (const k of ["read", "written", "called", "passed"] as const) if (e[k]) had[k] = union(had[k], e[k]);
+  };
+  for (const e of data.edges) {
+    if (!impls.has(e.to)) put({ ...e });
+    else if (e.kind !== "implements") for (const to of impls.get(e.to)!) if (to !== e.from) put({ ...e, to, label: kinds.get(e.to)!.name });
+  }
+  // A view that provides a service it also uses has one edge.
+  const edges: GraphEdge[] = [];
+  for (const e of merged.values()) {
+    const use = e.kind === "provides" ? merged.get(`uses ${e.from} ${e.to} `) : undefined;
+    if (use) use.provided = true;
+    else edges.push(e);
+  }
+
+  const members = new Map<string, GraphMember[]>();
+  const answers = new Map<string, string[]>();
+  for (const [vm, services] of impls) {
+    const own = kinds.get(vm)!;
+    for (const s of services) {
+      answers.set(s, [...(answers.get(s) ?? []), own.name]);
+      const list = members.get(s) ?? (kinds.get(s)!.members ?? []).map((m) => ({ ...m }));
+      members.set(s, list);
+      for (const m of own.members ?? []) {
+        const had = list.find((x) => x.name === m.name);
+        if (!had) list.push({ ...m });
+        else for (const k of ["readBy", "writtenBy", "calledBy", "passedBy"] as const) had[k] = union(had[k], m[k]);
+      }
+    }
+  }
+  const nodes = data.nodes
+    .filter((n) => !impls.has(n.id))
+    .map((n): GraphNode => {
+      if (n.kind === "viewmodel") return { ...n, kind: "interface" };
+      if (!answers.has(n.id)) return n;
+      return { ...n, answers: answers.get(n.id), members: members.get(n.id)! };
+    });
+  return { ...data, nodes, edges };
 }
 
 /** The nodes and edges that hang off `root`: the views it renders, down the tree, with their ViewModels, the services

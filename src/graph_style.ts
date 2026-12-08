@@ -103,6 +103,9 @@ export const STYLE = `
 .eg-e-implements { stroke: var(--eg-viewmodel); stroke-dasharray: 2 3; }
 .eg-e-depends { stroke: var(--eg-service); } .eg-e-depends-late { stroke: var(--eg-service); stroke-dasharray: 5 3; }
 .eg-faded { opacity: .12; }
+.eg-edge-label { fill: var(--eg-text); font-size: 12px; text-anchor: middle; pointer-events: none; user-select: none; paint-order: stroke;
+  stroke: var(--eg-surface); stroke-width: 4px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.eg-far .eg-edge-label { display: none; }
 .eg-hot-edge { opacity: 1; stroke-width: 2; marker-end: url(#eg-arrow); }
 
 .eg-node { --eg-kind: var(--eg-boundary); cursor: pointer; }

@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import type { GraphApp, GraphData, GraphNode } from "../../../src/graph.ts";
-import { edgePath, groupOf, startGraph, type GraphPage } from "../../../src/graph_ui.ts";
+import { edgeMiddle, edgePath, groupOf, startGraph, type GraphPage } from "../../../src/graph_ui.ts";
 
 const inBrowser = !navigator.userAgent.includes("HappyDOM");
 
@@ -28,9 +28,12 @@ const graph: GraphData = {
     { id: "badge", kind: "ui", name: "Badge", tag: "x-badge", props: { label: "string", count: "number" } },
     { id: "lonely", kind: "view", name: "LonelyView", tag: "x-lonely" },
     {
-      id: "AppVM",
-      kind: "viewmodel",
-      name: "AppViewModel",
+      id: "Impl",
+      kind: "service",
+      name: "AppViewModelImpl",
+      file: "src/models.ts",
+      line: 12,
+      answers: ["AppViewModel"],
       members: [
         { name: "text", kind: "property", readonly: true, readBy: ["app"], writtenBy: [], calledBy: [], passedBy: [] },
         { name: "draft", kind: "property", readonly: false, readBy: ["app"], writtenBy: ["app"], calledBy: [], passedBy: [] },
@@ -38,7 +41,6 @@ const graph: GraphData = {
         { name: "blob", kind: "property", readonly: false, readBy: [], writtenBy: [], calledBy: [], passedBy: ["app", "gone"] },
       ],
     },
-    { id: "Impl", kind: "service", name: "AppViewModelImpl", file: "src/models.ts", line: 12 },
     { id: "Store", kind: "service", name: "makeStore", fn: true, eager: true, file: "src/models.ts" },
     { id: "Backend", kind: "boundary", name: "Backend" },
     { id: "Iface", kind: "interface", name: "Clock" },
@@ -46,9 +48,17 @@ const graph: GraphData = {
   edges: [
     { from: "app", to: "row", kind: "renders" },
     { from: "row", to: "badge", kind: "renders" },
-    { from: "app", to: "AppVM", kind: "uses", read: ["draft", "text"], written: ["draft"], called: ["save"], passed: ["blob"] },
-    { from: "app", to: "Impl", kind: "provides" },
-    { from: "Impl", to: "AppVM", kind: "implements" },
+    {
+      from: "app",
+      to: "Impl",
+      kind: "uses",
+      label: "AppViewModel",
+      provided: true,
+      read: ["draft", "text"],
+      written: ["draft"],
+      called: ["save"],
+      passed: ["blob"],
+    },
     { from: "Impl", to: "Store", kind: "depends" },
     { from: "Impl", to: "Backend", kind: "depends" },
     { from: "Impl", to: "Iface", kind: "depends", mode: "lazy" },
@@ -134,7 +144,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     it("draws a box for every node and counts nodes and edges", async () => {
       await start();
       expect([...page.root.querySelectorAll(".eg-node text")].map((t) => t.textContent)).toEqual(graph.nodes.map((n) => n.name));
-      expect(page.count.textContent).toBe("9 nodes, 9 edges");
+      expect(page.count.textContent).toBe("8 nodes, 7 edges");
       // One path per kind of edge, however many edges.
       expect(page.edgeLayer.querySelectorAll("path")).toHaveLength(7);
       expect(page.edgeLayer.querySelector(".eg-e-renders")!.getAttribute("d")!.match(/M/g)).toHaveLength(2);
@@ -156,7 +166,7 @@ describe.runIf(inBrowser)("the graph page", () => {
 
     it("lists the scopes: everything, and each view nothing renders, the biggest first", async () => {
       await start();
-      expect([...page.scopeSelect.options].map((o) => o.textContent)).toEqual(["Everything (9 nodes)", "AppView (8)", "LonelyView (1)"]);
+      expect([...page.scopeSelect.options].map((o) => o.textContent)).toEqual(["Everything (8 nodes)", "AppView (7)", "LonelyView (1)"]);
     });
 
     it("links back to the gallery when there is one, and says so when the graph holds build problems", async () => {
@@ -192,7 +202,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       body = graph;
       await page.load(false);
       expect(page.viewport.querySelector(".eg-empty")).toBeNull();
-      expect(page.nodeEls.size).toBe(9);
+      expect(page.nodeEls.size).toBe(8);
     });
 
     it("keeps the newest graph when an older answer arrives last", async () => {
@@ -228,6 +238,30 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
+  describe("the label of an edge", () => {
+    it("names the ViewModel interface over the middle of the edge, and only on the edges that stand for one", async () => {
+      await start();
+      const labels = [...page.labelLayer.querySelectorAll("text")];
+      expect(labels.map((t) => t.textContent)).toEqual(["AppViewModel"]);
+      const mid = edgeMiddle(page.lay.placed.get("app")!, page.lay.placed.get("Impl")!);
+      expect([Number(labels[0].getAttribute("x")), Number(labels[0].getAttribute("y")) - 4]).toEqual([mid.x, mid.y]);
+    });
+
+    it("goes with the boxes it joins when a kind is hidden", async () => {
+      await start();
+      [...page.kindBar.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Services"))!.click();
+      expect(page.labelLayer.querySelectorAll("text")).toHaveLength(0);
+    });
+
+    it("is where the curve is, down or sideways", () => {
+      const box = (x: number, y: number) => ({ x, y, w: 100, h: 28 });
+      expect(edgeMiddle(box(0, 0), box(200, 72))).toEqual({ x: 150, y: 50 });
+      expect(edgeMiddle(box(0, 72), box(200, 0))).toEqual({ x: 150, y: 50 });
+      expect(edgeMiddle(box(0, 0), box(200, 0))).toEqual({ x: 150, y: 14 });
+      expect(edgeMiddle(box(200, 0), box(0, 0))).toEqual({ x: 150, y: 14 });
+    });
+  });
+
   describe("selecting", () => {
     it("lights the box and its neighbours and dims the rest, with the edges of the box on top", async () => {
       await start();
@@ -235,9 +269,10 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(page.selected).toBe("Impl");
       const state = (id: string) => [...node(id).classList].filter((c) => /^eg-(selected|near|dim)$/.test(c));
       expect(state("Impl")).toEqual(["eg-selected"]);
-      for (const id of ["app", "AppVM", "Store", "Backend", "Iface"]) expect(state(id)).toEqual(["eg-near"]);
+      for (const id of ["app", "Store", "Backend", "Iface"]) expect(state(id)).toEqual(["eg-near"]);
       for (const id of ["row", "badge", "lonely"]) expect(state(id)).toEqual(["eg-dim"]);
-      expect(page.hotLayer.querySelectorAll("path")).toHaveLength(5);
+      expect(page.hotLayer.querySelectorAll("path")).toHaveLength(4);
+      expect([...page.hotLayer.querySelectorAll("text")].map((t) => t.textContent)).toEqual(["AppViewModel"]);
       expect(page.edgeLayer.classList.contains("eg-faded")).toBe(true);
     });
 
@@ -250,20 +285,23 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(page.details.querySelector("a")!.textContent).toBe("src/app_view.ts:7");
       expect(details()).toContain("Renders");
       expect(details()).toContain("reads draft, text · writes draft · calls save · passes blob");
-      expect(details()).toContain("Provides");
+      expect(details()).toContain("AppViewModel · reads draft");
+      expect(details()).toContain("provides it");
       expect(page.root.classList.contains("eg-has-details")).toBe(true);
     });
 
     it("lists a view model's members marked read, written, called or handed on, and who implements it", async () => {
       await start();
-      click(node("AppVM").querySelector("rect")!);
+      click(node("Impl").querySelector("rect")!);
       const rows = [...page.details.querySelectorAll("section:first-of-type li")].map((li) => li.textContent);
       expect(rows).toEqual(["text readonlyR", "draftRW", "saveC", "blob?"]);
       const marks = [...page.details.querySelectorAll<HTMLElement>(".eg-mark")].map((m) => m.title);
       expect(marks).toContain("written by AppView");
       expect(marks).toContain("handed on by AppView, gone");
       expect(details()).toContain("Used by");
-      expect(details()).toContain("Implemented by");
+      expect(details()).toContain("Implements: AppViewModel");
+      expect(details()).toContain("provided by it");
+      expect(details()).toContain("as AppViewModel · reads draft, text");
     });
 
     it("shows props, a note when a view could not be followed, and a file without a line", async () => {
@@ -517,7 +555,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       await start();
       page.search.value = "view";
       page.search.dispatchEvent(new Event("input"));
-      expect(page.count.textContent).toBe("5 matches");
+      expect(page.count.textContent).toBe("4 matches");
       expect(node("app").classList.contains("eg-match")).toBe(true);
       expect(node("Store").classList.contains("eg-dim")).toBe(true);
       page.search.value = "x-badge";
@@ -565,14 +603,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     it("hides the boxes of a kind and the edges that touch them, and brings them back", async () => {
       await start();
       const buttons = [...page.kindBar.querySelectorAll("button")];
-      expect(buttons.map((b) => b.textContent)).toEqual([
-        "Views 3",
-        "UI elements 1",
-        "ViewModels 1",
-        "Interfaces 1",
-        "Services 2",
-        "Boundaries 1",
-      ]);
+      expect(buttons.map((b) => b.textContent)).toEqual(["Views 3", "UI elements 1", "Interfaces 1", "Services 2", "Boundaries 1"]);
       const services = buttons.find((b) => b.textContent!.startsWith("Services"))!;
       services.click();
       expect(services.getAttribute("aria-pressed")).toBe("false");
@@ -603,12 +634,12 @@ describe.runIf(inBrowser)("the graph page", () => {
       page.scopeSelect.value = "app";
       page.scopeSelect.dispatchEvent(new Event("change"));
       expect([...page.nodeEls.keys()]).not.toContain("lonely");
-      expect(page.nodeEls.size).toBe(8);
-      expect(page.count.textContent).toBe("8 nodes, 9 edges");
+      expect(page.nodeEls.size).toBe(7);
+      expect(page.count.textContent).toBe("7 nodes, 7 edges");
       expect(new URLSearchParams(location.search).get("root")).toBe("app");
       page.scopeSelect.value = "";
       page.scopeSelect.dispatchEvent(new Event("change"));
-      expect(page.nodeEls.size).toBe(9);
+      expect(page.nodeEls.size).toBe(8);
       expect(new URLSearchParams(location.search).has("root")).toBe(false);
     });
   });
@@ -633,7 +664,7 @@ describe.runIf(inBrowser)("the graph page", () => {
 
     it("opens on everything for a scope that is not a view, and on no selection for a box that is not there", async () => {
       await start("?root=Nothing&select=ghost");
-      expect(page.nodeEls.size).toBe(9);
+      expect(page.nodeEls.size).toBe(8);
       expect(page.selected).toBeNull();
     });
   });
@@ -667,7 +698,6 @@ describe.runIf(inBrowser)("the graph page", () => {
     const packages: Record<string, string> = {
       app: "@t/desktop-app",
       row: "@t/desktop-app",
-      AppVM: "@t/desktop-app",
       Impl: "@t/desktop-app",
       Store: "@t/desktop-app",
       lonely: "@t/phone-app",

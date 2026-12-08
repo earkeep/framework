@@ -3,7 +3,16 @@ import { describe, it, expect, afterAll } from "vitest";
 import { Project } from "../../src/vite/analyze.ts";
 import { buildGraph } from "../../src/vite/graph.ts";
 import { graphModule, serveGraph } from "../../src/vite/graph_server.ts";
-import { neighbourhood, reachable, roots, type GraphData } from "../../src/graph.ts";
+import {
+  collapseViewModels,
+  neighbourhood,
+  reachable,
+  roots,
+  type GraphData,
+  type GraphEdge,
+  type GraphMember,
+  type GraphNode,
+} from "../../src/graph.ts";
 import { cleanup, writeProject, type Files } from "./helpers.ts";
 
 afterAll(cleanup);
@@ -358,5 +367,160 @@ export class InnerBadge extends UIElement<{}> {
     expect(project.packageOfToken("npm:lit/index#Foo")).toBeNull();
     expect(project.packageOfToken("global#Array")).toBeNull();
     expect(byName(graph(), "AppView").package).toBeUndefined();
+  });
+});
+
+describe("folding the ViewModel interfaces into edges", () => {
+  const g = collapseViewModels(graph());
+
+  it("leaves no ViewModel interface that something implements", () => {
+    expect(g.nodes.filter((n) => n.kind === "viewmodel")).toEqual([]);
+    expect(g.nodes.find((n) => n.name === "AppViewModel" || n.name === "RowViewModel")).toBeUndefined();
+    const ids = new Set(g.nodes.map((n) => n.id));
+    for (const e of g.edges) expect([ids.has(e.from), ids.has(e.to)]).toEqual([true, true]);
+  });
+
+  it("gives a view one edge to its implementation, labelled, with what it reads, writes and calls, and the provides merged in", () => {
+    expect(edge(g, "AppView", "AppViewModelImpl", "uses")).toMatchObject({
+      label: "AppViewModel",
+      provided: true,
+      read: ["draft", "text"],
+      written: ["draft"],
+      called: ["save"],
+    });
+    expect(edge(g, "AppView", "AppViewModelImpl", "provides")).toBeUndefined();
+    expect(edge(g, "ItemRowView", "RowViewModelImpl", "uses")).toMatchObject({ label: "RowViewModel", read: ["extra", "text"] });
+    expect(edge(g, "ItemRowView", "RowViewModelImpl", "uses")!.provided).toBeUndefined();
+    // A service the view provides and does not use as a ViewModel keeps its provides edge.
+    expect(edge(g, "AppView", "RowViewModelImpl", "provides")).toBeTruthy();
+    expect(edge(g, "AppView", "clock", "provides")).toBeTruthy();
+  });
+
+  it("moves the members to the implementation, which names the interface", () => {
+    const impl = byName(g, "AppViewModelImpl");
+    expect(impl.answers).toEqual(["AppViewModel"]);
+    expect(impl.members!.map((m) => m.name).sort()).toEqual(["draft", "save", "text"]);
+    expect(byName(g, "RowViewModelImpl").answers).toEqual(["RowViewModel"]);
+    expect(byName(g, "AppView").members).toBeUndefined();
+  });
+
+  it("does not change the graph it is given, and the other questions still hold on the folded graph", () => {
+    const raw = graph();
+    const before = JSON.stringify(raw);
+    collapseViewModels(raw);
+    expect(JSON.stringify(raw)).toBe(before);
+    const row = reachable(g, byName(g, "ItemRowView").id);
+    expect(row.nodes.map((n) => n.name).sort()).toEqual(["Badge", "ItemRowView", "RowViewModelImpl", "Sink", "Store"].sort());
+  });
+
+  describe("by hand", () => {
+    const node = (id: string, kind: GraphNode["kind"], extra: Partial<GraphNode> = {}): GraphNode => ({ id, kind, name: id, ...extra });
+    const member = (name: string, by: Partial<GraphMember>): GraphMember => ({
+      name,
+      kind: "property",
+      readonly: false,
+      readBy: [],
+      writtenBy: [],
+      calledBy: [],
+      passedBy: [],
+      ...by,
+    });
+    const data = (nodes: GraphNode[], edges: GraphEdge[]): GraphData => ({ dir: "/", root: null, nodes, edges, errors: [] });
+
+    it("keeps an interface nothing implements, as an interface node with its edges", () => {
+      const out = collapseViewModels(
+        data([node("v", "view"), node("VM", "viewmodel")], [{ from: "v", to: "VM", kind: "uses", read: ["a"] }]),
+      );
+      expect(out.nodes.map((n) => [n.id, n.kind])).toEqual([
+        ["v", "view"],
+        ["VM", "interface"],
+      ]);
+      expect(out.edges).toEqual([{ from: "v", to: "VM", kind: "uses", read: ["a"] }]);
+    });
+
+    it("draws one labelled edge to each implementation, and moves a dependency on the interface the same way", () => {
+      const out = collapseViewModels(
+        data(
+          [node("v", "view"), node("VM", "viewmodel"), node("A", "service"), node("B", "service"), node("C", "service")],
+          [
+            { from: "v", to: "VM", kind: "uses", read: ["x"] },
+            { from: "A", to: "VM", kind: "implements" },
+            { from: "B", to: "VM", kind: "implements" },
+            { from: "C", to: "A", kind: "depends", mode: "lazy" },
+            { from: "C", to: "VM", kind: "depends", mode: "lazy" },
+            { from: "C", to: "B", kind: "depends", mode: "lazy" },
+          ],
+        ),
+      );
+      expect(out.edges.map((e) => `${e.kind} ${e.from} ${e.to} ${e.label}`)).toEqual([
+        "uses v A VM",
+        "uses v B VM",
+        "depends C A VM",
+        "depends C B VM",
+      ]);
+    });
+
+    it("joins the labels and members when a service answers two interfaces, and keeps a service the view uses directly", () => {
+      const out = collapseViewModels(
+        data(
+          [
+            node("v", "view"),
+            node("w", "view"),
+            node("P", "viewmodel", { members: [member("a", { readBy: ["v"] }), member("b", { readBy: ["v"] })] }),
+            node("Q", "viewmodel", { members: [member("a", { writtenBy: ["w"] })] }),
+            node("S", "service"),
+            node("D", "service", { members: [member("z", { readBy: ["w"] })] }),
+          ],
+          [
+            { from: "v", to: "P", kind: "uses", read: ["a"] },
+            { from: "v", to: "Q", kind: "uses", read: ["b"], written: ["a"] },
+            { from: "S", to: "P", kind: "implements" },
+            { from: "S", to: "Q", kind: "implements" },
+            { from: "w", to: "D", kind: "uses", read: ["z"] },
+            { from: "w", to: "D", kind: "provides" },
+          ],
+        ),
+      );
+      expect(out.edges).toEqual([
+        { from: "v", to: "S", kind: "uses", read: ["a", "b"], written: ["a"], label: "P, Q" },
+        { from: "w", to: "D", kind: "uses", read: ["z"], provided: true },
+      ]);
+      expect(byName(out, "S").answers).toEqual(["P", "Q"]);
+      expect(byName(out, "S").members!.map((m) => [m.name, m.readBy, m.writtenBy])).toEqual([
+        ["a", ["v"], ["w"]],
+        ["b", ["v"], []],
+      ]);
+      expect(byName(out, "D").answers).toBeUndefined();
+    });
+
+    it("merges by name with the members a service has as a class ViewModel itself", () => {
+      const out = collapseViewModels(
+        data(
+          [
+            node("v1", "view"),
+            node("VM", "viewmodel", { members: [member("count", { readBy: ["v2"] })] }),
+            node("S", "service", { members: [member("count", { readBy: ["v1"] })] }),
+          ],
+          [
+            { from: "v1", to: "S", kind: "uses" },
+            { from: "S", to: "VM", kind: "implements" },
+          ],
+        ),
+      );
+      expect(byName(out, "S").members!.map((m) => [m.name, m.readBy])).toEqual([["count", ["v1", "v2"]]]);
+    });
+
+    it("does not make an edge from a service to itself", () => {
+      const out = collapseViewModels(
+        data(
+          [node("VM", "viewmodel"), node("A", "service")],
+          [
+            { from: "A", to: "VM", kind: "implements" },
+            { from: "A", to: "VM", kind: "depends" },
+          ],
+        ),
+      );
+      expect(out.edges).toEqual([]);
+    });
   });
 });

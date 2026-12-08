@@ -46,6 +46,12 @@ describe("the data", () => {
     expect(g.dir).toBe(realpathSync(root));
   });
 
+  it("has the ViewModel interfaces folded into labelled edges", async () => {
+    const g = await data();
+    expect(g.nodes.some((n) => n.kind === "viewmodel")).toBe(false);
+    expect(g.edges.some((e) => e.kind === "uses" && e.label)).toBe(true);
+  });
+
   it("is served without the gallery when asked for, on the route given, and not at all when off", async () => {
     expect((await data(bare.url, "/g")).nodes.length).toBeGreaterThan(0);
     expect((await fetch(`${bare.url}/__graph/data.json`)).headers.get("content-type")).not.toContain("json");

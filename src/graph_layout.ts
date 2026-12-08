@@ -36,15 +36,16 @@ export const nodeWidth = (name: string) => Math.min(220, Math.max(72, Math.round
 
 export function layout(data: GraphData): Layout {
   const ids = new Set(data.nodes.map((n) => n.id));
-  // The edges as the layering sees them: downwards, with how many layers each steps. A ViewModel stays on its view's
-  // layer; an implementation hangs under the interface it answers.
+  // The edges as the layering sees them: downwards, with how many layers each steps. A ViewModel the view uses
+  // without providing it stays on the view's layer; one it provides hangs under it; an implementation hangs under the
+  // interface it answers.
   const down = new Map<string, { to: string; step: number }[]>();
   const link = new Map<string, Set<string>>();
   const push = <T>(map: Map<string, T[]>, key: string, value: T) => map.set(key, [...(map.get(key) ?? []), value]);
   for (const e of data.edges) {
     if (!ids.has(e.from) || !ids.has(e.to)) continue;
     const [from, to] = e.kind === "implements" ? [e.to, e.from] : [e.from, e.to];
-    push(down, from, { to, step: e.kind === "uses" ? 0 : 1 });
+    push(down, from, { to, step: e.kind === "uses" && !e.provided ? 0 : 1 });
     for (const [a, b] of [
       [e.from, e.to],
       [e.to, e.from],

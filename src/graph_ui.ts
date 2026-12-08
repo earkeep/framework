@@ -53,7 +53,8 @@ const FLIGHT_MS = 350;
 /** A region title is drawn at least this fraction of its size on screen, up to LABEL_MAX times its size in the graph. */
 const LABEL_FROM = 0.3;
 const LABEL_MAX = 3;
-const KINDS: NodeKind[] = ["view", "ui", "viewmodel", "interface", "service", "boundary"];
+// The page draws no `viewmodel` boxes: the served graph folds them into labelled edges (`collapseViewModels`).
+const KINDS: NodeKind[] = ["view", "ui", "interface", "service", "boundary"];
 const KIND_LABEL: Record<NodeKind, string> = {
   view: "Views",
   ui: "UI elements",
@@ -135,6 +136,16 @@ export function edgePath(from: { x: number; y: number; w: number; h: number }, t
   return `M${fx} ${sy}C${fx} ${my} ${tx} ${my} ${tx} ${ey}`;
 }
 
+/** Where the middle of an edge's curve is, which is where its label sits. */
+export function edgeMiddle(from: { x: number; y: number; w: number; h: number }, to: { x: number; y: number; w: number; h: number }) {
+  if (from.y === to.y) {
+    const [sx, ex] = to.x + to.w / 2 >= from.x + from.w / 2 ? [from.x + from.w, to.x] : [from.x, to.x + to.w];
+    return { x: (sx + ex) / 2, y: from.y + from.h / 2 };
+  }
+  const [sy, ey] = to.y > from.y ? [from.y + from.h, to.y] : [from.y, to.y + to.h];
+  return { x: (from.x + from.w / 2 + to.x + to.w / 2) / 2, y: (sy + ey) / 2 };
+}
+
 export function startGraph(config: GraphConfig, hot: GraphHot | undefined = (import.meta as unknown as { hot?: GraphHot }).hot) {
   // First in the head, so a host's stylesheet (loaded before this runs, or after) wins a tie.
   if (!document.getElementById("earkeep-graph-style")) document.head.prepend(el("style", { id: "earkeep-graph-style" }, STYLE));
@@ -152,6 +163,7 @@ export class GraphPage {
   canvas = svg("svg", { class: "eg-canvas" });
   world = svg("g", { class: "eg-world" });
   edgeLayer = svg("g", { class: "eg-edges" });
+  labelLayer = svg("g", { class: "eg-edge-labels" });
   hotLayer = svg("g", { class: "eg-hot" });
   nodeLayer = svg("g", { class: "eg-nodes" });
   details = el("aside", { class: "eg-details" });
@@ -216,7 +228,7 @@ export class GraphPage {
       ),
       this.world,
     );
-    this.world.append(this.regionLayer, this.edgeLayer, this.hotLayer, this.nodeLayer);
+    this.world.append(this.regionLayer, this.edgeLayer, this.labelLayer, this.hotLayer, this.nodeLayer);
     this.viewport.append(this.canvas);
     this.theme = startTheme();
     const home = config.gallery ? el("a", { href: config.gallery, class: "eg-home" }, "Gallery") : "";
@@ -453,6 +465,16 @@ export class GraphPage {
       if (this.shown(e.from) && this.shown(e.to))
         paths.get(groupOf(e))!.push(edgePath(this.lay.placed.get(e.from)!, this.lay.placed.get(e.to)!));
     this.edgeLayer.replaceChildren(...GROUPS.map((g) => svg("path", { class: `eg-edge eg-e-${g}`, d: paths.get(g)!.join("") })));
+    this.labelLayer.replaceChildren(
+      ...this.data.edges.filter((e) => this.shown(e.from) && this.shown(e.to)).flatMap((e) => this.edgeLabel(e)),
+    );
+  }
+
+  /** The name of the ViewModel interface an edge stands for, over the middle of the edge. */
+  edgeLabel(e: GraphEdge): SVGTextElement[] {
+    if (!e.label) return [];
+    const { x, y } = edgeMiddle(this.lay.placed.get(e.from)!, this.lay.placed.get(e.to)!);
+    return [svg("text", { class: "eg-edge-label", x, y: y + 4 }, document.createTextNode(e.label))];
   }
 
   /** Classes for the selection and the search, and the edges of the selected box drawn on top. */
@@ -469,17 +491,18 @@ export class GraphPage {
       cls.toggle("eg-dim", (!!near && !near.has(id)) || (!!query && !matches.has(id)));
     }
     this.edgeLayer.classList.toggle("eg-faded", !!near);
+    this.labelLayer.classList.toggle("eg-faded", !!near);
+    const hot = near
+      ? this.data.edges.filter((e) => (e.from === this.selected || e.to === this.selected) && this.shown(e.from) && this.shown(e.to))
+      : [];
     this.hotLayer.replaceChildren(
-      ...(near
-        ? this.data.edges
-            .filter((e) => (e.from === this.selected || e.to === this.selected) && this.shown(e.from) && this.shown(e.to))
-            .map((e) =>
-              svg("path", {
-                class: `eg-edge eg-hot-edge eg-e-${groupOf(e)}`,
-                d: edgePath(this.lay.placed.get(e.from)!, this.lay.placed.get(e.to)!),
-              }),
-            )
-        : []),
+      ...hot.flatMap((e) => [
+        svg("path", {
+          class: `eg-edge eg-hot-edge eg-e-${groupOf(e)}`,
+          d: edgePath(this.lay.placed.get(e.from)!, this.lay.placed.get(e.to)!),
+        }),
+        ...this.edgeLabel(e),
+      ]),
     );
     this.count.textContent = query
       ? `${matches.size} match${matches.size === 1 ? "" : "es"}`
@@ -541,6 +564,7 @@ export class GraphPage {
           props.map(([k, v]) => el("li", {}, el("code", {}, k), ` ${v}`)),
         ),
       );
+    if (n.answers) parts.push(el("p", { class: "eg-meta eg-answers" }, `Implements: ${n.answers.join(", ")}`));
     if (n.members) parts.push(this.members(n));
     for (const kind of Object.keys(OUT_LABEL) as EdgeKind[]) {
       const out = (this.out.get(n.id) ?? []).filter((e) => e.kind === kind);
@@ -548,7 +572,12 @@ export class GraphPage {
         parts.push(
           this.section(
             OUT_LABEL[kind],
-            out.map((e) => this.link(e.to, [this.usage(e), e.mode ? `(${e.mode})` : ""].filter(Boolean).join(" "))),
+            out.map((e) =>
+              this.link(
+                e.to,
+                [e.label, this.usage(e), e.provided ? "provides it" : "", e.mode ? `(${e.mode})` : ""].filter(Boolean).join(" · "),
+              ),
+            ),
           ),
         );
       const into = (this.into.get(n.id) ?? []).filter((e) => e.kind === kind);
@@ -556,7 +585,12 @@ export class GraphPage {
         parts.push(
           this.section(
             IN_LABEL[kind],
-            into.map((e) => this.link(e.from)),
+            into.map((e) =>
+              this.link(
+                e.from,
+                [e.label ? `as ${e.label}` : "", this.usage(e), e.provided ? "provided by it" : ""].filter(Boolean).join(" · "),
+              ),
+            ),
           ),
         );
     }
