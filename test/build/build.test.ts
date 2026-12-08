@@ -316,16 +316,17 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     });
     const call = (path: string, receiver: string) =>
       new RegExp(`\\(\\.\\.\\.__a\\) => \\w+\\(${path.replace(/[.\[\]?#]/g, "\\$&")}, ${receiver.replace(/[.\[\]?#]/g, "\\$&")}, __a\\)`);
-    expect(code).toMatch(call("vm.save", "vm"));
-    expect(code).toMatch(call("this.go", "this"));
-    expect(code).toMatch(call("this.#hidden", "this"));
-    expect(code).toMatch(call("vm.nested?.save", "vm.nested"));
-    expect(code).toMatch(call("vm.keyed[vm.text]", "vm.keyed"));
+    expect(code).toMatch(call("vm?.save", "vm"));
+    expect(code).toMatch(call("this?.go", "this"));
+    expect(code).toMatch(call("this?.#hidden", "this"));
+    expect(code).toMatch(call("vm?.nested?.save", "vm?.nested"));
+    expect(code).toMatch(call("vm?.keyed?.[vm?.text]", "vm?.keyed"));
+    // Every step is read as if with ?., so a missing object does nothing.
     // Not a path to a method: handed on as it is (a thunk only when it reads state).
     expect(code).not.toMatch(/\(\.\.\.__a\) => \w+\(plain/);
-    expect(code).toMatch(call('vm.keyed["save"]', "vm.keyed"));
-    expect(code).toMatch(call("vm.items[0]", "vm.items"));
-    expect(code).toMatch(call("vm.nested.save", "vm.nested"));
+    expect(code).toMatch(call('vm?.keyed?.["save"]', "vm?.keyed"));
+    expect(code).toMatch(call("vm?.items?.[0]", "vm?.items"));
+    expect(code).toMatch(call("vm?.nested?.save", "vm?.nested"));
     // A call on the way is not read twice.
     expect(code).not.toMatch(/\(\.\.\.__a\) => \w+\(vm\.get\(\)/);
     expect(code.match(/\(\.\.\.__a\) =>/g)).toHaveLength(9);

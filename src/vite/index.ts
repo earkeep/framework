@@ -607,7 +607,7 @@ function compileTemplates(
       const events = new Set(
         planned.parts.filter((p) => typeof p[3] === "string" && p[3][0] === "@" && p[4]?.length === 2).map((p) => p[1]),
       );
-      const bound = expressions.map((e, i) => (events.has(i) ? boundHandler(e) : null));
+      const bound = expressions.map((e, i) => (events.has(i) ? boundHandler(e, source) : null));
       const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
       // With lazy elements: a loader for each element of another module the template holds.
       const loaders = lazy
@@ -644,8 +644,11 @@ function compileTemplates(
           const handler = bound[i];
           if (handler) {
             // The method, read as the event arrives, called on its object.
-            edits.push({ pos: span.expression.getStart(), text: "(...__a) => __ekCall(" });
-            edits.push({ pos: span.expression.end, text: `, ${handler.receiver.getText(source)}, __a)` });
+            edits.push({
+              pos: span.expression.getStart(),
+              end: span.expression.end,
+              text: `(...__a) => __ekCall(${handler.handler}, ${handler.receiver}, __a)`,
+            });
             helpers.add("__ekCall");
           } else if (thunks[i]) {
             // A thunk: the part evaluates it in its own reactive scope.

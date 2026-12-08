@@ -142,21 +142,25 @@ abstract class BaseElement extends HTMLElement {
     if (!this.#rest) {
       this.#rest = reactive<Record<string, unknown>>({});
       this.#takeRest();
-      // A server render draws the attributes there are and does not watch them.
-      if (!(SERVER_RENDER && isServerRender())) {
-        this.#restWatch = new MutationObserver(() => this.#takeRest());
-        this.#restWatch.observe(this, { attributes: true });
-      }
+      this.#watchRest();
     }
     return this.#rest;
+  }
+
+  #watchRest() {
+    // A server render draws the attributes there are and does not watch them.
+    if (this.#restWatch || (SERVER_RENDER && isServerRender())) return;
+    this.#restWatch = new MutationObserver(() => this.#takeRest());
+    this.#restWatch.observe(this, { attributes: true });
   }
 
   /** The record up to date with the element's attributes (but its props' and its `slot`) and the properties set. */
   #takeRest() {
     const record = this.#rest!;
-    const declared = new Set((this.constructor as typeof BaseElement).observedAttributes);
+    // Every declared prop's attribute name, an object prop's too, though it is not observed; `id` stays with the host.
+    const declared = new Set(Object.keys(metaOf(this.constructor)?.props ?? {}).map(attributeName));
     const next: Record<string, unknown> = {};
-    for (const { name, value } of this.attributes) if (name !== "slot" && !declared.has(name)) next[name] = value;
+    for (const { name, value } of this.attributes) if (name !== "slot" && name !== "id" && !declared.has(name)) next[name] = value;
     for (const [key, value] of this.#restProps) next[key] = value;
     untracked(() =>
       batch(() => {
@@ -166,16 +170,28 @@ abstract class BaseElement extends HTMLElement {
     );
   }
 
-  /** Called by `.name=${value}` and spreads for a property no prop declares: it is a rest prop. */
-  [REST_SET](key: string, value: unknown) {
+  /** Called by `.name=${value}` and spreads: a name that is nothing of the element's (no prop, field, accessor or DOM
+   * property) is a rest prop, and true is returned; for any other the caller assigns the property. */
+  [REST_SET](key: string, value: unknown): boolean {
+    if (key in this) {
+      // A field or accessor is assigned by the caller. A property set before the upgrade is a rest prop as well, and
+      // keeps up with the value.
+      if (this.#restProps.has(key)) {
+        if (value === undefined) this.#restProps.delete(key);
+        else this.#restProps.set(key, value);
+        if (this.#rest) this.#takeRest();
+      }
+      return false;
+    }
     if (value === undefined) this.#restProps.delete(key);
     else this.#restProps.set(key, value);
     if (this.#rest) this.#takeRest();
+    return true;
   }
 
   /** Whether `key` is a prop this element declares. */
   [IS_PROP](key: string) {
-    return Object.hasOwn(metaOf(this.constructor)!.props, key);
+    return Object.hasOwn(metaOf(this.constructor)?.props ?? {}, key);
   }
 
   /** Accessors set before the upgrade, not yet set again. */
@@ -217,6 +233,10 @@ abstract class BaseElement extends HTMLElement {
     }
     this.#connected = true;
     this.#teardown = null;
+    if (this.#rest) {
+      this.#takeRest();
+      this.#watchRest();
+    }
     this.#replay();
     if (HOT) live.add(this);
     try {
@@ -251,9 +271,9 @@ abstract class BaseElement extends HTMLElement {
       this.#connected = false;
       live.delete(this);
       stopObserver(this.#observer);
+      // The record stays, for whatever kept it: it is brought up to date when the element comes back.
       this.#restWatch?.disconnect();
       this.#restWatch = null;
-      this.#rest = null;
       this.#slots?.stop();
       if (this.#shadowRoot || !(this.constructor as typeof BaseElement).shadow) unrender(this.renderRoot);
       this.#options = null;

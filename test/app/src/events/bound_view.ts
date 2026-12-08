@@ -2,6 +2,7 @@ import { ViewElement, container, html } from "@earkeep/framework";
 
 export interface BoundViewViewModel {
   save(event: Event): void;
+  readonly missing: { deeper: { save(event: Event): void } };
   readonly nested: { save(event: Event): void } | null;
   readonly keyed: Record<string, ((event: Event) => void) | undefined>;
 }
@@ -26,6 +27,9 @@ export class BoundView extends ViewElement<BoundViewViewModel> {
       <button class="keyed" @click=${vm.keyed[this.key]}></button>
       <button class="object" @click=${this.listener}></button>
       <button class="missing" @click=${vm.keyed.nothing}></button>
+      <button class="deep" @click=${vm.missing.deeper.save}></button>
+      <button class="nonnull" @click=${vm.nested!.save}></button>
+      <button class="cast" @click=${(vm.nested as { save(event: Event): void }).save}></button>
     `;
   }
 }

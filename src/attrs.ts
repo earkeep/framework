@@ -17,12 +17,22 @@ export function classOf(value: unknown): string {
   return typeof value === "number" && value ? String(value) : "";
 }
 
-/** The `style` text of a record: its entries as `property:value`, a
- * camelCase name in kebab case and a `--custom` one as written, `null`, `undefined` and `false` left out. */
+/** The `style` text of a record: its entries as `property:value`, a camelCase name in kebab case (a lowercase
+ * `ms`, `webkit` or `moz` prefix gets its leading hyphen) and a `--custom` one as written, `null`, `undefined`
+ * and `false` left out. An array's entries (strings, records, arrays) are joined by `;`. */
 export function styleOf(value: object): string {
+  if (Array.isArray(value)) {
+    return value
+      .map((v) => (typeof v === "string" ? v.trim().replace(/;+$/, "") : isMapped(v) ? styleOf(v as object) : ""))
+      .filter(Boolean)
+      .join(";");
+  }
   return Object.entries(value)
     .filter(([, v]) => v !== null && v !== undefined && v !== false)
-    .map(([k, v]) => `${k.startsWith("--") ? k : k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${v}`)
+    .map(
+      ([k, v]) =>
+        `${k.startsWith("--") ? k : k.replace(/^(ms|webkit|moz)(?=[A-Z])/, "-$1").replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${v}`,
+    )
     .join(";");
 }
 

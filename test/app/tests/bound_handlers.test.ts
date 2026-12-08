@@ -20,6 +20,7 @@ function view() {
   const vm = {
     ...named("vm"),
     log,
+    missing: {} as never,
     nested: named("nested") as ({ name: string } & BoundViewViewModel["nested"]) | null,
     keyed: { save: named("keyed").save, other: undefined } as BoundViewViewModel["keyed"],
   };
@@ -46,6 +47,19 @@ describe("a method passed as an event handler in a compiled template", () => {
     vm.nested = null;
     click(el, "optional");
     expect(log).toEqual(["nested:click", "undefined:click"]);
+  });
+
+  it("does nothing when an object in the middle of the path is missing, and follows a ! or an as", () => {
+    const { el, vm, log } = view();
+    click(el, "deep");
+    expect(log).toEqual([]);
+    click(el, "nonnull");
+    click(el, "cast");
+    expect(log).toEqual(["nested:click", "nested:click"]);
+    vm.nested = null;
+    click(el, "nonnull");
+    click(el, "cast");
+    expect(log).toEqual(["nested:click", "nested:click"]);
   });
 
   it("reads the method when the event comes, so one replaced since the render is the one called", () => {

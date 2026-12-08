@@ -36,24 +36,42 @@ export const REST_SET: unique symbol = Symbol.for("earkeep.restSet") as never;
 /** Set on a component element: whether a key is one of its declared props. */
 export const IS_PROP: unique symbol = Symbol.for("earkeep.isProp") as never;
 
-type Component = { [REST_SET](key: string, value: unknown): void; [IS_PROP](key: string): boolean };
+type Component = { [REST_SET](key: string, value: unknown): boolean; [IS_PROP](key: string): boolean };
 
-/** Assign a property: one of a component's declared props or of the DOM as it is, anything else among its rest props. */
+/** Assign a property: one that the element has (a declared prop, a field, an accessor, a DOM property), anything else of a
+ * component among its rest props. */
 export function setProperty(el: Element, key: string, value: unknown): void {
   const component = el as unknown as Partial<Component>;
-  if (component[REST_SET] && !(key in Object.getPrototypeOf(el))) component[REST_SET](key, value);
-  else (el as unknown as Record<string, unknown>)[key] = value;
+  if (component[REST_SET]?.(key, value)) return;
+  (el as unknown as Record<string, unknown>)[key] = value;
 }
 
 const LIVE = new Set(["value", "checked", "selected"]);
 
 type Kind = "attr" | "prop" | "bool" | "event";
 
+/** One entry of a record, classified: what it will do to the element. `text` is an attribute's text. */
+interface Planned {
+  key: string;
+  name: string;
+  kind: Kind;
+  value: unknown;
+  text: string;
+}
+
+/** What a property was before a spread first wrote it: nothing to put back (null) for a prop the component keeps, which is
+ * `undefined` again when the key goes; otherwise whether the element had it, its value, and its reflected attribute. */
+type PropBefore = { present: boolean; value: unknown; attribute: string | null } | null;
+
 /** What a spread part has put on its element, to bring it up to date with the next record. */
 export class SpreadState {
-  /** By key as written: what it did, and the last value it wrote (not for listeners). */
+  /** By key as written: what it did and the last value it wrote (not for listeners). */
   private applied = new Map<string, { kind: Kind; last: unknown }>();
   private listeners = new Map<string, { handler: unknown; fn: (e: Event) => void }>();
+  /** By attribute name: its text before a key first wrote it (null: it had none), put back when no key holds it. */
+  private attributes = new Map<string, string | null>();
+  /** By property name: what it was before a key first wrote it. */
+  private properties = new Map<string, PropBefore>();
 
   constructor(
     private el: Element,
@@ -64,28 +82,53 @@ export class SpreadState {
 
   set(value: unknown) {
     const record = snapshot(value);
-    const seen = new Set<string>();
+    const planned: Planned[] = [];
     for (const [key, v] of Object.entries(record)) {
-      const name = bare(key);
-      if (this.later.has(name.toLowerCase())) continue;
-      const kind = key[0] === "@" ? "event" : key[0] === "." ? "prop" : key[0] === "?" ? "bool" : null;
-      if (kind === "event") {
-        if (this.listen(name, v)) seen.add(key);
-      } else if (kind === "prop") {
-        this.prop(key, name, v);
-        seen.add(key);
-      } else if (kind === "bool") {
-        this.bool(key, name, v);
-        seen.add(key);
-      } else if (this.plain(key, v)) seen.add(key);
+      const entry = this.classify(key, v);
+      if (entry) planned.push(entry);
     }
-    for (const key of [...this.applied.keys(), ...[...this.listeners.keys()].map((n) => `@${n}`)]) {
-      if (!seen.has(key)) this.remove(key);
+    // A name the DOM refuses as an attribute throws before anything is changed, so a record applies whole or not at all.
+    for (const { kind, name } of planned) {
+      if (kind !== "attr" && kind !== "bool") continue;
+      // The DOM's own check where it has one; the characters no DOM takes in a name, for one that does not check.
+      if (/[\s"'<>/=\0]/.test(name)) throw new DOMException(`'${name}' is not a valid attribute name.`, "InvalidCharacterError");
+      // (The DOM a server render runs on has no createAttribute.)
+      this.el.ownerDocument.createAttribute?.(name);
+    }
+    // What the last record held and this one does not (or holds as another kind of thing) goes first, so that what
+    // it put back is not taken for what a key of this record found.
+    const wanted = new Map(planned.map((p) => [p.key, p.kind]));
+    for (const [key, { kind }] of [...this.applied]) if (wanted.get(key) !== kind) this.release(key);
+    for (const type of [...this.listeners.keys()]) if (wanted.get(`@${type}`) !== "event") this.unlisten(type);
+    for (const p of planned) {
+      if (p.kind === "event") this.listen(p.name, p.value);
+      else if (p.kind === "prop") this.prop(p.key, p.name, p.value);
+      else if (p.kind === "bool") this.bool(p.key, p.name, p.value);
+      else this.attr(p.key, p.text);
     }
   }
 
-  private listen(type: string, handler: unknown): boolean {
-    if (typeof handler !== "function" && !(isMapped(handler) && "handleEvent" in (handler as object))) return false;
+  /** What an entry does, or null when it does nothing (a later binding has the name, a value that is no handler, an
+   * attribute with no text). */
+  private classify(key: string, value: unknown): Planned | null {
+    const name = bare(key);
+    const entry = (kind: Kind, text = ""): Planned => ({ key, name, kind, value, text });
+    if (key[0] === "@") {
+      // A later binding wins over a name, but not over a listener: both run, as two listeners do.
+      return typeof value === "function" || (isMapped(value) && "handleEvent" in (value as object)) ? entry("event") : null;
+    }
+    if (this.later.has(name.toLowerCase())) return null;
+    if (key[0] === ".") return entry("prop");
+    if (key[0] === "?") return entry("bool");
+    // An attribute, or the prop of a component that declares it; an object or function is a property.
+    const component = this.el as unknown as Partial<Component>;
+    const mapped = isMapped(value) && /^(class|style)$/i.test(key);
+    if (component[IS_PROP]?.(key) || (!mapped && (typeof value === "function" || isMapped(value)))) return entry("prop");
+    const text = value === true ? "" : value === false || value === null || value === undefined ? null : attributeText(key, value);
+    return text === null || (mapped && text === "") ? null : entry("attr", text);
+  }
+
+  private listen(type: string, handler: unknown) {
     const have = this.listeners.get(type);
     if (have) have.handler = handler;
     else {
@@ -104,54 +147,71 @@ export class SpreadState {
       this.listeners.set(type, entry);
       this.el.addEventListener(type, entry.fn);
     }
-    return true;
+  }
+
+  private unlisten(type: string) {
+    this.el.removeEventListener(type, this.listeners.get(type)!.fn);
+    this.listeners.delete(type);
   }
 
   private prop(key: string, name: string, value: unknown) {
     const have = this.applied.get(key);
     if (!LIVE.has(name) && have && Object.is(have.last, value)) return;
+    if (!this.properties.has(name)) this.properties.set(name, this.found(name));
     if (LIVE.has(name)) {
       if ((this.el as unknown as Record<string, unknown>)[name] !== value) setProperty(this.el, name, value);
     } else setProperty(this.el, name, value);
     this.applied.set(key, { kind: "prop", last: value });
   }
 
+  /** What a property is before the first write. */
+  private found(name: string): PropBefore {
+    const component = this.el as unknown as Partial<Component>;
+    if (component[IS_PROP]?.(name) || (component[REST_SET] && !(name in this.el))) return null;
+    return {
+      present: name in this.el,
+      value: (this.el as unknown as Record<string, unknown>)[name],
+      attribute: this.el.getAttribute(name),
+    };
+  }
+
   private bool(key: string, name: string, value: unknown) {
     const on = !!value;
-    if (this.applied.get(key)?.last !== on) this.el.toggleAttribute(name, on);
+    const have = this.applied.get(key);
+    if (!this.attributes.has(name)) this.attributes.set(name, this.el.getAttribute(name));
+    if (have?.last !== on) this.el.toggleAttribute(name, on);
     this.applied.set(key, { kind: "bool", last: on });
   }
 
-  /** An attribute, or the prop of a component that declares it; an object or function is a property. */
-  private plain(key: string, value: unknown): boolean {
-    const component = this.el as unknown as Partial<Component>;
-    const declared = !!component[IS_PROP]?.(key);
-    const mapped = isMapped(value) && /^(class|style)$/i.test(key);
-    if (declared || (!mapped && (typeof value === "function" || isMapped(value)))) {
-      this.prop(key, key, value);
-      return true;
-    }
-    const text = value === true ? "" : value === false || value === null || value === undefined ? null : attributeText(key, value);
+  private attr(key: string, text: string) {
     const have = this.applied.get(key);
-    if (text === null || (mapped && text === "")) return false;
+    if (!this.attributes.has(key)) this.attributes.set(key, this.el.getAttribute(key));
     if (have?.last !== text) this.el.setAttribute(key, text);
     this.applied.set(key, { kind: "attr", last: text });
-    return true;
   }
 
-  private remove(key: string) {
-    if (key[0] === "@") {
-      const type = key.slice(1);
-      const entry = this.listeners.get(type)!;
-      this.el.removeEventListener(type, entry.fn);
-      this.listeners.delete(type);
-      return;
-    }
+  /** Take a key's work off the element, unless another key of the record holds the same attribute or property. */
+  private release(key: string) {
     const { kind } = this.applied.get(key)!;
     this.applied.delete(key);
     const name = bare(key);
-    if (kind === "prop") setProperty(this.el, name, undefined);
-    else this.el.removeAttribute(name);
+    const property = kind === "prop";
+    for (const [other, entry] of this.applied) if (bare(other) === name && (entry.kind === "prop") === property) return;
+    if (!property) {
+      const text = this.attributes.get(name)!;
+      this.attributes.delete(name);
+      if (text === null) this.el.removeAttribute(name);
+      else this.el.setAttribute(name, text);
+      return;
+    }
+    const before = this.properties.get(name)!;
+    this.properties.delete(name);
+    const el = this.el as unknown as Record<string, unknown>;
+    if (before === null) return void setProperty(this.el, name, undefined);
+    if (before.present) el[name] = before.value;
+    else delete el[name];
+    // A property that reflects an attribute (title, lang, id) leaves it empty rather than absent when it is set back.
+    if (before.attribute === null && !this.attributes.has(name)) this.el.removeAttribute(name);
   }
 
   dispose() {
