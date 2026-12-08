@@ -9,7 +9,7 @@ Entry point: `earkeep-framework`. Docs: `reactivity.html` (read with `scripts/do
 
 ## The model
 
-Every class in the scanned sources (`include`, default `src/**/*.ts`) is made observable at build time. No base class, no decorator, no wrapper (RX-1). Whatever reads a field inside a tracking scope (a template part, `render()`, a getter, `effect`, `watch`) updates when the field changes by `Object.is`.
+Every class in the scanned sources (`include`, default `src/**/*.{ts,tsx}`) is made observable at build time. No base class, no decorator, no wrapper (RX-1). Whatever reads a field inside a tracking scope (a template part, `render()`, a getter, `effect`, `watch`) updates when the field changes by `Object.is`.
 
 ```ts
 export class TodoModel {

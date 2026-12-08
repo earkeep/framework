@@ -29,7 +29,7 @@ export default defineConfig({
   plugins: [earkeep()],
 });</code></pre>
 <p>Nothing is registered by hand. The plugin finds every component (every class that extends <code>ViewElement</code> or <code>UIElement</code>) and adds a script to <code>index.html</code> that defines them all. A component never has to be imported to be used in a template or a page.</p>
-<p class="rule" id="BLD-1"><a class="id" href="#BLD-1">BLD-1</a>Every class extending <code>ViewElement</code> or <code>UIElement</code> in the scanned sources (<code>include</code>, default <code>src/**/*.ts</code>) is defined as a custom element without being imported by the app. The plugin injects the script that defines them into <code>index.html</code>.</p>
+<p class="rule" id="BLD-1"><a class="id" href="#BLD-1">BLD-1</a>Every class extending <code>ViewElement</code> or <code>UIElement</code> in the scanned sources (<code>include</code>, default <code>src/**/*.{ts,tsx}</code>) is defined as a custom element without being imported by the app. The plugin injects the script that defines them into <code>index.html</code>.</p>
 
 <h2 id="ui-element">A UI element</h2>
 <p>There are two kinds of component. Start with the simpler one: a <b>UI element</b> renders only its props, like a native control. Buttons, badges, chips and inputs are UI elements. It implements one method, <code>render(props)</code>, which returns a template.</p>
@@ -61,7 +61,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
   render({ label, removable }: TagChipProps) {
     return (
       &lt;span class="tag"&gt;
-        {label}
+        {label}{" "}
         {removable ? &lt;button onClick={() =&gt; this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}&gt;×&lt;/button&gt; : null}
       &lt;/span&gt;
     );
@@ -80,7 +80,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 <div class="syntax"><pre class="ts"><code>&lt;x-tag-chip label="urgent"&gt;&lt;/x-tag-chip&gt;              <span class="c">&lt;!-- attribute --&gt;</span>
 html`&lt;x-tag-chip .label=${tag.name}&gt;&lt;/x-tag-chip&gt;`    <span class="c">// property, from a template</span>
 chip.label = "later";                                <span class="c">// property, from code</span></code></pre><pre class="jsx"><code>&lt;x-tag-chip label="urgent"&gt;&lt;/x-tag-chip&gt;              <span class="c">&lt;!-- attribute --&gt;</span>
-&lt;x-tag-chip prop:label={tag.name} /&gt;                  <span class="c">{/* property, from a template */}</span>
+&lt;x-tag-chip prop:label={tag.name} /&gt;                  <span class="c">// property, from a template</span>
 chip.label = "later";                                <span class="c">// property, from code</span></code></pre></div>
 <ul class="rules">
   <li class="rule" id="EL-1"><a class="id" href="#EL-1">EL-1</a>Each key of the props type <code>P</code> becomes a property of the element. Setting it re-renders what read it.</li>
@@ -94,12 +94,12 @@ chip.label = "later";                                <span class="c">// property
 <p>A component is also given what it does not declare: a <code>data-*</code> or <code>aria-*</code> attribute, a <code>class</code> or <code>style</code>, a property a template sets with <code>.name=${v}</code>. They are in <code>props.rest</code>, a record that is typed <code>Readonly&lt;Record&lt;string, unknown&gt;&gt;</code>, and a <a href="templates.html#spread">spread</a> hands them on to a child:</p>
 <div class="syntax"><pre class="ts"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
   render(props: TagChipProps &amp; RestProps) {
-    return html`&lt;button class=${["chip", props.rest.class]} ${spread(props.rest)}&gt;${props.label}&lt;/button&gt;`;
+    return html`&lt;button ${spread(props.rest)} class=${["chip", props.rest.class]}&gt;${props.label}&lt;/button&gt;`;
   }
 }</code></pre><pre class="jsx"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
   render(props: TagChipProps &amp; RestProps) {
     return (
-      &lt;button class={["chip", props.rest.class]} {...props.rest}&gt;
+      &lt;button {...props.rest} class={["chip", props.rest.class]}&gt;
         {props.label}
       &lt;/button&gt;
     );
@@ -135,7 +135,7 @@ chip.label = "later";                                <span class="c">// property
       &lt;&gt;
         &lt;button aria-expanded={this.open} onClick={() =&gt; (this.open = !this.open)}&gt;
           {label}
-        &lt;/button&gt;
+        &lt;/button&gt;{" "}
         {this.open ? &lt;slot /&gt; : null}
       &lt;/&gt;
     );

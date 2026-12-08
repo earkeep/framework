@@ -135,7 +135,7 @@ this.#dialog.showModal();</code></pre>
 readonly isSelected = selector(() =&gt; this.selectedId);</code></pre>
 
 <h4 id="api-html"><code>html</code> and <code>css</code></h4>
-<p>Tagged templates for markup and for stylesheets. See <a href="templates.html#syntax">Template syntax</a> and <a href="templates.html#css">Styles</a>.</p>
+<p>Tagged templates for markup and for stylesheets. See <a href="templates.html#syntax">Template syntax</a> and <a href="templates.html#css">Styles</a>. A JSX expression in a <code>.tsx</code> file has the same <code>Template</code> type, and needs no import (<a href="#api-jsx">JSX runtime</a>).</p>
 <pre><code>export interface Template { readonly __template: unique symbol }
 export function html(strings: TemplateStringsArray, ...values: unknown[]): Template;
 export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSStyleSheet;</code></pre>
@@ -146,7 +146,7 @@ export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSSty
 export function choose&lt;K extends PropertyKey&gt;(value: K, cases: Partial&lt;Record&lt;K, () =&gt; Template&gt;&gt;, fallback?: () =&gt; Template): Template;
 export function unsafeHTML(markup: string): Template;
 export function unsafeSVG(markup: string): Template;
-export function spread(props: SpreadProps | null | undefined): SpreadResult;  <span class="c">// ${spread(record)} in attribute position</span>
+export function spread(props: SpreadProps | null | undefined): SpreadResult;  <span class="c">// ${spread(record)} in attribute position, {...record} in JSX</span>
 export type SpreadProps = Readonly&lt;Record&lt;string, unknown&gt;&gt;;
 export type Rest = Readonly&lt;Record&lt;string, unknown&gt;&gt;;
 export interface RestProps { readonly rest: Rest }  <span class="c">// render's props are P &amp; RestProps</span></code></pre>
@@ -223,6 +223,22 @@ export type DeclaredOf&lt;V&gt;;</code></pre>
   readonly requester: HTMLElement;
   instance?: T;                            <span class="c">// set by the overlay that handles it</span>
 }</code></pre>
+
+<h2 id="api-jsx">@earkeep/framework/jsx-runtime</h2>
+<p>What <code>jsxImportSource: "@earkeep/framework"</code> makes the TypeScript or bundler transform call for a <code>.tsx</code> file. A file the Vite plugin compiles never reaches it: the plugin lowers its JSX at build time. A file it does not compile (a package from <code>node_modules</code>, a test run without the plugin, <code>compileTemplates: false</code>) calls these at run time. See <a href="jsx.html">JSX</a> and <a href="jsx.html#runtime">Without the plugin</a>. Nothing here is written by hand.</p>
+
+<h4 id="api-jsx-runtime"><code>jsx</code>, <code>jsxs</code> and <code>Fragment</code></h4>
+<p>One call per element, each returning a <code>Template</code> of the same shape an <code>html</code> template of that markup has. <code>type</code> is a tag name, or a class that extends <code>ViewElement</code> or <code>UIElement</code> (written as its tag); anything else throws. <code>jsx</code> takes at most one child in <code>props.children</code>, <code>jsxs</code> several. Each attribute in <code>props</code> is bound by its name as <a href="jsx.html#JSX-2">JSX-2</a> says, with the differences <a href="jsx.html#JSX-10">JSX-10</a> lists. <code>Fragment</code> is the type the compiler passes for <code>&lt;&gt;…&lt;/&gt;</code>.</p>
+<pre><code>export function jsx(type: unknown, props: Record&lt;string, unknown&gt;, key?: unknown): Template;
+export function jsxs(type: unknown, props: Record&lt;string, unknown&gt;, key?: unknown): Template;
+export const Fragment: unique symbol;
+export type { JSX };   <span class="c">// the namespace TypeScript reads the types of elements, attributes and events from</span></code></pre>
+
+<h4 id="api-jsx-dev-runtime"><code>@earkeep/framework/jsx-dev-runtime</code></h4>
+<p>The development entry the compiler uses with <code>"jsx": "react-jsxdev"</code>: <code>jsxDEV</code> calls <code>jsxs</code> when <code>isStatic</code> is true and <code>jsx</code> otherwise. It re-exports <code>Fragment</code> and <code>JSX</code>.</p>
+<pre><code>export function jsxDEV(type: unknown, props: Record&lt;string, unknown&gt;, key: unknown, isStatic: boolean): Template;
+export { Fragment };
+export type { JSX };</code></pre>
 
 <h2 id="api-gallery">@earkeep/framework/gallery</h2>
 <p>Stories follow Storybook's CSF3 shape: the default export is the meta, and every named export is a story. See <a href="gallery.html">The gallery</a>.</p>
@@ -335,14 +351,14 @@ export function flush(): Promise&lt;void&gt;;</code></pre>
 
 <h4 id="api-options"><code>earkeep</code> and its options</h4>
 <pre><code>export default function earkeep(options?: {
-  include?: string;                 <span class="c">// source files to scan, default "src/**/*.ts"</span>
-  stories?: string;                 <span class="c">// glob, default "src/**/*.stories.ts"</span>
+  include?: string;                 <span class="c">// source files to scan, default "src/**/*.{ts,tsx}"</span>
+  stories?: string;                 <span class="c">// glob, default "src/**/*.stories.{ts,tsx}"</span>
   tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
   <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration out of the build. */</span>
   serverRender?: boolean;
   <span class="c">/** Load each element's module when a template first holds it, default true. false loads every element up front. */</span>
   lazyElements?: boolean;
-  compileTemplates?: boolean;       <span class="c">// prepare html templates at build time, default true</span>
+  compileTemplates?: boolean;       <span class="c">// prepare html templates and JSX at build time, default true</span>
   <span class="c">/** View-model interfaces an ancestor provides as the page runs, so the build wants no implementation:
    * by name, by token, or by a token prefix ending in "*". */</span>
   external?: string[];

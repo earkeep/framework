@@ -125,26 +125,6 @@ nav .tag code {
   border: 0;
   padding: 0;
 }
-nav .syntax-switch {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 24px;
-}
-nav .syntax-switch button {
-  flex: 1;
-  font: 500 12px var(--font);
-  color: var(--text-2);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-nav .syntax-switch button[aria-pressed="true"] {
-  color: var(--accent-strong);
-  background: var(--soft);
-  border-color: var(--soft-border);
-}
 nav .group {
   color: var(--text-3);
   font-weight: 700;
@@ -562,4 +542,25 @@ html[data-syntax="jsx"] .syntax .jsx {
 }
 html[data-syntax="jsx"] .file .jsx {
   display: inline;
+}
+
+/* The tab strip nav.js puts on top of an example that has both syntaxes. */
+.syntax-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+.syntax-tabs button {
+  font: 500 12px var(--font);
+  color: var(--text-2);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.syntax-tabs button[aria-selected="true"] {
+  color: var(--accent-strong);
+  background: var(--soft);
+  border-color: var(--soft-border);
 }

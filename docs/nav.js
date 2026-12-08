@@ -109,25 +109,65 @@
   const tag = el("div", { class: "tag" });
   tag.append(el("code", {}, "@earkeep/framework"), " · draft 0.8");
   nav.append(tag);
+  // Every example that has both syntaxes gets a tab strip in its header. A tab on any of them
+  // switches all of them, on every page, and the choice is kept. Without scripts no strip is
+  // made and the template strings show.
   const choices = [
     ["ts", "Template strings"],
     ["jsx", "JSX"],
   ];
-  const syntaxSwitch = el("div", { class: "syntax-switch", role: "group", "aria-label": "Syntax of the examples" });
-  const buttons = choices.map(([value, label]) => {
-    const button = el("button", { type: "button", "aria-pressed": "false" }, label);
-    button.addEventListener("click", () => {
-      document.documentElement.dataset.syntax = value;
+  const strips = [];
+  const setSyntax = (value, save) => {
+    document.documentElement.dataset.syntax = value;
+    if (save) {
       try {
         localStorage.setItem(syntaxKey, value);
       } catch {}
-      for (const [b, [v]] of buttons.map((b, i) => [b, choices[i]])) b.setAttribute("aria-pressed", String(v === value));
+    }
+    for (const strip of strips)
+      for (const tab of strip.children) {
+        const on = tab.dataset.syntax === value;
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
+      }
+  };
+  main.querySelectorAll(".syntax").forEach((block, n) => {
+    const panels = { ts: block.querySelector(":scope > pre.ts"), jsx: block.querySelector(":scope > pre.jsx") };
+    if (!panels.ts || !panels.jsx) return;
+    const strip = el("div", { class: "syntax-tabs", role: "tablist", "aria-label": "Syntax of this example" });
+    const tabs = choices.map(([value, label]) => {
+      const tab = el(
+        "button",
+        { type: "button", role: "tab", id: `syntax-${n}-${value}`, "aria-controls": `syntax-${n}-${value}-panel` },
+        label,
+      );
+      tab.dataset.syntax = value;
+      panels[value].setAttribute("role", "tabpanel");
+      panels[value].id = `syntax-${n}-${value}-panel`;
+      panels[value].setAttribute("aria-labelledby", tab.id);
+      tab.addEventListener("click", () => setSyntax(value, true));
+      tab.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        const to =
+          e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? tabs.length - 1
+              : step === undefined
+                ? -1
+                : (tabs.indexOf(tab) + step + tabs.length) % tabs.length;
+        if (to < 0) return;
+        e.preventDefault();
+        setSyntax(choices[to][0], true);
+        tabs[to].focus();
+      });
+      return tab;
     });
-    return button;
+    strip.append(...tabs);
+    strips.push(strip);
+    block.prepend(strip);
   });
-  buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(choices[i][0] === document.documentElement.dataset.syntax)));
-  syntaxSwitch.append(...buttons);
-  nav.append(syntaxSwitch);
+  setSyntax(document.documentElement.dataset.syntax, false);
   const links = el("div", { class: "links" });
   for (const [title, list] of groups) {
     links.append(el("div", { class: "group" }, title));

@@ -80,7 +80,7 @@ Rules that save a debugging session:
 
 ## The same templates in JSX
 
-A `.tsx` file may write a template as JSX instead of an `html` string: the same plugin compiles it to the same plan, so every rule above holds. Set `"jsx": "react-jsx", "jsxImportSource": "@earkeep/framework"` in `tsconfig.json`; the fallback runtime is `@earkeep/framework/jsx-runtime`. Nothing to import for markup; `repeat`, `choose`, `createRef` and the other helpers come from `@earkeep/framework` as before. The choice is per file, and the docs have a switch above each example (`templates.html#syntax`).
+A `.tsx` file may write a template as JSX instead of an `html` string: the same plugin compiles it to the same plan, so every rule above holds. Set `"jsx": "react-jsx", "jsxImportSource": "@earkeep/framework"` in `tsconfig.json`; the fallback runtime is `@earkeep/framework/jsx-runtime` (`reference.html#api-jsx`). Nothing to import for markup; `repeat`, `choose`, `createRef` and the other helpers come from `@earkeep/framework` as before. The choice is per file, and the docs have a switch above each example (`templates.html#syntax`).
 
 ```tsx
 export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
