@@ -1,10 +1,21 @@
 /** The machine's one-run-at-a-time slot (test/run_slot.ts). */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import setup, { acquire, defaults, takeOver, type SlotOptions } from "../run_slot.ts";
+import setup, { acquire, defaults, live, startOf, takeOver, type SlotOptions } from "../run_slot.ts";
 
 const dirs: string[] = [];
 const releases: (() => void)[] = [];
@@ -23,18 +34,25 @@ const take = async (o: SlotOptions) => {
   releases.push(release);
   return release;
 };
-const holder = (pid: number, since = Date.now()) => JSON.stringify({ pid, cwd: "/work/tree", command: "vitest --coverage", since });
+const holder = (pid: number, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ pid, start: startOf(pid), cwd: "/work/tree", command: "vitest --coverage", since: Date.now(), ...extra });
 const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid!;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("the test slot", () => {
+  it("lives in a folder every caller finds, whatever its TMPDIR or HOME", () => {
+    delete process.env.EARKEEP_TEST_SLOT_DIR;
+    if (process.platform !== "win32") expect(defaults().dir).toBe(`/tmp/earkeep-test-slots-${process.getuid!()}`);
+  });
+
   it("is held by one run at a time, and handed on at release", async () => {
     const { o } = options();
     const release = await take(o);
     const slot = join(o.dir, "slot-0");
-    expect(JSON.parse(readFileSync(slot, "utf8"))).toMatchObject({ pid: process.pid, cwd: process.cwd() });
+    expect(JSON.parse(readFileSync(slot, "utf8"))).toMatchObject({ pid: process.pid, cwd: process.cwd(), start: startOf(process.pid) });
     let second = false;
     const waiting = take(o).then(() => (second = true));
-    await new Promise((r) => setTimeout(r, 150));
+    await pause(150);
     expect(second).toBe(false);
     release();
     await waiting;
@@ -48,62 +66,188 @@ describe("the test slot", () => {
     expect(readdirSync(o.dir).sort()).toEqual(["slot-0", "slot-1"]);
   });
 
-  it("takes over a slot whose run is gone, and several waiters at once end with one holder", async () => {
+  it("hands the slot on in the order the runs came", async () => {
+    const { o } = options();
+    const release = await take(o);
+    const order: number[] = [];
+    const waiters = [1, 2, 3].map((n) => take(o).then((r) => (order.push(n), r())));
+    // Each files its ticket in the order of this loop.
+    await pause(100);
+    release();
+    await Promise.all(waiters);
+    expect(order).toEqual([1, 2, 3]);
+    expect(readdirSync(o.dir)).toEqual([]);
+  });
+
+  it("drops the ticket of a waiter that died, and moves on", async () => {
+    const { o } = options();
+    const release = await take(o);
+    writeFileSync(join(o.dir, "ticket-000000000000001-0000000001-000000"), holder(deadPid()));
+    let got = false;
+    const waiting = take(o).then(() => (got = true));
+    await pause(100);
+    release();
+    await waiting;
+    expect(got).toBe(true);
+  });
+
+  it("takes over a slot whose run is gone, and several waiters at once never hold it together", async () => {
     const { o } = options();
     writeFileSync(join(o.dir, "slot-0"), holder(deadPid()));
-    let won = 0;
-    const racers = Array.from({ length: 5 }, () => take({ ...o, capMs: 400 }).then(() => won++));
-    await Promise.race(racers);
-    await new Promise((r) => setTimeout(r, 100));
-    expect(won).toBe(1);
-    expect(JSON.parse(readFileSync(join(o.dir, "slot-0"), "utf8")).pid).toBe(process.pid);
-    await Promise.all(racers); // The rest go ahead at the cap.
+    let holding = 0;
+    let most = 0;
+    await Promise.all(
+      Array.from({ length: 5 }, async () => {
+        const release = await acquire(o);
+        most = Math.max(most, ++holding);
+        await pause(30);
+        holding--;
+        release();
+      }),
+    );
+    expect(most).toBe(1);
   });
 
-  it("treats a slot not touched for a while as stale even when its pid is alive (a reused pid)", async () => {
-    const { o } = options({ staleMs: 200 });
+  it("takes over the slot of a pid that was reused by another process", async () => {
+    const { o } = options();
+    // Our own pid, alive, but not with the start time the slot recorded: a run that was killed, its pid reused.
+    writeFileSync(join(o.dir, "slot-0"), holder(process.pid, { start: "Thu Jan  1 00:00:00 1970" }));
+    await take(o);
+    expect(JSON.parse(readFileSync(join(o.dir, "slot-0"), "utf8")).start).toBe(startOf(process.pid));
+  });
+
+  it("never takes the slot of a live run for its age (a laptop's sleep stops the holder's clock)", async () => {
+    const { o } = options({ staleMs: 100 });
     const slot = join(o.dir, "slot-0");
     writeFileSync(slot, holder(process.pid));
-    utimesSync(slot, new Date(Date.now() - 1000), new Date(Date.now() - 1000));
-    await take(o);
-    expect(JSON.parse(readFileSync(slot, "utf8")).since).toBeGreaterThan(Date.now() - 5000);
-  });
-
-  it("touches its slot while held, so it is never stale while its run lives", async () => {
-    const { o } = options({ beatMs: 50 });
-    await take(o);
-    const slot = join(o.dir, "slot-0");
     utimesSync(slot, new Date(0), new Date(0));
-    await new Promise((r) => setTimeout(r, 200));
-    expect(Date.now() - statSync(slot).mtimeMs).toBeLessThan(5000);
+    let got = false;
+    const waiting = take(o).then(() => (got = true));
+    await pause(300);
+    expect(got).toBe(false);
+    rmSync(slot);
+    await waiting;
   });
 
-  it("waits for a slot that is half written, which is a claim in progress", async () => {
-    const { o } = options({ capMs: 150 });
-    writeFileSync(join(o.dir, "slot-0"), "");
-    await take(o);
-    expect(readFileSync(join(o.dir, "slot-0"), "utf8")).toBe("");
+  it("waits for a slot file it cannot read (an older format, a bare pid) until it is old", async () => {
+    const { o } = options({ staleMs: 250 });
+    const slot = join(o.dir, "slot-0");
+    writeFileSync(slot, String(process.pid));
+    let got = false;
+    const waiting = take(o).then(() => (got = true));
+    await pause(120);
+    expect(got).toBe(false);
+    await waiting;
+    expect(JSON.parse(readFileSync(slot, "utf8")).pid).toBe(process.pid);
+  });
+
+  it("knows a live process by its pid and its start time", () => {
+    const me = { pid: process.pid, start: startOf(process.pid), cwd: "", command: "", since: Date.now() };
+    expect(live(me)).toBe(true);
+    expect(live({ ...me, start: undefined, since: Date.now() })).toBe(true);
+    // No start time to tell a reused pid by: a run of six hours ago is taken to be over.
+    expect(live({ ...me, start: undefined, since: Date.now() - 7 * 3_600_000 })).toBe(false);
+    expect(live({ ...me, start: "long ago" })).toBe(false);
+    expect(live({ ...me, pid: deadPid() })).toBe(false);
+    expect(startOf(deadPid())).toBeUndefined();
   });
 
   it("says who holds the slot and for how long, again every so often", async () => {
-    const { o, log } = options({ tellMs: 100, capMs: 450 });
-    writeFileSync(join(o.dir, "slot-0"), holder(process.pid, Date.now() - 12 * 60_000));
-    await take(o);
+    const { o, log } = options({ tellMs: 100 });
+    const slot = join(o.dir, "slot-0");
+    writeFileSync(slot, holder(process.pid, { since: Date.now() - 12 * 60_000 }));
+    const waiting = take(o);
+    await pause(450);
+    rmSync(slot);
+    await waiting;
     const told = log.filter((m) => m.startsWith("Waiting for another test run"));
     expect(told.length).toBeGreaterThanOrEqual(3);
     expect(told[0]).toContain(`pid ${process.pid} in /work/tree (vitest --coverage)`);
     expect(told[0]).toMatch(/12 min ago/);
   });
 
-  it("goes ahead with a warning after waiting too long, and claims nothing", async () => {
-    const { o, log } = options({ capMs: 150 });
+  it("warns louder after a long wait, names the process to stop, and still never goes ahead", async () => {
+    const { o, log } = options({ tellMs: 50, warnMs: 100 });
     const slot = join(o.dir, "slot-0");
     writeFileSync(slot, holder(process.pid));
+    let got = false;
+    const waiting = take(o).then(() => (got = true));
+    await pause(400);
+    expect(got).toBe(false);
+    expect(log.at(-1)).toMatch(
+      new RegExp(`Still waiting for another test run after [\\s\\S]*kill ${process.pid}[\\s\\S]*never goes ahead without a slot`),
+    );
+    rmSync(slot);
+    await waiting;
+  });
+
+  it("names the files to remove when the holder cannot be read", async () => {
+    const { o, log } = options({ tellMs: 50, warnMs: 100, staleMs: 10 * 60_000 });
+    const slot = join(o.dir, "slot-0");
+    writeFileSync(slot, "?");
+    const waiting = take(o);
+    await pause(300);
+    rmSync(slot);
+    await waiting;
+    expect(log.at(-1)).toContain(`remove ${slot}`);
+  });
+
+  it("names the waiters queued before it, so a stuck head of the queue is seen", async () => {
+    const { o, log } = options({ tellMs: 50 });
+    // No slot is held; a live waiter sits at the head of the queue and does not poll (stopped).
+    const head = join(o.dir, "ticket-000000000000001-0000000001-000000");
+    writeFileSync(head, holder(process.pid, { command: "npm test (stopped)" }));
+    const waiting = take(o);
+    await pause(200);
+    expect(log.at(-1)).toMatch(/Ahead: pid \d+ in \/work\/tree \(npm test \(stopped\)\).* \(queued before this run\)/);
+    rmSync(head);
+    await waiting;
+  });
+
+  it("reads a process's start time the same whatever the caller's locale and zone", () => {
+    const before = startOf(process.pid);
+    const kept = { TZ: process.env.TZ, LC_ALL: process.env.LC_ALL };
+    process.env.TZ = "Pacific/Auckland";
+    process.env.LC_ALL = "cs_CZ.UTF-8";
+    try {
+      expect(startOf(process.pid)).toBe(before);
+    } finally {
+      for (const [k, v] of Object.entries(kept)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  it("closes the folder to other users when it was left open", async () => {
+    if (process.platform === "win32") return;
+    const { o } = options();
+    chmodSync(o.dir, 0o777);
+    await take(o);
+    expect(statSync(o.dir).mode & 0o077).toBe(0);
+  });
+
+  it("dates a hold from when the slot was taken, not from when the run began to wait", async () => {
+    const { o } = options();
     const release = await take(o);
-    expect(log.at(-1)).toMatch(/going ahead without a slot[\s\S]*pid \d+/);
+    const began = Date.now();
+    const waiting = take(o);
+    await pause(200);
     release();
-    // The slot is still its holder's.
-    expect(JSON.parse(readFileSync(slot, "utf8")).pid).toBe(process.pid);
+    await waiting;
+    expect(JSON.parse(readFileSync(join(o.dir, "slot-0"), "utf8")).since).toBeGreaterThanOrEqual(began + 150);
+  });
+
+  it("tells a hung holder from a stuck queue head in what it says to stop", async () => {
+    const { o, log } = options({ tellMs: 50, warnMs: 0 });
+    const head = join(o.dir, "ticket-000000000000001-0000000001-000000");
+    writeFileSync(head, holder(process.pid, { command: "queued" }));
+    const waiting = take(o);
+    await pause(200);
+    // No slot is held, so the first waiter is the one that is stuck.
+    expect(log.at(-1)).toContain(`(kill ${process.pid}); this run never goes ahead`);
+    rmSync(head);
+    await waiting;
   });
 
   it("does not release a slot that is no longer its own", async () => {
@@ -145,6 +289,7 @@ describe("the test slot", () => {
     takeOver(slot, "stale");
     expect(existsSync(slot)).toBe(false);
     takeOver(slot, "stale"); // Nothing there: nothing to do.
+    expect(statSync(o.dir).isDirectory()).toBe(true);
   });
 
   it("claims nothing in watch mode, and a slot otherwise", async () => {

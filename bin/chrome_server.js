@@ -4,7 +4,8 @@
 // minutes in which no caller touched the heartbeat file, and as soon as the browser itself closes or crashes.
 // Usage: chrome_server.js <port> <heartbeat file> <channel or ""> <info file>
 import { randomBytes } from "node:crypto";
-import { rmSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 
@@ -12,7 +13,44 @@ const [port, heartbeat, channel, infoFile] = process.argv.slice(2);
 // EARKEEP_CHROME_IDLE_MS shortens the idle time for the tests.
 const IDLE_MS = Number(process.env.EARKEEP_CHROME_IDLE_MS) || 15 * 60_000;
 const { version } = createRequire(import.meta.url)("playwright-core/package.json");
-const wsPath = `earkeep-chrome-${version}-${randomBytes(16).toString("hex")}`;
+// The token stays the same across restarts of the server (it is kept beside the info file), so a long-lived watch
+// or IDE session that holds the endpoint can reconnect after the browser was restarted.
+const tokenFile = join(dirname(infoFile), "token");
+const kept = () => {
+  try {
+    const text = readFileSync(tokenFile, "utf8").trim();
+    return /^[0-9a-f]{32}$/.test(text) ? text : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const token = (() => {
+  const known = kept();
+  if (known) return known;
+  // Written aside and linked into place, so two servers starting together agree on one token and nobody reads it
+  // half written; whoever loses the link takes the winner's.
+  const made = randomBytes(16).toString("hex");
+  const aside = `${tokenFile}.${process.pid}.new`;
+  writeFileSync(aside, made, { mode: 0o600 });
+  try {
+    linkSync(aside, tokenFile);
+    return made;
+  } catch {
+    const winner = kept();
+    if (winner) return winner;
+    // A file that is not a token (damaged): replaced, so the token is stable again from now on.
+    rmSync(tokenFile, { force: true });
+    try {
+      linkSync(aside, tokenFile);
+    } catch {
+      // Another server replaced it first.
+    }
+    return kept() ?? made;
+  } finally {
+    rmSync(aside, { force: true });
+  }
+})();
+const wsPath = `earkeep-chrome-${version}-${token}`;
 
 const server = await chromium.launchServer({
   headless: true,
@@ -33,7 +71,12 @@ const stop = () => {
   server.close().catch(() => process.exit(0));
 };
 server.on("close", () => {
-  rmSync(infoFile, { force: true });
+  // Only our own record: a successor that already started has written its own.
+  try {
+    if (JSON.parse(readFileSync(infoFile, "utf8")).pid === process.pid) rmSync(infoFile, { force: true });
+  } catch {
+    // Gone already.
+  }
   process.exit(0);
 });
 setInterval(

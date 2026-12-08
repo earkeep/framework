@@ -38,8 +38,10 @@ export interface ChromeInfo {
   browserPid: number;
 }
 
-/** Per user (the uid; Windows has none, and its temp folder is the user's already), and readable by that user only. */
-export const CHROME_DIR = join(tmpdir(), `earkeep-chrome-${[process.getuid?.()].join("")}`);
+/** Per user (the uid), and readable by that user only. Not under the environment's TMPDIR or HOME, which differ
+ * between a shell, an ssh session, cron, a git hook and an agent's sandbox: callers must meet in one place, so
+ * /tmp where there are uids; on Windows the temp folder is the user's own already. */
+export const CHROME_DIR = join(["/tmp", tmpdir()][Number(process.platform === "win32")], `earkeep-chrome-${[process.getuid?.()].join("")}`);
 const serverScript = fileURLToPath(new URL("../../bin/chrome_server.js", import.meta.url));
 const version: string = createRequire(import.meta.url)("playwright-core/package.json").version;
 /** A start older than this was a starter that hung: the next caller starts it again. A dead starter is seen at once. */

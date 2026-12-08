@@ -10,7 +10,8 @@ import { CHROME_DIR as dir, checkPrivate, chrome, ensureChrome, heartbeatOf, inf
 
 // Ports of their own (9500-9599), so the shared browser other runs use is never stopped here.
 let next = 9500 + Math.floor(Math.random() * 50);
-const fresh = () => next++;
+const used: number[] = [];
+const fresh = () => (used.push(next), next++);
 const posix = process.platform !== "win32";
 const alive = (pid: number) => {
   try {
@@ -37,6 +38,10 @@ afterEach(() => {
     const pid = readInfo(port)?.pid;
     if (pid && alive(pid)) process.kill(pid, "SIGTERM");
   }
+  for (const port of used.splice(0)) {
+    // What the tests leave in the real folder.
+    for (const ext of ["alive", "log", "json", "starting"]) rmSync(join(dir, `${port}.${ext}`), { recursive: true, force: true });
+  }
   for (const holder of holders.splice(0)) holder.close();
   delete process.env.EARKEEP_CHROME_IDLE_MS;
   vi.restoreAllMocks();
@@ -55,6 +60,11 @@ describe("the shared browser", () => {
     expect(await ensureChrome({ port, channel: null })).toBe(a);
     if (posix) expect(servers(port)).toBe(1);
   }, 60_000);
+
+  it("lives in a folder every caller finds, whatever its TMPDIR or HOME", () => {
+    if (posix) expect(dir).toBe(`/tmp/earkeep-chrome-${process.getuid!()}`);
+    expect(dir).toMatch(/earkeep-chrome-/);
+  });
 
   it("keeps its endpoint to the user: the token is in a file only the user reads", async () => {
     const port = fresh();
@@ -119,7 +129,8 @@ describe("the shared browser", () => {
     await ensureChrome({ port, channel: null });
     const second = readInfo(port)!;
     expect(second.pid).not.toBe(first.pid);
-    expect(second.wsPath).not.toBe(first.wsPath);
+    // The endpoint stays the same across a restart, so a session that kept it can reconnect.
+    expect(second.wsPath).toBe(first.wsPath);
     if (posix) expect(servers(port)).toBe(1);
   }, 60_000);
 
