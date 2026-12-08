@@ -65,4 +65,24 @@ describe("the docs' syntax tabs", () => {
     for (const tab of [ts, jsx])
       expect(document.getElementById(tab.getAttribute("aria-controls")!)?.getAttribute("aria-labelledby")).toBe(tab.id);
   });
+
+  it("writes every JSX example with the namespaced names a template string maps to", () => {
+    let blocks = 0;
+    for (const page of pages) {
+      const source = readFileSync(docs + page, "utf8");
+      for (const m of source.matchAll(/<pre class="jsx"><code>([\s\S]*?)<\/code><\/pre>/g)) {
+        blocks++;
+        const code = m[1]
+          .replace(/<[^>]+>/g, "")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/&amp;/g, "&");
+        expect(code, page).not.toMatch(/\b(?:document:|window:)?on[A-Z]\w*=/);
+        expect(code, page).not.toMatch(/\battr:/);
+        expect(code, page).not.toMatch(/<(?:input|textarea)[^>]*\s(?:value|checked)=\{/);
+        expect(code, page).not.toMatch(/\sdisabled=\{/);
+      }
+    }
+    expect(blocks).toBeGreaterThan(20);
+  });
 });

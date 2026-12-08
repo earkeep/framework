@@ -13,7 +13,6 @@
       "Core concepts",
       [
         ["templates.html", "2. Templates"],
-        ["jsx.html", "2b. JSX"],
         ["views.html", "3. Views and ViewModels"],
         ["reactivity.html", "4. Reactivity"],
         ["services.html", "5. Services and the container"],
@@ -144,6 +143,7 @@
       tab.dataset.syntax = value;
       panels[value].setAttribute("role", "tabpanel");
       panels[value].id = `syntax-${n}-${value}-panel`;
+      panels[value].tabIndex = 0;
       panels[value].setAttribute("aria-labelledby", tab.id);
       tab.addEventListener("click", () => setSyntax(value, true));
       tab.addEventListener("keydown", (e) => {

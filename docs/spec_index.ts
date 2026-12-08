@@ -8,7 +8,6 @@ const pages = [
   "index.html",
   "first_element.html",
   "templates.html",
-  "jsx.html",
   "views.html",
   "reactivity.html",
   "services.html",
@@ -24,7 +23,6 @@ const families: Record<string, string> = {
   BLD: "Build checks",
   EL: "Elements and props",
   TPL: "Templates",
-  JSX: "JSX",
   VW: "Views and ViewModels",
   RX: "Reactivity",
   DI: "Services and the container",
@@ -36,9 +34,11 @@ const families: Record<string, string> = {
   HMR: "Hot module replacement",
 };
 
+// A rule written in both syntaxes keeps its two versions, which spec.html switches like every other page.
 const text = (html: string) =>
   html
     .replace(/<a class="id"[^>]*>[^<]*<\/a>/, "")
+    .replace(/<span class="(ts|jsx)">([\s\S]*?)<\/span>/g, "\uE000$1\uE001$2\uE002")
     .replace(/<[^>]+>/g, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -46,7 +46,13 @@ const text = (html: string) =>
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
-const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escape = (s: string) =>
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\uE000(ts|jsx)\uE001/g, '<span class="$1">')
+    .replace(/\uE002/g, "</span>");
 
 interface Rule {
   id: string;

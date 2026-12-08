@@ -62,7 +62,7 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
     return (
       &lt;span class="tag"&gt;
         {label}{" "}
-        {removable ? &lt;button onClick={() =&gt; this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}&gt;×&lt;/button&gt; : null}
+        {removable ? &lt;button on:click={() =&gt; this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}&gt;×&lt;/button&gt; : null}
       &lt;/span&gt;
     );
   }
@@ -91,29 +91,25 @@ chip.label = "later";                                <span class="c">// property
 <p>Give a prop a default in the destructuring, as you would in any function: <code>render({ open = true })</code>.</p>
 
 <h3 id="rest">Rest props</h3>
-<p>A component is also given what it does not declare: a <code>data-*</code> or <code>aria-*</code> attribute, a <code>class</code> or <code>style</code>, a property a template sets with <code>.name=${v}</code>. They are in <code>props.rest</code>, a record that is typed <code>Readonly&lt;Record&lt;string, unknown&gt;&gt;</code>, and a <a href="templates.html#spread">spread</a> hands them on to a child:</p>
+<p>A component is also given what it does not declare: a <code>data-*</code> or <code>aria-*</code> attribute, a <code>class</code> or <code>style</code>, a property a template sets with <span class="ts"><code>.name=${v}</code></span><span class="jsx"><code>prop:name={v}</code></span>. They are in <code>props.rest</code>, a record that is typed <code>Readonly&lt;Record&lt;string, unknown&gt;&gt;</code>, and a <a href="templates.html#spread">spread</a> hands them on to a child:</p>
 <div class="syntax"><pre class="ts"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
   render(props: TagChipProps &amp; RestProps) {
     return html`&lt;button ${spread(props.rest)} class=${["chip", props.rest.class]}&gt;${props.label}&lt;/button&gt;`;
   }
 }</code></pre><pre class="jsx"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
   render(props: TagChipProps &amp; RestProps) {
-    return (
-      &lt;button {...props.rest} class={["chip", props.rest.class]}&gt;
-        {props.label}
-      &lt;/button&gt;
-    );
+    return &lt;button {...props.rest} class={["chip", props.rest.class]}&gt;{props.label}&lt;/button&gt;;
   }
 }</code></pre></div>
 <ul class="rules">
-  <li class="rule" id="EL-9"><a class="id" href="#EL-9">EL-9</a><code>props.rest</code> holds the element's attributes except those its props declare (<a href="#EL-2">EL-2</a>; an object prop's attribute name too), <code>slot</code> and <code>id</code> (which stays with the host, so a child it is handed to does not repeat it), by attribute name and as strings, and the properties set on the element that no prop declares (and that are not DOM properties, such as <code>title</code>): through a <code>.name=${v}</code> binding or a spread, or set before its class was defined (<a href="#EL-3">EL-3</a>). A property wins over an attribute of the same name; one set to <code>undefined</code> is gone. <code>render</code>, <code>rendered</code> and the ViewModel's <code>Props&lt;P&gt;</code> all read the same record.</li>
+  <li class="rule" id="EL-9"><a class="id" href="#EL-9">EL-9</a><code>props.rest</code> holds the element's attributes except those its props declare (<a href="#EL-2">EL-2</a>; an object prop's attribute name too), <code>slot</code> and <code>id</code> (which stays with the host, so a child it is handed to does not repeat it), by attribute name and as strings, and the properties set on the element that no prop declares (and that are not DOM properties, such as <code>title</code>): through a <span class="ts"><code>.name=${v}</code></span><span class="jsx"><code>prop:name={v}</code></span> binding or a spread, or set before its class was defined (<a href="#EL-3">EL-3</a>). A property wins over an attribute of the same name; one set to <code>undefined</code> is gone. <code>render</code>, <code>rendered</code> and the ViewModel's <code>Props&lt;P&gt;</code> all read the same record.</li>
   <li class="rule" id="EL-10"><a class="id" href="#EL-10">EL-10</a><code>props.rest</code> is reactive like any prop: what read it renders again when a name is added, changed or removed. It is made on first read, so an element that never reads it watches nothing. Attributes are followed with a <code>MutationObserver</code>, so a change to one reaches it in a microtask; in a server render the attributes present at the render are read and not watched. The record is one object for as long as the element exists: it is kept when the element leaves the page and brought up to date when it comes back, so a ViewModel that holds it keeps a live one. An attribute the element reads from <code>rest</code> stays on the host element as well: an element that hands it on to a child and does not want it twice removes it itself.</li>
 </ul>
 <p>A prop that is declared is never in <code>rest</code>. Undeclared props are not a build error: the plugin type-checks no binding against the props of the element it names, and an undeclared one is simply a rest prop.</p>
 
 <h2 id="events">Events</h2>
-<p>A UI element reports what happened through ordinary DOM events. Native events (<code>click</code>, <code>input</code>, <code>change</code>) bubble out of it as they are. Anything else is a <code>CustomEvent</code> the element dispatches, which the template using it listens to with <code>@name</code>:</p>
-<div class="syntax"><pre class="ts"><code>html`&lt;x-tag-chip label="urgent" removable @remove=${() =&gt; vm.removeTag("urgent")}&gt;&lt;/x-tag-chip&gt;`</code></pre><pre class="jsx"><code>&lt;x-tag-chip label="urgent" removable onRemove={() =&gt; vm.removeTag("urgent")} /&gt;</code></pre></div>
+<p>A UI element reports what happened through ordinary DOM events. Native events (<code>click</code>, <code>input</code>, <code>change</code>) bubble out of it as they are. Anything else is a <code>CustomEvent</code> the element dispatches, which the template using it listens to with <span class="ts"><code>@name</code></span><span class="jsx"><code>on:name</code></span>:</p>
+<div class="syntax"><pre class="ts"><code>html`&lt;x-tag-chip label="urgent" removable @remove=${() =&gt; vm.removeTag("urgent")}&gt;&lt;/x-tag-chip&gt;`</code></pre><pre class="jsx"><code>&lt;x-tag-chip label="urgent" removable on:remove={() =&gt; vm.removeTag("urgent")} /&gt;</code></pre></div>
 <p>Templates and their bindings are the subject of <a href="templates.html">chapter 2</a>.</p>
 
 <h2 id="local-state">Local state</h2>
@@ -133,9 +129,7 @@ chip.label = "later";                                <span class="c">// property
   render({ label }: { label: string }) {
     return (
       &lt;&gt;
-        &lt;button aria-expanded={this.open} onClick={() =&gt; (this.open = !this.open)}&gt;
-          {label}
-        &lt;/button&gt;{" "}
+        &lt;button aria-expanded={this.open} on:click={() =&gt; (this.open = !this.open)}&gt;{label}&lt;/button&gt;
         {this.open ? &lt;slot /&gt; : null}
       &lt;/&gt;
     );

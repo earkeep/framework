@@ -80,28 +80,29 @@ Rules that save a debugging session:
 
 ## The same templates in JSX
 
-A `.tsx` file may write a template as JSX instead of an `html` string: the same plugin compiles it to the same plan, so every rule above holds. Set `"jsx": "react-jsx", "jsxImportSource": "@earkeep/framework"` in `tsconfig.json`; the fallback runtime is `@earkeep/framework/jsx-runtime` (`reference.html#api-jsx`). Nothing to import for markup; `repeat`, `choose`, `createRef` and the other helpers come from `@earkeep/framework` as before. The choice is per file, and the docs have a switch above each example (`templates.html#syntax`).
+A `.tsx` file may write a template as JSX instead of an `html` string: the same plugin compiles it to the same plan, so every rule above holds. Setup is two tsconfig options and nothing else (`tooling.html#jsx`); the fallback runtime is `@earkeep/framework/jsx-runtime` (`reference.html#api-jsx`). Nothing to import for markup; `repeat`, `choose`, `createRef` and the other helpers come from `@earkeep/framework` as before. The choice is per file, and each docs example has a switch on its top edge (`templates.html#syntax`).
 
 ```tsx
 export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
   render(vm: TodoItemViewModel) {
     return (
       <label class={{ done: vm.done }}>
-        <input type="checkbox" checked={vm.done} onChange={vm.toggle} /> {vm.title}
+        <input type="checkbox" prop:checked={vm.done} on:change={vm.toggle} /> {vm.title}
       </label>
     );
   }
 }
 ```
 
+The namespaces are the sigils, one to one, and a plain name is always an attribute, as in an `html` string (TPL-25):
+
 | `html` | JSX |
 |---|---|
 | `attr=${v}`, `class=${[…]}`, `style=${{…}}` | `attr={v}`, `class={[…]}`, `style={{…}}`; a static value is `attr="v"` |
-| `@click=${fn}` | `onClick={fn}`: the name after `on` is lower-cased; a method is called on its object (TPL-21) |
-| `@my-event=${fn}` | `on:my-event={fn}` |
-| `@document:keydown=${fn}`, `@window:resize=${fn}` | `document:onKeyDown={fn}`, `window:onResize={fn}` |
-| `.prop=${v}` | `prop:prop={v}`; a prop the component declares, and the live `value`, `checked` and `selected` of `input`, `textarea`, `select` and `option`, are set as properties from plain `name={v}` |
-| `?disabled=${b}` | `disabled={b}` for the boolean attributes (`hidden`, `readonly`, `required`, `open`, `checked`, …); `bool:name={b}` forces it, `attr:name={v}` forces a plain attribute |
+| `@click=${fn}` | `on:click={fn}`; a method is called on its object (TPL-21). `onClick` is a build error naming `on:click` |
+| `@document:keydown=${fn}`, `@window:resize=${fn}` | `document:keydown={fn}`, `window:resize={fn}` (a JSX name takes one colon, so the target is the namespace) |
+| `.prop=${v}` | `prop:prop={v}`. `value`, `checked` and a component's props are attributes unless written so: `prop:value={vm.draft}`, `prop:todo={t}` |
+| `?disabled=${b}` | `bool:disabled={b}`; a bare `disabled` is the attribute |
 | `<li ${spread(record)}>` | `<li {...record}>`, and `{...props.rest}` for rest props; same precedence (TPL-22 to TPL-24) |
 | `ref=${r}` | `ref={r}` |
 | `${cond ? html`…` : null}` | `{cond ? <b/> : null}` or `{cond && <b/>}` |
@@ -109,8 +110,8 @@ export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
 | `<slot name="x">`, `slot="x"` | the same |
 | (several roots, `html` needs none) | `<>…</>` is the fragment |
 
-- Draw a framework element by its tag, `<x-todo-item todo={t} />` (any attributes), or by its class, `<TodoItem todo={t} />`, which is typed from its Props; the plugin maps the class to its tag.
-- JSX text follows JSX whitespace rules (lines are trimmed), not html's: write `{" "}` for a space at a line break.
+- Draw a framework element by its tag, `<x-todo-item prop:todo={t} />`, or by its class, `<TodoItem prop:todo={t} />`, which is typed from its Props (a string, number or boolean prop also as a plain attribute, a required prop in either form); the plugin maps the class to its tag. A function is not a component: a type error (TPL-26).
+- JSX text follows JSX whitespace rules (lines are trimmed), not html's: write `{" "}` for a space at a line break (TPL-5).
 - A `.map()` over a list is matched by position as in html (TPL-15); use `repeat` for keyed rows.
 
 ## View-only behavior

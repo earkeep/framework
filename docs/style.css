@@ -528,39 +528,63 @@ details.impl ol {
   }
 }
 
-/* An example in two syntaxes: template strings by default (and always without JS), JSX when the reader chose it. */
+/* Text or an example in two syntaxes: template strings by default (and always without JS), JSX when the reader chose it. */
 .syntax .jsx,
-.file .jsx {
+span.jsx,
+p.jsx,
+li.jsx {
   display: none;
 }
 html[data-syntax="jsx"] .syntax .ts,
-html[data-syntax="jsx"] .file .ts {
+html[data-syntax="jsx"] span.ts,
+html[data-syntax="jsx"] p.ts,
+html[data-syntax="jsx"] li.ts {
   display: none;
 }
 html[data-syntax="jsx"] .syntax .jsx {
   display: block;
 }
-html[data-syntax="jsx"] .file .jsx {
+html[data-syntax="jsx"] span.jsx {
   display: inline;
 }
-
-/* The tab strip nav.js puts on top of an example that has both syntaxes. */
-.syntax-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 8px;
+html[data-syntax="jsx"] p.jsx {
+  display: block;
 }
-.syntax-tabs button {
-  font: 500 12px var(--font);
-  color: var(--text-2);
+html[data-syntax="jsx"] li.jsx {
+  display: list-item;
+}
+
+/* The switch nav.js puts on an example that has both syntaxes: a segmented control on the block's top edge, over its border. */
+.syntax {
+  position: relative;
+  margin-top: 24px;
+}
+.syntax-tabs {
+  position: absolute;
+  top: -12px;
+  right: 16px;
+  z-index: 1;
+  display: flex;
+  padding: 2px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 4px 8px;
+}
+.syntax-tabs button {
+  font: 500 12px var(--font);
+  line-height: 16px;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 0 8px;
   cursor: pointer;
 }
 .syntax-tabs button[aria-selected="true"] {
   color: var(--accent-strong);
   background: var(--soft);
-  border-color: var(--soft-border);
+}
+.syntax-tabs button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
 }

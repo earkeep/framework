@@ -50,7 +50,7 @@ export const FromApi = story(TodoList, {
   fakes: [fake&lt;TodoApi&gt;({ list: async () =&gt; [{ id: "1", title: "From the fake API", done: false }] })],
 });</code></pre>
 <ul class="rules">
-  <li class="rule" id="GAL-1"><a class="id" href="#GAL-1">GAL-1</a>Every <code>*.stories.ts</code> file (the plugin's <code>stories</code> glob) is collected into the gallery. Its default export is the meta; each named export is a story.</li>
+  <li class="rule" id="GAL-1"><a class="id" href="#GAL-1">GAL-1</a>Every <code>*.stories.ts</code> or <code>*.stories.tsx</code> file (the plugin's <code>stories</code> glob) is collected into the gallery. Its default export is the meta; each named export is a story.</li>
   <li class="rule" id="GAL-2"><a class="id" href="#GAL-2">GAL-2</a>A <code>vm</code> story renders the view over that mock, made observable (<a href="reactivity.html#RX-18">RX-18</a>), so interacting with the story works. <code>vm</code> may be a function that builds the mock for each mount.</li>
   <li class="rule" id="GAL-3"><a class="id" href="#GAL-3">GAL-3</a>A child view element inside a story gets its ViewModel from the story's <code>nested</code>, built from the child's props. With none given, it falls back to the first story of its own stories module.</li>
   <li class="rule" id="GAL-4"><a class="id" href="#GAL-4">GAL-4</a>A <code>story(View, { real, fakes, services })</code> story runs the real services listed, with fakes for the rest (<a href="testing.html#TST-3">TST-3</a>), and starts them before rendering. Its layout defaults to <code>fullscreen</code>.</li>

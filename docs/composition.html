@@ -33,26 +33,15 @@
 <span class="c">// A parent's template fills it; its parts go on updating in the slots.</span>
 html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-card&gt;`</code></pre><pre class="jsx"><code>class Card extends UIElement&lt;{ open?: boolean }&gt; {
   render({ open = true }) {
-    return (
-      &lt;section class="card"&gt;
-        &lt;h2&gt;
-          &lt;slot name="title"&gt;Untitled&lt;/slot&gt;
-        &lt;/h2&gt;
-        {open ? (
-          &lt;div class="body"&gt;
-            &lt;slot&gt;Nothing here&lt;/slot&gt;
-          &lt;/div&gt;
-        ) : null}
-      &lt;/section&gt;
-    );
+    return &lt;section class="card"&gt;
+      &lt;h2&gt;&lt;slot name="title"&gt;Untitled&lt;/slot&gt;&lt;/h2&gt;
+      {open ? &lt;div class="body"&gt;&lt;slot&gt;Nothing here&lt;/slot&gt;&lt;/div&gt; : null}
+    &lt;/section&gt;;
   }
 }
 
 // A parent's template fills it; its parts go on updating in the slots.
-&lt;x-card&gt;
-  &lt;span slot="title"&gt;{title}&lt;/span&gt;
-  {body}
-&lt;/x-card&gt;</code></pre></div>
+&lt;x-card&gt;&lt;span slot="title"&gt;{title}&lt;/span&gt;{body}&lt;/x-card&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="SL-1"><a class="id" href="#SL-1">SL-1</a>The children an element is given (in markup, by a parent's template, or appended later) are assigned as a shadow root assigns them: one with <code>slot="name"</code> to the first slot of that name, any other to the first slot without a name. The slot a child goes to is read from its own <code>slot</code> attribute.</li>
   <li class="rule" id="SL-2"><a class="id" href="#SL-2">SL-2</a>A slot given nothing shows its own children, its fallback. A given child no slot takes is held out of the page.</li>
