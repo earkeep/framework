@@ -12,6 +12,8 @@
     "./testing": "./src/testing.ts",
     "./chrome": "./src/server/chrome.ts",
     "./internal": "./src/internal.ts",
+    "./jsx-runtime": "./src/jsx-runtime.ts",
+    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./vite": "./src/vite/index.ts",
     "./gallery_ui": "./src/gallery_ui.ts",
     "./graph_ui": "./src/graph_ui.ts"

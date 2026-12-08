@@ -7,6 +7,8 @@ description: Use when writing or fixing tests for code built on @earkeep/framewo
 
 Entry point: `earkeep-framework`. Docs: `testing.html`. Everything below imports from `@earkeep/framework/testing` and must run through Vite with the plugin (Vitest), because the plugin's manifest decides what a view reaches (`testing.html#fake-by-default`).
 
+Views written as JSX (`.tsx`) are tested exactly like views written with `html` strings: the plugin compiles both to one plan, so `mount()`, `container()` and the stories take either, and a test reads the DOM, never the syntax.
+
 ## Pick the cheapest level that can fail
 
 1. **Plain classes** for logic. Models and ViewModels are observable without the framework running (RX-5), so use `new`:

@@ -21,7 +21,7 @@
 
 <h2 id="slots">Slots</h2>
 <p>Put <code>&lt;slot&gt;</code> and <code>&lt;slot name="…"&gt;</code> in a template where the given content goes, as you would in a shadow root's template:</p>
-<pre><code>class Card extends UIElement&lt;{ open?: boolean }&gt; {
+<div class="syntax"><pre class="ts"><code>class Card extends UIElement&lt;{ open?: boolean }&gt; {
   render({ open = true }) {
     return html`&lt;section class="card"&gt;
       &lt;h2&gt;&lt;slot name="title"&gt;Untitled&lt;/slot&gt;&lt;/h2&gt;
@@ -31,7 +31,28 @@
 }
 
 <span class="c">// A parent's template fills it; its parts go on updating in the slots.</span>
-html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-card&gt;`</code></pre>
+html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-card&gt;`</code></pre><pre class="jsx"><code>class Card extends UIElement&lt;{ open?: boolean }&gt; {
+  render({ open = true }) {
+    return (
+      &lt;section class="card"&gt;
+        &lt;h2&gt;
+          &lt;slot name="title"&gt;Untitled&lt;/slot&gt;
+        &lt;/h2&gt;
+        {open ? (
+          &lt;div class="body"&gt;
+            &lt;slot&gt;Nothing here&lt;/slot&gt;
+          &lt;/div&gt;
+        ) : null}
+      &lt;/section&gt;
+    );
+  }
+}
+
+// A parent's template fills it; its parts go on updating in the slots.
+&lt;x-card&gt;
+  &lt;span slot="title"&gt;{title}&lt;/span&gt;
+  {body}
+&lt;/x-card&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="SL-1"><a class="id" href="#SL-1">SL-1</a>The children an element is given (in markup, by a parent's template, or appended later) are assigned as a shadow root assigns them: one with <code>slot="name"</code> to the first slot of that name, any other to the first slot without a name. The slot a child goes to is read from its own <code>slot</code> attribute.</li>
   <li class="rule" id="SL-2"><a class="id" href="#SL-2">SL-2</a>A slot given nothing shows its own children, its fallback. A given child no slot takes is held out of the page.</li>
@@ -44,11 +65,17 @@ html`&lt;x-card&gt;&lt;span slot="title"&gt;${title}&lt;/span&gt;${body}&lt;/x-c
 
 <h3 id="given">Drawing a part only when given</h3>
 <p><code>given(this, "name")</code> in <code>render()</code> returns what the element was given for a slot (the default slot without a name), leaving out comments and blank text. Use it to draw a wrapper only when there is something to wrap:</p>
-<pre><code>render() {
+<div class="syntax"><pre class="ts"><code>render() {
   return html`
     ${given(this, "actions").length ? html`&lt;footer class="actions"&gt;&lt;slot name="actions"&gt;&lt;/slot&gt;&lt;/footer&gt;` : null}
   `;
-}</code></pre>
+}</code></pre><pre class="jsx"><code>render() {
+  return (
+    &lt;&gt;
+      {given(this, "actions").length ? &lt;footer class="actions"&gt;&lt;slot name="actions" /&gt;&lt;/footer&gt; : null}
+    &lt;/&gt;
+  );
+}</code></pre></div>
 <p class="note">Not yet covered by tests: a server render and the hydration of an element with slotted content. An element whose children are its server-rendered drawing takes no given content.</p>
 
 <h2 id="shadow-dom">Shadow DOM</h2>

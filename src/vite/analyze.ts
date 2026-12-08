@@ -84,7 +84,7 @@ const kebab = (name: string) =>
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
     .toLowerCase();
 const posix = (p: string) => p.split(sep).join("/");
-const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.ts$/.test(file) && !/[\\/]testing[\\/]/.test(file);
+const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.tsx?$/.test(file) && !/[\\/]testing[\\/]/.test(file);
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
 export class Project {
@@ -149,7 +149,7 @@ export class Project {
     this.files = new Set(
       globSync(this.config.include, { cwd: this.root })
         .map((f) => filePath(this.root, f))
-        .filter((f) => !f.includes("/node_modules/") && f.endsWith(".ts") && !f.endsWith(".d.ts")),
+        .filter((f) => !f.includes("/node_modules/") && /\.tsx?$/.test(f) && !f.endsWith(".d.ts")),
     );
     this.cached = null;
     this.projectVersion++;
@@ -194,7 +194,7 @@ export class Project {
   fileKey(file: string): string {
     const f = posix(file);
     const nm = f.lastIndexOf("/node_modules/");
-    if (nm >= 0) return `npm:${f.slice(nm + "/node_modules/".length).replace(/\.d\.ts$|\.ts$/, "")}`;
+    if (nm >= 0) return `npm:${f.slice(nm + "/node_modules/".length).replace(/\.d\.ts$|\.tsx?$/, "")}`;
     if (/\/typescript\/lib\/lib\./.test(f)) return "global";
     // A file of a package is named by the package and its place in it (@earkeep/files/files_view_model), not by where
     // the app that builds it stands, so a token is the same in every app and every build.
@@ -322,6 +322,8 @@ class Analyzer {
       }
     }
 
+    for (const component of components) this.jsxTags(component, componentsByClass);
+
     const recipes = new Map<string, { cls: ClassInfo; deps: DepSpec[] }>();
     for (const cls of this.classes) {
       if (componentsByClass.has(cls) || this.isComponentClass(cls) || cls.extendsOther || !cls.candidate) continue;
@@ -345,7 +347,7 @@ class Analyzer {
     const catalog = declareComponents(services, components);
     const root = this.rootComponent(components);
     const stories = sources
-      .filter((s) => /\.stories\.ts$/.test(s.fileName))
+      .filter((s) => /\.stories\.tsx?$/.test(s.fileName))
       .map((s) => ({ file: filePath(s.fileName), order: this.exportOrder(s) }));
 
     const analysis: Analysis = {
@@ -368,6 +370,27 @@ class Analyzer {
     analysis.viewModelUse = use.uses;
     this.errors.push(...use.errors);
     return analysis;
+  }
+
+  /** The elements a view draws with JSX component tags (`<ButtonElement/>`) are its template tags too, as the
+   * `<x-button>` of an `html` template are (found by their text). */
+  private jsxTags(component: ComponentInfo, byClass: Map<ClassInfo, ComponentInfo>) {
+    if (!component.cls.node.getSourceFile().fileName.endsWith(".tsx")) return;
+    const visit = (node: ts.Node) => {
+      if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && !ts.isJsxNamespacedName(node.tagName)) {
+        const name = ts.isPropertyAccessExpression(node.tagName) ? node.tagName.name : node.tagName;
+        if (name.kind !== ts.SyntaxKind.ThisKeyword && !(ts.isIdentifier(name) && /^[a-z]|-/.test(name.text))) {
+          let symbol = this.checker.getSymbolAtLocation(name);
+          if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = this.checker.getAliasedSymbol(symbol);
+          const decl = symbol?.declarations?.find(ts.isClassDeclaration);
+          const used = decl && this.byNode.get(decl);
+          const tag = used && byClass.get(used)?.tag;
+          if (tag && !component.templateTags.includes(tag)) component.templateTags.push(tag);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(component.cls.node);
   }
 
   private collectClasses(source: ts.SourceFile) {

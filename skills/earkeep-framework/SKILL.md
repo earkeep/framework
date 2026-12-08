@@ -32,9 +32,10 @@ Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule I
 ## Habits that break here
 
 - **Call nothing to update.** No `requestUpdate`, `setState`, `useState` or signal wrapper. Assign the field. See the reactivity skill.
-- **Components are classes extending `UIElement` or `ViewElement`**, with `render()` returning `html`. There are no `static properties`, `@property` decorators or hooks. Props are the type argument.
+- **Components are classes extending `UIElement` or `ViewElement`**, with `render()` returning a template (`html` or JSX). There are no `static properties`, `@property` decorators or hooks. Props are the type argument.
 - **Never `new` a ViewModel or import a services file in a view.** The container builds them. A view imports only its ViewModel interface (type import) and the UI elements it names by tag.
 - **Pass a method as it is**: `@click=${vm.save}` or `@click=${this.save}` is called on the object it was read from (TPL-21). That is the compiler's doing: a template the plugin did not compile calls it with the component as `this`.
+- **Two equivalent template syntaxes.** `html` template strings in `.ts` files, or JSX in `.tsx` files (`"jsx": "react-jsx"`, `"jsxImportSource": "@earkeep/framework"`), both compiled by the plugin to the same plan. Follow the syntax the file or project already uses; the rules and IDs apply to both, and the mapping is in `earkeep-framework-elements`. In JSX a handler is `onClick={vm.save}` and `class` and `style` take the same lists and records. Docs examples show both, with a switch in the nav (`templates.html#syntax`).
 - **Lists use `repeat(items, key, render)`**, not `.map()` (TPL-11, TPL-15).
 - **No async in templates.** There is no `until` or `await` helper. Loading and error state belong in the ViewModel (`templates.html#helpers`).
 - **No side effects in constructors.** Fetch and subscribe in `start(signal)` of a model (`lifecycle.html#hooks`).

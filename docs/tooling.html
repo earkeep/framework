@@ -33,13 +33,14 @@
   <tr><td>Two classes with the same tag; a one-word view name</td><td><a href="first_element.html#BLD-3">BLD-3</a>, <a href="first_element.html#BLD-4">BLD-4</a></td></tr>
   <tr><td>A ViewModel member its view never uses, a property it only reads that is not <code>readonly</code>, or the whole ViewModel handed on where it cannot be followed</td><td><a href="views.html#VW-13">VW-13</a></td></tr>
   <tr><td>A binding the renderer cannot handle</td><td><a href="templates.html#BLD-5">BLD-5</a></td></tr>
+  <tr><td>JSX the plugin cannot lower: a tag that is no element of the project, an unknown attribute namespace, children of a void element</td><td><a href="jsx.html#JSX-6">JSX-6</a>, <a href="jsx.html#JSX-2">JSX-2</a>, <a href="jsx.html#JSX-8">JSX-8</a></td></tr>
 </table>
 
 <h2 id="options">Plugin options</h2>
 <table>
   <tr><th>Option</th><th>Default</th><th>What it does</th></tr>
-  <tr><td><code>include</code></td><td><code>"src/**/*.ts"</code></td><td>The source files to scan</td></tr>
-  <tr><td><code>stories</code></td><td><code>"src/**/*.stories.ts"</code></td><td>The stories files</td></tr>
+  <tr><td><code>include</code></td><td><code>"src/**/*.{ts,tsx}"</code></td><td>The source files to scan</td></tr>
+  <tr><td><code>stories</code></td><td><code>"src/**/*.stories.{ts,tsx}"</code></td><td>The stories files</td></tr>
   <tr><td><code>tagPrefix</code></td><td><code>"x"</code></td><td>Prepended to every tag (<a href="first_element.html#EL-6">EL-6</a>)</td></tr>
   <tr><td><code>serverRender</code></td><td><code>true</code></td><td><code>false</code> leaves hydration out (<a href="ssr.html#SSR-13">SSR-13</a>)</td></tr>
   <tr><td><code>lazyElements</code></td><td><code>true</code></td><td>Load each element's module when a template first holds it (<a href="ssr.html#lazy-elements">Lazy elements</a>)</td></tr>

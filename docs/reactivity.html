@@ -64,14 +64,21 @@ this.#dialog.showModal();</code></pre>
 
 <h2 id="rendered">After a render: <code>rendered()</code></h2>
 <p>Some work must happen once the DOM is drawn: placing a popover by its button, keeping a row in sight, focusing a field as it appears. Put it in <code>rendered()</code>:</p>
-<pre><code>render(vm: MenuViewModel) {
+<div class="syntax"><pre class="ts"><code>render(vm: MenuViewModel) {
   this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
   return html`&lt;div class="menu" ref=${this.#menu}&gt;…&lt;/div&gt;`;
 }
 
 rendered() {
   if (this.#open) place(this.#menu.value!, this.#button);
-}</code></pre>
+}</code></pre><pre class="jsx"><code>render(vm: MenuViewModel) {
+  this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
+  return &lt;div class="menu" ref={this.#menu}&gt;…&lt;/div&gt;;
+}
+
+rendered() {
+  if (this.#open) place(this.#menu.value!, this.#button);
+}</code></pre></div>
 <ul class="rules">
   <li class="rule" id="RX-13"><a class="id" href="#RX-13">RX-13</a><code>rendered(vm, props)</code> (a UI element's <code>rendered(props)</code>) is called after the first render and after every update of the component, a whole render or one part on its own, once all the updates under way are done and the refs are set. It is handed what <code>render</code> was.</li>
   <li class="rule" id="RX-14"><a class="id" href="#RX-14">RX-14</a><code>rendered()</code> tracks nothing. What it needs from the ViewModel, <code>render</code> should read, so a change to it draws again and calls <code>rendered</code> after. What it changes in observable state is drawn before the browser paints.</li>
@@ -92,12 +99,17 @@ stop();</code></pre>
 
 <h2 id="selection">Selection in long lists</h2>
 <p>When every row of a list asks <code>vm.selectedId === row.id</code>, all rows read <code>selectedId</code>, so selecting another row updates every row. <code>selector</code> updates only the two that matter:</p>
-<pre><code>export class TableViewModel {
+<div class="syntax"><pre class="ts"><code>export class TableViewModel {
   selectedId: string | null = null;
   readonly isSelected = selector(() =&gt; this.selectedId);
 }
 
-html`&lt;tr class=${{ selected: vm.isSelected(row.id) }}&gt;…&lt;/tr&gt;`</code></pre>
+html`&lt;tr class=${{ selected: vm.isSelected(row.id) }}&gt;…&lt;/tr&gt;`</code></pre><pre class="jsx"><code>export class TableViewModel {
+  selectedId: string | null = null;
+  readonly isSelected = selector(() =&gt; this.selectedId);
+}
+
+&lt;tr class={{ selected: vm.isSelected(row.id) }}&gt;…&lt;/tr&gt;</code></pre></div>
 <p class="rule" id="RX-17"><a class="id" href="#RX-17">RX-17</a><code>selector(source)</code> returns <code>isSelected(key)</code>, true for the key <code>source()</code> returns. When the source changes from one key to another, only what asked about those two keys is notified, however many asked.</p>
 
 <h2 id="mocks">Mocks</h2>

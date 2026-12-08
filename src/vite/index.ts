@@ -6,11 +6,13 @@ import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError } from "../scan.ts";
 import { boundHandler } from "./bind.ts";
 import { planMarkup } from "./plan.ts";
+import { isJsx, lowerJsx, JsxNodeError, type JsxContext } from "./jsx.ts";
+import { JsxError } from "../jsx_names.ts";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
-import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
+import { Project, type Analysis, type ClassInfo, type ComponentInfo, type DepSpec } from "./analyze.ts";
 import {
   declarationsFile,
   eraseContainerImport,
@@ -24,9 +26,9 @@ import {
 } from "./overlays.ts";
 
 export interface EarkeepOptions {
-  /** Source files to scan, default "src/**\/*.ts". */
+  /** Source files to scan, default "src/**\/*.{ts,tsx}". */
   include?: string;
-  /** Stories glob, default "src/**\/*.stories.ts". */
+  /** Stories glob, default "src/**\/*.stories.{ts,tsx}". */
   stories?: string;
   /** Prepended to every tag, default "x". */
   tagPrefix?: string;
@@ -120,8 +122,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   };
   const get = () =>
     (project ??= new Project(config.root, {
-      include: options.include ?? "src/**/*.ts",
-      stories: options.stories ?? "src/**/*.stories.ts",
+      include: options.include ?? "src/**/*.{ts,tsx}",
+      stories: options.stories ?? "src/**/*.stories.{ts,tsx}",
       tagPrefix: options.tagPrefix ?? "x",
       mode: config.mode,
       external: options.external,
@@ -179,7 +181,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     configureServer(server) {
       // A source file added or removed: the registry, stories and containers are generated again.
       const sourcesChanged = (file: string) => {
-        if (!project || !file.endsWith(".ts") || file.endsWith(".d.ts")) return;
+        if (!project || !/\.tsx?$/.test(file) || file.endsWith(".d.ts")) return;
         const was = project.includes(file);
         project.scan();
         if (!was && !project.includes(file)) return;
@@ -291,7 +293,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     transform(code, id) {
       const file = id.split("?")[0];
-      if (!file.endsWith(".ts") || file.endsWith(".d.ts") || file.includes("/node_modules/") || file.startsWith(FRAMEWORK_SRC)) return null;
+      if (!/\.tsx?$/.test(file) || file.endsWith(".d.ts") || file.includes("/node_modules/") || file.startsWith(FRAMEWORK_SRC)) return null;
       const p = get();
       const inSources = p.includes(file);
       // Outside the sources, a file the plugin still has to name types in: `fake<T>()` or `provide<T>()`.
@@ -319,7 +321,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (!project) return;
       const file = filePath(ctx.file);
       project.changed(file);
-      if (!file.endsWith(".ts") || !project.includes(file)) return;
+      if (!/\.tsx?$/.test(file) || !project.includes(file)) return;
       if (graphRoute) ctx.server.ws.send({ type: "custom", event: GRAPH_EVENT });
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
@@ -585,14 +587,60 @@ function importedHere(source: ts.SourceFile, file: string, options: ts.CompilerO
   return out;
 }
 
-function compileTemplates(
-  source: ts.SourceFile,
-  file: string,
-  edits: Edit[],
-  helpers: Set<string>,
-  lazy: LazyPlan | null,
-  imported: Set<string>,
-): string | undefined {
+/** The components JSX tags name, found by the type checker: the class a tag expression is, whatever it was imported as. */
+function jsxContext(p: Project, a: Analysis, typed: ts.SourceFile, code: string): JsxContext {
+  const byTag = new Map(a.components.map((c) => [c.tag, c]));
+  const propsOf = (c: ComponentInfo) => new Set(Object.keys(c.props));
+  /** The node of the checker's tree that is at the same place as `node` of the plugin's own parse. */
+  const typedAt = (node: ts.Node): ts.Node | undefined => {
+    const start = node.getStart();
+    let found: ts.Node | undefined;
+    const walk = (n: ts.Node) => {
+      if (n.getStart(typed) === start && n.end === node.end) found = n;
+      if (n.pos <= start && node.end <= n.end) ts.forEachChild(n, walk);
+    };
+    walk(typed);
+    return found;
+  };
+  const used = new Set<string>();
+  return {
+    used,
+    declared: (tag) => {
+      const c = byTag.get(tag);
+      return c ? propsOf(c) : null;
+    },
+    component: (name) => {
+      const id = ts.isPropertyAccessExpression(name) ? name.name : name;
+      let found: ComponentInfo | undefined;
+      if (!ts.isIdentifier(id)) return null;
+      if (typed.text === code) {
+        const checker = p.program().getTypeChecker();
+        const at = typedAt(id);
+        let symbol = at && checker.getSymbolAtLocation(at);
+        if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+        const decl = symbol?.declarations?.find(ts.isClassDeclaration);
+        const info = decl?.name && a.byFileAndName.get(`${filePath(decl.getSourceFile().fileName)}#${decl.name.text}`);
+        found = info ? a.componentsByClass.get(info) : undefined;
+      } else {
+        // Another plugin changed the file first, so the checker's tree is not this one: the class of that name, if one.
+        const named = a.components.filter((c) => c.cls.name === id.text);
+        found = named.length === 1 ? named[0] : undefined;
+      }
+      if (found) used.add(name.getText());
+      return found ? { tag: found.tag, props: propsOf(found) } : null;
+    },
+  };
+}
+
+/** What compiling a template needs of the project beyond the tree: the components JSX tags name. */
+interface TemplateEnv {
+  lazy: LazyPlan | null;
+  imported: Set<string>;
+  jsx: JsxContext | null;
+}
+
+function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, env: TemplateEnv): string | undefined {
+  const { lazy, imported } = env;
   const local = new Set<string>();
   for (const st of source.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== "@earkeep/framework")
@@ -602,87 +650,115 @@ function compileTemplates(
       for (const el of named.elements) if ((el.propertyName ?? el.name).text === "html") local.add(el.name.text);
     }
   }
-  if (!local.size) return;
+  const jsx = env.jsx && source.languageVariant === ts.LanguageVariant.JSX ? env.jsx : null;
+  if (!local.size && !jsx) return;
   const hoisted: string[] = [];
   let error: string | undefined;
+  const fail = (e: unknown, node: ts.Node) => {
+    if (!(e instanceof ScanError) && !(e instanceof JsxError)) throw e;
+    const at = e instanceof JsxNodeError ? e.node : node;
+    const { line, character } = source.getLineAndCharacterOfPosition(at.getStart());
+    error ??= `${e.message}\n  at ${file}:${line + 1}:${character + 1}`;
+  };
+  /** Hoists the template the strings make and rewrites `node` into a call with its values. `gaps` are the stretches of
+   * the node between its values (the markup around them), which become the commas of the array: one more than there
+   * are values, or the whole node when there are none. */
+  const emit = (node: ts.Node, strings: string[], expressions: ts.Expression[], gaps: [number, number][]) => {
+    let planned;
+    try {
+      planned = planMarkup(scan(strings));
+    } catch (e) {
+      return fail(e, node);
+    }
+    const name = `__ekT${hoisted.length}`;
+    // The values bound to an event: a method read off an object is called on that object (bind.ts).
+    const events = new Set(planned.parts.filter((p) => typeof p[3] === "string" && p[3][0] === "@" && p[4]?.length === 2).map((p) => p[1]));
+    const bound = expressions.map((e, i) => (events.has(i) ? boundHandler(e, source) : null));
+    const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
+    // With lazy elements: a loader for each element of another module the template holds.
+    const loaders = lazy
+      ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
+          // Not an element of this module, nor of one it imports for good: that one is loaded with it, and a
+          // loader would split nothing off.
+          .filter(
+            (tag) =>
+              lazy.tagFiles.has(tag) &&
+              filePath(lazy.tagFiles.get(tag)!) !== filePath(file) &&
+              !imported.has(filePath(lazy.tagFiles.get(tag)!)),
+          )
+          .map((tag) => {
+            const load = `import(${JSON.stringify(lazy.tagFiles.get(tag))})`;
+            // The element's services start loading with it; a failure is the overlay's to report, not this loader's.
+            const services = lazy.tagServices.get(tag)!.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
+            return `${JSON.stringify(tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load}`;
+          })
+      : [];
+    const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
+    hoisted.push(
+      `const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : thunks.some(Boolean) ? `, ${lazyArg}` : ""});`,
+    );
+    helpers.add("__ekCompiled");
+    helpers.add("__ekHtml");
+    if (!expressions.length) {
+      edits.push({ pos: gaps[0][0], end: gaps[0][1], text: `__ekHtml(${name}, [])` });
+      return;
+    }
+    gaps.forEach(([pos, end], i) => {
+      const last = i === expressions.length;
+      edits.push({ pos, end, text: i === 0 ? `__ekHtml(${name}, [` : last ? "])" : ", " });
+      if (last) return;
+      const e = expressions[i];
+      const handler = bound[i];
+      if (handler) {
+        // The method, read as the event arrives, called on its object.
+        edits.push({
+          pos: e.getStart(),
+          end: e.end,
+          text: `(...__a) => __ekCall(${handler.handler}, ${handler.receiver}, __a)`,
+        });
+        helpers.add("__ekCall");
+      } else if (thunks[i]) {
+        // A thunk: the part evaluates it in its own reactive scope.
+        edits.push({ pos: e.getStart(), text: "() => (" });
+        edits.push({ pos: e.end, text: ")" });
+      }
+      visit(e);
+    });
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && local.has(node.tag.text) && !node.typeArguments) {
       const tpl = node.template;
-      const strings = ts.isNoSubstitutionTemplateLiteral(tpl)
-        ? [tpl.text]
-        : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
-      let planned;
+      const plain = ts.isNoSubstitutionTemplateLiteral(tpl);
+      const strings = plain ? [tpl.text] : [tpl.head.text, ...tpl.templateSpans.map((s) => s.literal.text)];
+      const expressions = plain ? [] : tpl.templateSpans.map((span) => span.expression);
+      const gaps: [number, number][] = plain
+        ? [[node.getStart(), node.end]]
+        : [[node.getStart(), tpl.head.end], ...tpl.templateSpans.map((span): [number, number] => [span.expression.end, span.literal.end])];
+      return emit(node, strings, expressions, gaps);
+    }
+    if (jsx && isJsx(node)) {
+      let lowered;
       try {
-        planned = planMarkup(scan(strings));
+        lowered = lowerJsx(node, jsx);
       } catch (e) {
-        if (!(e instanceof ScanError)) throw e;
-        const { line, character } = source.getLineAndCharacterOfPosition(node.getStart());
-        error ??= `${e.message}\n  at ${file}:${line + 1}:${character + 1}`;
-        return;
+        return fail(e, node);
       }
-      const name = `__ekT${hoisted.length}`;
-      const expressions = ts.isNoSubstitutionTemplateLiteral(tpl) ? [] : tpl.templateSpans.map((span) => span.expression);
-      // The values bound to an event: a method read off an object is called on that object (bind.ts).
-      const events = new Set(
-        planned.parts.filter((p) => typeof p[3] === "string" && p[3][0] === "@" && p[4]?.length === 2).map((p) => p[1]),
-      );
-      const bound = expressions.map((e, i) => (events.has(i) ? boundHandler(e, source) : null));
-      const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
-      // With lazy elements: a loader for each element of another module the template holds.
-      const loaders = lazy
-        ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
-            // Not an element of this module, nor of one it imports for good: that one is loaded with it, and a
-            // loader would split nothing off.
-            .filter(
-              (tag) =>
-                lazy.tagFiles.has(tag) &&
-                filePath(lazy.tagFiles.get(tag)!) !== filePath(file) &&
-                !imported.has(filePath(lazy.tagFiles.get(tag)!)),
-            )
-            .map((tag) => {
-              const load = `import(${JSON.stringify(lazy.tagFiles.get(tag))})`;
-              // The element's services start loading with it; a failure is the overlay's to report, not this loader's.
-              const services = lazy.tagServices.get(tag)!.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
-              return `${JSON.stringify(tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load}`;
-            })
-        : [];
-      const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
-      hoisted.push(
-        `const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : thunks.some(Boolean) ? `, ${lazyArg}` : ""});`,
-      );
-      helpers.add("__ekCompiled");
-      helpers.add("__ekHtml");
-      const start = node.getStart();
-      if (ts.isNoSubstitutionTemplateLiteral(tpl)) {
-        edits.push({ pos: start, end: node.end, text: `__ekHtml(${name}, [])` });
-      } else {
-        edits.push({ pos: start, end: tpl.head.end, text: `__ekHtml(${name}, [` });
-        tpl.templateSpans.forEach((span, i) => {
-          const last = i === tpl.templateSpans.length - 1;
-          edits.push({ pos: span.expression.end, end: span.literal.end, text: last ? "])" : ", " });
-          const handler = bound[i];
-          if (handler) {
-            // The method, read as the event arrives, called on its object.
-            edits.push({
-              pos: span.expression.getStart(),
-              end: span.expression.end,
-              text: `(...__a) => __ekCall(${handler.handler}, ${handler.receiver}, __a)`,
-            });
-            helpers.add("__ekCall");
-          } else if (thunks[i]) {
-            // A thunk: the part evaluates it in its own reactive scope.
-            edits.push({ pos: span.expression.getStart(), text: "() => (" });
-            edits.push({ pos: span.expression.end, text: ")" });
-          }
-          visit(span.expression);
-        });
-      }
-      return;
+      const { strings, expressions } = lowered;
+      const gaps: [number, number][] = expressions.length
+        ? [
+            [node.getStart(), expressions[0].getStart()],
+            ...expressions.map((e, i): [number, number] => [e.end, i + 1 < expressions.length ? expressions[i + 1].getStart() : node.end]),
+          ]
+        : [[node.getStart(), node.end]];
+      return emit(node, strings, expressions, gaps);
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
   if (hoisted.length) edits.push({ pos: 0, text: hoisted.join("\n") + "\n" });
+  // The classes JSX tags named are no longer named in the code, and an import nothing names is dropped (unless
+  // `verbatimModuleSyntax`), with the element's module: the module must still load, to define its element.
+  if (jsx?.used.size) edits.push({ pos: source.end, text: `\nvoid [${[...jsx.used].join(", ")}];\n` });
   return error;
 }
 
@@ -783,14 +859,11 @@ function transformSource(
   }
 
   if (inSources && options.compileTemplates)
-    error ??= compileTemplates(
-      source,
-      file,
-      edits,
-      helpers,
-      options.lazy,
-      options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
-    );
+    error ??= compileTemplates(source, file, edits, helpers, {
+      lazy: options.lazy,
+      imported: options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
+      jsx: file.endsWith(".tsx") ? jsxContext(p, a, typed, code) : null,
+    });
   const swappable = hotSwappable(source, instrumented);
   if (inSources && options.hot && swappable) {
     edits.push({ pos: code.length, text: `\nif (import.meta.hot) import.meta.hot.accept();\n` });

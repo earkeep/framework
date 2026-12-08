@@ -117,13 +117,33 @@ nav .tag {
   color: var(--text-3);
   font-size: 12px;
   font-weight: 500;
-  margin-bottom: 24px;
+  margin-bottom: 8px;
 }
 nav .tag code {
   font-size: 12px;
   background: none;
   border: 0;
   padding: 0;
+}
+nav .syntax-switch {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 24px;
+}
+nav .syntax-switch button {
+  flex: 1;
+  font: 500 12px var(--font);
+  color: var(--text-2);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+nav .syntax-switch button[aria-pressed="true"] {
+  color: var(--accent-strong);
+  background: var(--soft);
+  border-color: var(--soft-border);
 }
 nav .group {
   color: var(--text-3);
@@ -526,4 +546,20 @@ details.impl ol {
   .flow .arrow {
     padding: 4px 0;
   }
+}
+
+/* An example in two syntaxes: template strings by default (and always without JS), JSX when the reader chose it. */
+.syntax .jsx,
+.file .jsx {
+  display: none;
+}
+html[data-syntax="jsx"] .syntax .ts,
+html[data-syntax="jsx"] .file .ts {
+  display: none;
+}
+html[data-syntax="jsx"] .syntax .jsx {
+  display: block;
+}
+html[data-syntax="jsx"] .file .jsx {
+  display: inline;
 }

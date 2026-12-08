@@ -33,8 +33,8 @@ export default defineConfig({
 
 <h2 id="ui-element">A UI element</h2>
 <p>There are two kinds of component. Start with the simpler one: a <b>UI element</b> renders only its props, like a native control. Buttons, badges, chips and inputs are UI elements. It implements one method, <code>render(props)</code>, which returns a template.</p>
-<p class="file">src/ui/tag_chip.ts</p>
-<pre><code>import { UIElement, html } from "@earkeep/framework";
+<p class="file"><span class="ts">src/ui/tag_chip.ts</span><span class="jsx">src/ui/tag_chip.tsx</span></p>
+<div class="syntax"><pre class="ts"><code>import { UIElement, html } from "@earkeep/framework";
 
 export interface TagChipProps {
   label: string;
@@ -50,7 +50,23 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
       &lt;/span&gt;
     `;
   }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>import { UIElement } from "@earkeep/framework";
+
+export interface TagChipProps {
+  label: string;
+  removable?: boolean;
+}
+
+export class TagChip extends UIElement&lt;TagChipProps&gt; {
+  render({ label, removable }: TagChipProps) {
+    return (
+      &lt;span class="tag"&gt;
+        {label}
+        {removable ? &lt;button onClick={() =&gt; this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}&gt;×&lt;/button&gt; : null}
+      &lt;/span&gt;
+    );
+  }
+}</code></pre></div>
 <p>Use it in the page, or in any template, by its tag:</p>
 <p class="file">index.html</p>
 <pre><code>&lt;body&gt;
@@ -61,9 +77,11 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
 
 <h2 id="props">Props</h2>
 <p>A component's props are the type argument <code>P</code>. The plugin reads that type and gives the element one property per key, plus an attribute for each prop that has a simple type, so the element is used the way a native one is: attributes in markup, properties from code.</p>
-<pre><code>&lt;x-tag-chip label="urgent"&gt;&lt;/x-tag-chip&gt;              <span class="c">&lt;!-- attribute --&gt;</span>
+<div class="syntax"><pre class="ts"><code>&lt;x-tag-chip label="urgent"&gt;&lt;/x-tag-chip&gt;              <span class="c">&lt;!-- attribute --&gt;</span>
 html`&lt;x-tag-chip .label=${tag.name}&gt;&lt;/x-tag-chip&gt;`    <span class="c">// property, from a template</span>
-chip.label = "later";                                <span class="c">// property, from code</span></code></pre>
+chip.label = "later";                                <span class="c">// property, from code</span></code></pre><pre class="jsx"><code>&lt;x-tag-chip label="urgent"&gt;&lt;/x-tag-chip&gt;              <span class="c">&lt;!-- attribute --&gt;</span>
+&lt;x-tag-chip prop:label={tag.name} /&gt;                  <span class="c">{/* property, from a template */}</span>
+chip.label = "later";                                <span class="c">// property, from code</span></code></pre></div>
 <ul class="rules">
   <li class="rule" id="EL-1"><a class="id" href="#EL-1">EL-1</a>Each key of the props type <code>P</code> becomes a property of the element. Setting it re-renders what read it.</li>
   <li class="rule" id="EL-2"><a class="id" href="#EL-2">EL-2</a>A prop of type <code>string</code>, <code>number</code> or <code>boolean</code> also becomes an observed attribute, named in kebab case (<code>maxLength</code> is <code>max-length</code>). A <code>number</code> attribute is read with <code>Number()</code>; a <code>boolean</code> one is true when present. Removing a string or number attribute sets the prop to <code>undefined</code>. Props of any other type are properties only.</li>
@@ -74,11 +92,19 @@ chip.label = "later";                                <span class="c">// property
 
 <h3 id="rest">Rest props</h3>
 <p>A component is also given what it does not declare: a <code>data-*</code> or <code>aria-*</code> attribute, a <code>class</code> or <code>style</code>, a property a template sets with <code>.name=${v}</code>. They are in <code>props.rest</code>, a record that is typed <code>Readonly&lt;Record&lt;string, unknown&gt;&gt;</code>, and a <a href="templates.html#spread">spread</a> hands them on to a child:</p>
-<pre><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
+<div class="syntax"><pre class="ts"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
   render(props: TagChipProps &amp; RestProps) {
     return html`&lt;button class=${["chip", props.rest.class]} ${spread(props.rest)}&gt;${props.label}&lt;/button&gt;`;
   }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
+  render(props: TagChipProps &amp; RestProps) {
+    return (
+      &lt;button class={["chip", props.rest.class]} {...props.rest}&gt;
+        {props.label}
+      &lt;/button&gt;
+    );
+  }
+}</code></pre></div>
 <ul class="rules">
   <li class="rule" id="EL-9"><a class="id" href="#EL-9">EL-9</a><code>props.rest</code> holds the element's attributes except those its props declare (<a href="#EL-2">EL-2</a>; an object prop's attribute name too), <code>slot</code> and <code>id</code> (which stays with the host, so a child it is handed to does not repeat it), by attribute name and as strings, and the properties set on the element that no prop declares (and that are not DOM properties, such as <code>title</code>): through a <code>.name=${v}</code> binding or a spread, or set before its class was defined (<a href="#EL-3">EL-3</a>). A property wins over an attribute of the same name; one set to <code>undefined</code> is gone. <code>render</code>, <code>rendered</code> and the ViewModel's <code>Props&lt;P&gt;</code> all read the same record.</li>
   <li class="rule" id="EL-10"><a class="id" href="#EL-10">EL-10</a><code>props.rest</code> is reactive like any prop: what read it renders again when a name is added, changed or removed. It is made on first read, so an element that never reads it watches nothing. Attributes are followed with a <code>MutationObserver</code>, so a change to one reaches it in a microtask; in a server render the attributes present at the render are read and not watched. The record is one object for as long as the element exists: it is kept when the element leaves the page and brought up to date when it comes back, so a ViewModel that holds it keeps a live one. An attribute the element reads from <code>rest</code> stays on the host element as well: an element that hands it on to a child and does not want it twice removes it itself.</li>
@@ -87,12 +113,12 @@ chip.label = "later";                                <span class="c">// property
 
 <h2 id="events">Events</h2>
 <p>A UI element reports what happened through ordinary DOM events. Native events (<code>click</code>, <code>input</code>, <code>change</code>) bubble out of it as they are. Anything else is a <code>CustomEvent</code> the element dispatches, which the template using it listens to with <code>@name</code>:</p>
-<pre><code>html`&lt;x-tag-chip label="urgent" removable @remove=${() =&gt; vm.removeTag("urgent")}&gt;&lt;/x-tag-chip&gt;`</code></pre>
+<div class="syntax"><pre class="ts"><code>html`&lt;x-tag-chip label="urgent" removable @remove=${() =&gt; vm.removeTag("urgent")}&gt;&lt;/x-tag-chip&gt;`</code></pre><pre class="jsx"><code>&lt;x-tag-chip label="urgent" removable onRemove={() =&gt; vm.removeTag("urgent")} /&gt;</code></pre></div>
 <p>Templates and their bindings are the subject of <a href="templates.html">chapter 2</a>.</p>
 
 <h2 id="local-state">Local state</h2>
 <p>State that belongs to the control itself, such as whether a menu is open or which tab has focus, may live in the element, as it does in a native <code>&lt;select&gt;</code>. Public fields of a component are observable, so assigning one re-renders it:</p>
-<pre><code>export class Disclosure extends UIElement&lt;{ label: string }&gt; {
+<div class="syntax"><pre class="ts"><code>export class Disclosure extends UIElement&lt;{ label: string }&gt; {
   open = false;
 
   render({ label }: { label: string }) {
@@ -101,7 +127,20 @@ chip.label = "later";                                <span class="c">// property
       ${this.open ? html`&lt;slot&gt;&lt;/slot&gt;` : null}
     `;
   }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>export class Disclosure extends UIElement&lt;{ label: string }&gt; {
+  open = false;
+
+  render({ label }: { label: string }) {
+    return (
+      &lt;&gt;
+        &lt;button aria-expanded={this.open} onClick={() =&gt; (this.open = !this.open)}&gt;
+          {label}
+        &lt;/button&gt;
+        {this.open ? &lt;slot /&gt; : null}
+      &lt;/&gt;
+    );
+  }
+}</code></pre></div>
 <ul class="rules">
   <li class="rule" id="EL-5"><a class="id" href="#EL-5">EL-5</a>Fields declared on a component class are observable, as on any class the plugin scans (<a href="reactivity.html#RX-1">RX-1</a>): assigning one updates what its templates read from it.</li>
   <li class="rule" id="BLD-2"><a class="id" href="#BLD-2">BLD-2</a>A UI element may not import a model, a ViewModel or the reactivity API (<code>watch</code>, <code>effect</code>, <code>selector</code>, <code>batch</code>). The build reports it as an error. Everything a UI element draws comes from its props and its own fields.</li>

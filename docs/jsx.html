@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSX · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Chapter 2b</p>
+<h1>JSX</h1>
+<p class="lead">JSX is a second way to write the same templates. A <code>.tsx</code> file's JSX becomes the plan an <code>html</code> template has, at build time, so parts, fine-grained updates, <code>repeat</code>, slots, refs, server rendering, hydration and lazy elements work unchanged. Everything in <a href="templates.html">Templates</a> holds for both; this page is what differs. The examples in these docs show both, with a switch at the top of the page list.</p>
+
+<h2 id="setup">Setup</h2>
+<p>Name the file <code>.tsx</code> and tell TypeScript where the JSX types are. The plugin's default <code>include</code> and <code>stories</code> globs already take <code>.tsx</code>.</p>
+<pre><code>// tsconfig.json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@earkeep/framework" } }</code></pre>
+<p>Template strings and JSX can be mixed, in one app or one file. Nothing is imported for JSX itself: <code>html</code> is not needed in a file that only uses JSX.</p>
+<ul class="rules">
+  <li class="rule" id="JSX-1"><a class="id" href="#JSX-1">JSX-1</a>A JSX element in a <code>.tsx</code> file of the scanned sources is prepared at build time into the same hoisted plan an <code>html</code> template of the same markup has (<a href="templates.html#compiled">How templates are compiled</a>). Its values are thunks under the same rules (<a href="templates.html#TPL-17">TPL-17</a>), and every rule of the Templates chapter applies to it.</li>
+</ul>
+
+<h2 id="bindings">Bindings</h2>
+<div class="syntax">
+<pre class="ts"><code>html`
+  &lt;form @submit=${vm.add}&gt;
+    &lt;input .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
+    &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
+  &lt;/form&gt;
+  &lt;p class=${["count", !vm.remaining &amp;&amp; "done"]}&gt;${vm.remaining} left&lt;/p&gt;
+`</code></pre>
+<pre class="jsx"><code>&lt;&gt;
+  &lt;form onSubmit={vm.add}&gt;
+    &lt;input value={vm.draft} onInput={(e) =&gt; (vm.draft = e.currentTarget.value)} /&gt;
+    &lt;button disabled={!vm.draft}&gt;Add&lt;/button&gt;
+  &lt;/form&gt;
+  &lt;p class={["count", !vm.remaining &amp;&amp; "done"]}&gt;{vm.remaining} left&lt;/p&gt;
+&lt;/&gt;</code></pre>
+</div>
+<p>The names a template writes with a sigil are written in JSX by what they are, so that the name reads as the DOM's and the type of each is checked:</p>
+<table>
+  <tr><th>JSX</th><th>Template string</th><th>Meaning</th></tr>
+  <tr><td><code>name={v}</code>, <code>name="v"</code></td><td><code>name=${v}</code>, <code>name="v"</code></td><td>An attribute. <code>class</code> takes a string, array or object, <code>style</code> a string or object (<a href="templates.html#TPL-20">TPL-20</a>)</td></tr>
+  <tr><td><code>value={v}</code> on a form control; a declared prop of a framework element</td><td><code>.value=${v}</code>, <code>.prop=${v}</code></td><td>A property: set from <code>name={v}</code> without saying so, because the type says which it is</td></tr>
+  <tr><td><code>disabled={b}</code> (any boolean attribute)</td><td><code>?disabled=${b}</code></td><td>Adds or removes the attribute</td></tr>
+  <tr><td><code>prop:name={v}</code>, <code>attr:name={v}</code>, <code>bool:name={v}</code></td><td><code>.name</code>, <code>name</code>, <code>?name</code></td><td>The same, said outright: for a property no declaration names, or to write an attribute that would otherwise be a property or boolean</td></tr>
+  <tr><td><code>onClick={fn}</code></td><td><code>@click=${fn}</code></td><td>A listener; the event is the name after <code>on</code>, lower-cased (<code>onPointerDown</code> is <code>pointerdown</code>)</td></tr>
+  <tr><td><code>on:my-event={fn}</code></td><td><code>@my-event=${fn}</code></td><td>A listener for an event that has no <code>onX</code> name</td></tr>
+  <tr><td><code>document:onKeyDown={fn}</code>, <code>window:onResize={fn}</code></td><td><code>@document:keydown</code>, <code>@window:resize</code></td><td>A listener on the document or window while the element is drawn (<a href="templates.html#TPL-9">TPL-9</a>)</td></tr>
+  <tr><td><code>{...record}</code></td><td><code>${spread(record)}</code></td><td>A spread (<a href="templates.html#spread">Spread</a>)</td></tr>
+  <tr><td><code>ref={r}</code></td><td><code>ref=${r}</code></td><td>A ref</td></tr>
+</table>
+<ul class="rules">
+  <li class="rule" id="JSX-2"><a class="id" href="#JSX-2">JSX-2</a>An attribute written <code>name={expression}</code> is bound as: an event when the name is <code>on</code> and an upper-case letter (<code>onClick</code>); a property when the element is a framework element that declares a prop of that name, or the name is <code>value</code>, <code>checked</code> or <code>selected</code> on <code>input</code>, <code>textarea</code>, <code>select</code> or <code>option</code>; a boolean attribute when the name is one of <code>checked</code>, <code>disabled</code>, <code>hidden</code>, <code>open</code>, <code>readonly</code>, <code>required</code>, <code>selected</code> and the other HTML boolean attributes; otherwise an attribute. A literal <code>name="text"</code> and a bare <code>name</code> are part of the markup (on a component, a declared prop is written by the name the element observes, <code>someProp</code> as <code>some-prop</code>); a bare <code>prop:name</code>, <code>bool:name</code>, <code>on:name</code> or <code>onClick</code> is a build error, since it has no value to bind. <code>prop:</code>, <code>attr:</code>, <code>bool:</code> and <code>on:</code> choose the binding, and any other namespace is a build error naming its file and line.</li>
+  <li class="rule" id="JSX-3"><a class="id" href="#JSX-3">JSX-3</a>An event expression that is a plain path to a method (<code>onClick={this.save}</code>, <code>onClick={vm.save}</code>) is called on its object, as <a href="templates.html#TPL-21">TPL-21</a> says; any other expression is passed as it is. <code>document:onX</code> and <code>window:onX</code> are the <code>@document:</code> and <code>@window:</code> listeners.</li>
+  <li class="rule" id="JSX-4"><a class="id" href="#JSX-4">JSX-4</a>A <code>{...record}</code> in a tag is a spread, with the precedence of <a href="templates.html#TPL-23">TPL-23</a>: a literal attribute or a binding after it in the tag wins over its keys, and it wins over what comes before it. Its keys use the template syntax (<code>.name</code>, <code>?name</code>, <code>@event</code>).</li>
+  <li class="rule" id="JSX-5"><a class="id" href="#JSX-5">JSX-5</a>Text between tags follows JSX's whitespace rules, not the template's: each line is trimmed, empty lines are dropped and the rest are joined by a space. Entities (<code>&amp;amp;</code>) mean what they mean in markup. Text that is a <code>{"string"}</code> expression is a child part and is escaped (<a href="templates.html#TPL-1">TPL-1</a>).</li>
+</ul>
+
+<h2 id="elements">Elements</h2>
+<p>A framework element is drawn by its tag or by its class. The class form is checked against the element's Props interface, and the plugin writes the tag it derives from the class name, so renaming a class renames its uses.</p>
+<div class="syntax">
+<pre class="ts"><code>${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`&lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;`)}</code></pre>
+<pre class="jsx"><code>{repeat(vm.items, (t) =&gt; t.id, (t) =&gt; &lt;TodoItem todo={t} /&gt;)}
+{/* or by its tag, any attribute allowed */}
+{repeat(vm.items, (t) =&gt; t.id, (t) =&gt; &lt;x-todo-item todo={t} /&gt;)}</code></pre>
+</div>
+<p>A nested JSX element (one inside <code>{…}</code>) is a template of its own, parsed as HTML, as a nested <code>html</code> template is: SVG shapes in one need <code>unsafeSVG</code>, or the whole <code>&lt;svg&gt;</code> in the one template.</p>
+<p>Both forms are checked at build time for the framework's own rules. A class tag imports the element's module (an import the compiler keeps), so the element is loaded with the file that draws it; a tag written <code>&lt;x-todo-item&gt;</code> keeps the element's module a separate lazy chunk (<a href="ssr.html#lazy-elements">lazy elements</a>).</p>
+<ul class="rules">
+  <li class="rule" id="JSX-6"><a class="id" href="#JSX-6">JSX-6</a>A tag that starts with an upper-case letter, or a member (<code>ui.Chip</code>), must be a class of the project that extends <code>ViewElement</code> or <code>UIElement</code>. It is written as the element's tag, and the props it declares are bound as properties (<a href="#JSX-2">JSX-2</a>). Any other value (a function component, say) is a build error naming its file and line: put markup that grows logic in a component, and markup without any in a function that returns a template.</li>
+  <li class="rule" id="JSX-7"><a class="id" href="#JSX-7">JSX-7</a>The elements a view draws by class tag count as the elements it draws in a template, for what its container must provide and for lazy loading, as the tags written in an <code>html</code> template do.</li>
+  <li class="rule" id="JSX-8"><a class="id" href="#JSX-8">JSX-8</a>A void element (<code>&lt;input&gt;</code>, <code>&lt;br&gt;</code>) with children, and a binding inside <code>&lt;script&gt;</code>, <code>&lt;style&gt;</code>, <code>&lt;textarea&gt;</code> or <code>&lt;title&gt;</code> (<a href="templates.html#BLD-5">BLD-5</a>), are build errors naming their file and line.</li>
+</ul>
+
+<h2 id="types">Types</h2>
+<p>The JSX namespace comes from <code>@earkeep/framework</code>'s <code>jsx-runtime</code>. Intrinsic elements take the attributes of their DOM type (the writable ones, by their attribute names: <code>tabindex</code>, <code>readonly</code>), <code>data-*</code> and <code>aria-*</code>, <code>class</code> and <code>style</code> as above, <code>ref</code>, and events typed with the element as <code>currentTarget</code>: <code>onInput={(e) =&gt; e.currentTarget.value}</code> needs no cast. A framework element takes its Props interface, so a missing or mistyped prop is a type error, and the same attributes as any element (so <code>class</code>, <code>data-*</code> and listeners can be given to it, and reach its <a href="first_element.html#rest">rest props</a>). SVG elements and elements by tag (<code>&lt;x-whatever&gt;</code>) take any attribute.</p>
+<ul class="rules">
+  <li class="rule" id="JSX-9"><a class="id" href="#JSX-9">JSX-9</a>A JSX expression has the type <code>Template</code>, so a <code>render()</code> returns it as it would an <code>html</code> template. An event handler is a function, or an object with <code>handleEvent</code>, whose event is typed by its name and whose <code>currentTarget</code> is the element.</li>
+</ul>
+
+<h2 id="runtime">Without the plugin</h2>
+<p>A <code>.tsx</code> file the plugin does not compile (a package in <code>node_modules</code>, a test run without the plugin, a build with <code>compileTemplates: false</code>) is compiled by the TypeScript or bundler transform into calls of <code>@earkeep/framework/jsx-runtime</code>. Each call builds the strings an <code>html</code> template of the same shape would have, so the result is the same kind of template.</p>
+<ul class="rules">
+  <li class="rule" id="JSX-10"><a class="id" href="#JSX-10">JSX-10</a>JSX the plugin did not compile is prepared in the browser on first use, one template per shape of element, and its component re-renders as a whole on any change it read, as <a href="templates.html#TPL-19">TPL-19</a> says of template strings. A tag that is neither a name nor a framework element's class, a void element with children, and an unknown attribute namespace throw an error. A spread there is flattened into the props by the compiler before the runtime sees it, so its keys are the names of <a href="#JSX-2">JSX-2</a> (<code>disabled</code> is a boolean attribute, <code>onClick</code> a listener), not the template syntax of <a href="templates.html#TPL-22">TPL-22</a>, and it has no <a href="templates.html#TPL-24">TPL-24</a> restoring.</li>
+</ul>
+
+<h2 id="views">ViewModel use</h2>
+<ul class="rules">
+  <li class="rule" id="JSX-11"><a class="id" href="#JSX-11">JSX-11</a>The build's check of what a view uses of its ViewModel (<a href="views.html#VW-13">VW-13</a>) follows JSX as it follows template strings: <code>{vm.title}</code>, <code>onClick={vm.save}</code> and <code>{...vm}</code> are a read, a method handed on and a whole ViewModel that gets away.</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

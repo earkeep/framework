@@ -43,7 +43,7 @@ export interface TodoListViewModel {
 
 <h2 id="view">The view element</h2>
 <p>A view element extends <code>ViewElement&lt;VM&gt;</code> and implements <code>render(vm, props)</code>. It does not know which class implements the interface.</p>
-<pre><code>import { ViewElement, container, html, repeat } from "@earkeep/framework";
+<div class="syntax"><pre class="ts"><code>import { ViewElement, container, html, repeat } from "@earkeep/framework";
 import type { TodoItemViewModel } from "./todo_item";
 
 @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
@@ -59,7 +59,25 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
       &lt;p&gt;${vm.remaining} left&lt;/p&gt;
     `;
   }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>import { ViewElement, container, repeat } from "@earkeep/framework";
+import type { TodoItemViewModel } from "./todo_item";
+
+@container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
+export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
+  render(vm: TodoListViewModel) {
+    if (vm.loading) return &lt;p&gt;Loading…&lt;/p&gt;;
+    return (
+      &lt;&gt;
+        &lt;form onSubmit={(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
+          &lt;input value={vm.draft} onInput={(e) =&gt; (vm.draft = e.currentTarget.value)} /&gt;
+          &lt;button disabled={!vm.draft}&gt;Add&lt;/button&gt;
+        &lt;/form&gt;
+        &lt;ul&gt;{repeat(vm.items, (t) =&gt; t.id, (t) =&gt; &lt;li&gt;&lt;x-todo-item todo={t} /&gt;&lt;/li&gt;)}&lt;/ul&gt;
+        &lt;p&gt;{vm.remaining} left&lt;/p&gt;
+      &lt;/&gt;
+    );
+  }
+}</code></pre></div>
 <p>The <code>@container&lt;Provides, Needs&gt;()</code> line says what the view provides and what it takes from above. Here it provides nothing and takes its own ViewModel and the one its rows use. <a href="services.html">Chapter 5</a> is about that line; for now, <code>npx earkeep needs</code> prints the right one for every view.</p>
 <ul class="rules">
   <li class="rule" id="VW-1"><a class="id" href="#VW-1">VW-1</a>When a view element connects, it gets its ViewModel from the container, through the DOM above it (<a href="services.html#injection">Injection</a>). Its first render happens once it has it.</li>
@@ -133,8 +151,8 @@ export class TodoModel implements OnStart {
 
 <h2 id="per-element">A ViewModel per element</h2>
 <p>A shared ViewModel is right for a list. A row, drawn once per todo, needs its own. Declare the view's props, and take <code>Props&lt;P&gt;</code> in the implementation's constructor next to its other dependencies. Nothing else is needed.</p>
-<p class="file">src/todos/todo_item.ts</p>
-<pre><code>export interface TodoItemProps { todo: Todo }
+<p class="file"><span class="ts">src/todos/todo_item.ts</span><span class="jsx">src/todos/todo_item.tsx</span></p>
+<div class="syntax"><pre class="ts"><code>export interface TodoItemProps { todo: Todo }
 
 export interface TodoItemViewModel {
   readonly title: string;
@@ -151,7 +169,24 @@ export class TodoItem extends ViewElement&lt;TodoItemViewModel, TodoItemProps&gt
       &lt;/label&gt;
     `;
   }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>export interface TodoItemProps { todo: Todo }
+
+export interface TodoItemViewModel {
+  readonly title: string;
+  readonly done: boolean;
+  toggle(): void;
+}
+
+@container&lt;[], [TodoItemViewModel]&gt;()
+export class TodoItem extends ViewElement&lt;TodoItemViewModel, TodoItemProps&gt; {
+  render(vm: TodoItemViewModel) {
+    return (
+      &lt;label class={{ done: vm.done }}&gt;
+        &lt;input type="checkbox" checked={vm.done} onChange={vm.toggle} /&gt; {vm.title}
+      &lt;/label&gt;
+    );
+  }
+}</code></pre></div>
 <p class="file">src/todos/todo_item_view_model.ts</p>
 <pre><code>import type { Props } from "@earkeep/framework";
 
@@ -171,11 +206,15 @@ export class TodoItemViewModel implements ViewModel {
 
 <h2 id="loading">While the ViewModel loads</h2>
 <p>A view's services may still be loading when it connects (its services file is a separate chunk). It then draws <code>renderLoading()</code>, and <code>renderError(error)</code> if loading fails:</p>
-<pre><code>export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+<div class="syntax"><pre class="ts"><code>export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
   renderLoading() { return html`&lt;x-spinner&gt;&lt;/x-spinner&gt;`; }
   renderError(error: unknown) { return html`&lt;p class="error"&gt;Could not load: ${String(error)}&lt;/p&gt;`; }
   render(vm: TodoAppViewModel) { … }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+  renderLoading() { return &lt;x-spinner /&gt;; }
+  renderError(error: unknown) { return &lt;p class="error"&gt;Could not load: {String(error)}&lt;/p&gt;; }
+  render(vm: TodoAppViewModel) { … }
+}</code></pre></div>
 <ul class="rules">
   <li class="rule" id="VW-10"><a class="id" href="#VW-10">VW-10</a>A view whose ViewModel is not ready when it connects draws <code>renderLoading(waiting)</code>, then <code>render</code> once it is. If loading fails, it draws <code>renderError(error, waiting)</code> and reports the error with <code>reportError</code>.</li>
   <li class="rule" id="VW-11"><a class="id" href="#VW-11">VW-11</a>A view without <code>renderLoading</code> or <code>renderError</code> uses the nearest view above that has one, handed the waiting view. With none on the way, it draws nothing.</li>
@@ -184,8 +223,8 @@ export class TodoItemViewModel implements ViewModel {
 
 <h2 id="together">Putting it together</h2>
 <p>The root view draws the list and, when a todo is being edited, the editor:</p>
-<p class="file">src/todo_app.ts</p>
-<pre><code>@container&lt;[typeof import("./todo_app.services.ts")], [TodoApi]&gt;()
+<p class="file"><span class="ts">src/todo_app.ts</span><span class="jsx">src/todo_app.tsx</span></p>
+<div class="syntax"><pre class="ts"><code>@container&lt;[typeof import("./todo_app.services.ts")], [TodoApi]&gt;()
 export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
   render(vm: TodoAppViewModel) {
     return html`
@@ -193,7 +232,17 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
       ${vm.editing ? html`&lt;x-todo-editor .id=${vm.editing}&gt;&lt;/x-todo-editor&gt;` : null}
     `;
   }
-}</code></pre>
+}</code></pre><pre class="jsx"><code>@container&lt;[typeof import("./todo_app.services.ts")], [TodoApi]&gt;()
+export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
+  render(vm: TodoAppViewModel) {
+    return (
+      &lt;&gt;
+        &lt;x-todo-list /&gt;
+        {vm.editing ? &lt;x-todo-editor id={vm.editing} /&gt; : null}
+      &lt;/&gt;
+    );
+  }
+}</code></pre></div>
 <p>Only the app's entry knows the real API, so it supplies it, then puts the root element in the page:</p>
 <p class="file">src/main.ts</p>
 <pre><code>import { provide } from "@earkeep/framework";

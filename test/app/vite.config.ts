@@ -41,13 +41,17 @@ export default defineConfig({
   plugins: [
     earkeep({
       // The views these tests mount over a view model of their own (`provide`), without services behind them.
-      external: ["@earkeep/framework/test/app/src/asyncinject/*", "@earkeep/framework/test/app/src/templates/*"],
+      external: [
+        "@earkeep/framework/test/app/src/asyncinject/*",
+        "@earkeep/framework/test/app/src/templates/*",
+        "@earkeep/framework/test/app/src/jsx/*",
+      ],
     }),
     todoApi(),
   ],
   test: {
     name: "app",
     environment: "happy-dom",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.{ts,tsx}"],
   },
 });

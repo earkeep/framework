@@ -32,7 +32,7 @@
   <tr><td><code>&lt;li ${spread(record)}&gt;</code></td><td>A record in attribute position: sets attributes, props, properties and listeners by name (see <a href="#spread">Spread</a>)</td></tr>
   <tr><td><code>ref=${r}</code></td><td>Gives code the element (see <a href="#refs">Refs</a>)</td></tr>
 </table>
-<pre><code>render(vm: TodoListViewModel) {
+<div class="syntax"><pre class="ts"><code>render(vm: TodoListViewModel) {
   return html`
     &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
       &lt;input .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
@@ -40,7 +40,17 @@
     &lt;/form&gt;
     &lt;p class="count ${vm.remaining ? "" : "done"}"&gt;${vm.remaining} left&lt;/p&gt;
   `;
-}</code></pre>
+}</code></pre><pre class="jsx"><code>render(vm: TodoListViewModel) {
+  return (
+    &lt;&gt;
+      &lt;form onSubmit={(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
+        &lt;input value={vm.draft} onInput={(e) =&gt; (vm.draft = e.currentTarget.value)} /&gt;
+        &lt;button disabled={!vm.draft}&gt;Add&lt;/button&gt;
+      &lt;/form&gt;
+      &lt;p class={["count", !vm.remaining &amp;&amp; "done"]}&gt;{vm.remaining} left&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-1"><a class="id" href="#TPL-1">TPL-1</a>Text in a child part is always escaped. A string never becomes markup; only <a href="#unsafe"><code>unsafeHTML</code></a> and <code>unsafeSVG</code> insert markup.</li>
   <li class="rule" id="TPL-2"><a class="id" href="#TPL-2">TPL-2</a><code>null</code>, <code>undefined</code> and <code>false</code> in a child part render nothing. In an attribute part, <code>null</code> and <code>undefined</code> remove the attribute.</li>
@@ -52,15 +62,19 @@
 
 <h2 id="class-style">Class and style</h2>
 <p>There are no helpers for building a <code>class</code> or a <code>style</code> value: the attribute takes the list or the record itself.</p>
-<pre><code>&lt;li class=${["row", t.done &amp;&amp; "done", { overdue: t.overdue, selected: vm.isSelected(t.id) }]}&gt;
-&lt;div class="bar" style=${{ width: `${vm.progress}%`, backgroundColor: vm.color, "--gap": 4, opacity: vm.hidden ? 0 : null }}&gt;&lt;/div&gt;</code></pre>
+<div class="syntax"><pre class="ts"><code>&lt;li class=${["row", t.done &amp;&amp; "done", { overdue: t.overdue, selected: vm.isSelected(t.id) }]}&gt;
+&lt;div class="bar" style=${{ width: `${vm.progress}%`, backgroundColor: vm.color, "--gap": 4, opacity: vm.hidden ? 0 : null }}&gt;&lt;/div&gt;</code></pre><pre class="jsx"><code>&lt;li class={["row", t.done &amp;&amp; "done", { overdue: t.overdue, selected: vm.isSelected(t.id) }]}&gt;
+&lt;div class="bar" style={{ width: `${vm.progress}%`, backgroundColor: vm.color, "--gap": 4, opacity: vm.hidden ? 0 : null }} /&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-20"><a class="id" href="#TPL-20">TPL-20</a>A <code>class</code> binding takes a string, an array or an object. An array's entries are mapped the same way and joined by spaces, dropping falsy ones (<code>false</code>, <code>null</code>, <code>undefined</code>, <code>0</code>, <code>""</code>); an object contributes each key whose value is truthy; arrays and objects may nest. A <code>style</code> binding takes a string, an array or an object. An object's entries become <code>property:value</code> declarations: a camelCase name is written in kebab case (a lowercase <code>ms</code>, <code>webkit</code> or <code>moz</code> prefix gets its leading hyphen: <code>msTransform</code> is <code>-ms-transform</code>), a <code>--custom</code> name as written, a number as it is (no unit is added), and <code>null</code>, <code>undefined</code> and <code>false</code> leave the entry out; an array's strings, objects and nested arrays are joined with <code>;</code>. When an array or object maps to nothing, the attribute is removed. Inside an interpolated attribute (<code>class="row ${list}"</code>) an array or object is mapped too. The same mapping applies to <code>class</code> and <code>style</code> given through <a href="#spread"><code>spread</code></a> and to those a component forwards.</li>
 </ul>
 
 <h2 id="events">Events</h2>
 <p><code>@click=${fn}</code> calls <code>fn(event)</code>. Pass a method as it is, <code>@click=${this.save}</code> or <code>@click=${vm.save}</code>: it is called on the object it was read from. Any other function is called with the component as <code>this</code>, so an arrow function works as well.</p>
-<pre><code>html`&lt;button @click=${this.save}&gt;Save&lt;/button&gt; &lt;button @click=${vm.remove}&gt;Remove&lt;/button&gt;`</code></pre>
+<div class="syntax"><pre class="ts"><code>html`&lt;button @click=${this.save}&gt;Save&lt;/button&gt; &lt;button @click=${vm.remove}&gt;Remove&lt;/button&gt;`</code></pre><pre class="jsx"><code>&lt;&gt;
+  &lt;button onClick={this.save}&gt;Save&lt;/button&gt;{" "}
+  &lt;button onClick={vm.remove}&gt;Remove&lt;/button&gt;
+&lt;/&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-6"><a class="id" href="#TPL-6">TPL-6</a>In a handler, <code>e.currentTarget</code> is the element that has the handler, as with a native listener.</li>
   <li class="rule" id="TPL-7"><a class="id" href="#TPL-7">TPL-7</a>The common bubbling events (<code>click</code>, <code>dblclick</code>, <code>auxclick</code>, <code>contextmenu</code>, <code>input</code>, <code>change</code>, <code>submit</code>, <code>keydown</code>, <code>keyup</code>, <code>pointerdown</code>, <code>pointerup</code>, <code>mousedown</code>, <code>mouseup</code>, <code>focusin</code>, <code>focusout</code>) are dispatched from one listener per type on the document or shadow root, as in React and Solid. A native listener on an ancestor therefore runs before a template's handler for these events. <code>stopPropagation()</code> in a handler stops the handlers above it. Other events get a listener on the element itself.</li>
@@ -69,30 +83,48 @@
   <li class="rule" id="TPL-9"><a class="id" href="#TPL-9">TPL-9</a>A <code>@document:</code> or <code>@window:</code> listener is added when its part is drawn and removed when it goes (a branch switching, the element leaving the page). Moving the element within the page keeps it.</li>
 </ul>
 <p>Use <code>@document:</code> in place of a listener added in <code>connectedCallback</code> and removed in <code>disconnectedCallback</code>. Put it on the element that is drawn while it should listen, so a menu listens for a press outside only while its panel is open:</p>
-<pre><code>${vm.open ? html`&lt;div class="panel" @document:pointerdown=${vm.close}&gt;…&lt;/div&gt;` : null}</code></pre>
+<div class="syntax"><pre class="ts"><code>${vm.open ? html`&lt;div class="panel" @document:pointerdown=${vm.close}&gt;…&lt;/div&gt;` : null}</code></pre><pre class="jsx"><code>{vm.open ? &lt;div class="panel" document:onPointerDown={vm.close}&gt;…&lt;/div&gt; : null}</code></pre></div>
 
 <h2 id="conditions">Conditions</h2>
 <p>There is no helper for conditions. Use <code>?:</code>, <code>&amp;&amp;</code>, or an early <code>return</code>:</p>
-<pre><code>render(vm: TodoListViewModel) {
+<div class="syntax"><pre class="ts"><code>render(vm: TodoListViewModel) {
   if (vm.loading) return html`&lt;p&gt;Loading…&lt;/p&gt;`;
   return html`
     ${vm.error ? html`&lt;p class="error"&gt;${vm.error}&lt;/p&gt;` : null}
     &lt;x-todo-table&gt;&lt;/x-todo-table&gt;
   `;
-}</code></pre>
+}</code></pre><pre class="jsx"><code>render(vm: TodoListViewModel) {
+  if (vm.loading) return &lt;p&gt;Loading…&lt;/p&gt;;
+  return (
+    &lt;&gt;
+      {vm.error ? &lt;p class="error"&gt;{vm.error}&lt;/p&gt; : null}
+      &lt;x-todo-table /&gt;
+    &lt;/&gt;
+  );
+}</code></pre></div>
 <p>For a switch over a string or enum value, such as a status or a tab, there is <code>choose(value, cases, fallback?)</code>:</p>
-<pre><code>${choose(vm.filter, {
+<div class="syntax"><pre class="ts"><code>${choose(vm.filter, {
   all: () =&gt; html`${vm.total} todos`,
   active: () =&gt; html`${vm.remaining} left`,
   done: () =&gt; html`${vm.completed} done`,
-})}</code></pre>
+})}</code></pre><pre class="jsx"><code>{choose(vm.filter, {
+  all: () =&gt; &lt;&gt;{vm.total} todos&lt;/&gt;,
+  active: () =&gt; &lt;&gt;{vm.remaining} left&lt;/&gt;,
+  done: () =&gt; &lt;&gt;{vm.completed} done&lt;/&gt;,
+})}</code></pre></div>
 <p class="rule" id="TPL-10"><a class="id" href="#TPL-10">TPL-10</a>When a part switches from one template to another, the old one's DOM is removed and the new one's created. When a part renders the same template again, its DOM is kept and only its parts update.</p>
 
 <h2 id="lists">Lists</h2>
 <p>Render a list with <code>repeat(items, key, render)</code>. Each item keeps its DOM by key:</p>
-<pre><code>&lt;ul&gt;
+<div class="syntax"><pre class="ts"><code>&lt;ul&gt;
   ${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`&lt;li&gt;&lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;&lt;/li&gt;`)}
-&lt;/ul&gt;</code></pre>
+&lt;/ul&gt;</code></pre><pre class="jsx"><code>&lt;ul&gt;
+  {repeat(vm.items, (t) =&gt; t.id, (t) =&gt; (
+    &lt;li&gt;
+      &lt;x-todo-item todo={t} /&gt;
+    &lt;/li&gt;
+  ))}
+&lt;/ul&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-11"><a class="id" href="#TPL-11">TPL-11</a>Items are matched by key, not by position. A matched item's DOM is moved, not recreated, so it keeps focus, selection, scroll position, running transitions and, for view elements, their per-element ViewModel. Only items out of order move: swapping two items moves those two.</li>
   <li class="rule" id="TPL-12"><a class="id" href="#TPL-12">TPL-12</a>Each item renders in its own reactive scope: a change to what an item read updates that item only. When the list changes, items that stayed are left as they are, new keys are rendered and missing keys are removed (their elements disconnect).</li>
@@ -105,13 +137,15 @@
 <p>A short, fixed set. Anything more belongs in the ViewModel, which already has the data in display-ready form.</p>
 <h3 id="unsafe"><code>unsafeHTML</code> and <code>unsafeSVG</code></h3>
 <p>Insert markup that is already safe, such as sanitized rendered markdown. The names are deliberate: everything else is escaped. <code>unsafeSVG</code> parses its markup as SVG, for a part inside an <code>&lt;svg&gt;</code>; parsed as HTML, the shapes would be unknown elements drawn as nothing.</p>
-<pre><code>&lt;div class="description"&gt;${unsafeHTML(vm.descriptionHtml)}&lt;/div&gt;
-&lt;svg viewBox=${box}&gt;${unsafeSVG(vm.chartShapes)}&lt;/svg&gt;</code></pre>
+<div class="syntax"><pre class="ts"><code>&lt;div class="description"&gt;${unsafeHTML(vm.descriptionHtml)}&lt;/div&gt;
+&lt;svg viewBox=${box}&gt;${unsafeSVG(vm.chartShapes)}&lt;/svg&gt;</code></pre><pre class="jsx"><code>&lt;div class="description"&gt;{unsafeHTML(vm.descriptionHtml)}&lt;/div&gt;
+&lt;svg viewBox={box}&gt;{unsafeSVG(vm.chartShapes)}&lt;/svg&gt;</code></pre></div>
 <h3 id="spread"><code>spread</code></h3>
 <p>Sets attributes, props, properties and listeners from a record, for when a template cannot name them in advance: the <code>data-*</code> and <code>aria-*</code> a caller hands on, or the <a href="first_element.html#rest">rest props</a> of a component. It goes in attribute position, anywhere in the tag:</p>
-<pre><code>html`&lt;li class="row" ${spread(attrs)} title=${t}&gt;${name}&lt;/li&gt;`
+<div class="syntax"><pre class="ts"><code>html`&lt;li class="row" ${spread(attrs)} title=${t}&gt;${name}&lt;/li&gt;`
 html`&lt;button ${spread(this.props.rest)}&gt;${label}&lt;/button&gt;`
-html`&lt;button ${this.props.rest}&gt;${label}&lt;/button&gt;`   <span class="c">// the record itself works too</span></code></pre>
+html`&lt;button ${this.props.rest}&gt;${label}&lt;/button&gt;`   <span class="c">// the record itself works too</span></code></pre><pre class="jsx"><code>&lt;li class="row" {...attrs} title={t}&gt;{name}&lt;/li&gt;
+&lt;button {...this.props.rest}&gt;{label}&lt;/button&gt;   <span class="c">// the record itself, in the tag</span></code></pre></div>
 <p>The keys use the template's own syntax:</p>
 <table>
   <tr><th>Key</th><th>Does</th></tr>
@@ -127,15 +161,19 @@ html`&lt;button ${this.props.rest}&gt;${label}&lt;/button&gt;`   <span class="c"
 </ul>
 <h3>Your own helpers</h3>
 <p>There is no API for writing helpers. A helper is a function that returns a template, and the plugin compiles the templates inside it like any other:</p>
-<pre><code>export const icon = (name: string, label?: string) =&gt; html`
+<div class="syntax"><pre class="ts"><code>export const icon = (name: string, label?: string) =&gt; html`
   &lt;svg class="icon" role="img" aria-label=${label ?? ""}&gt;&lt;use href=${`/icons.svg#${name}`}&gt;&lt;/use&gt;&lt;/svg&gt;
-`;</code></pre>
+`;</code></pre><pre class="jsx"><code>export const icon = (name: string, label?: string) =&gt; (
+  &lt;svg class="icon" role="img" aria-label={label ?? ""}&gt;
+    &lt;use href={`/icons.svg#${name}`} /&gt;
+  &lt;/svg&gt;
+);</code></pre></div>
 <p>There is deliberately no helper for promises (<code>until</code>, <code>async</code>): loading and error states belong in the ViewModel, where stories can show them. Markup that grows its own state or logic should become a component rather than a helper.</p>
 
 <h2 id="refs">Refs</h2>
 <p>A ref gives the component an element it rendered, for what markup cannot do: focus, measuring, or handing the element to a third-party widget. ViewModels never see refs.</p>
 <p>An object ref from <code>createRef()</code> holds the element in <code>.value</code> while it is rendered, and <code>null</code> otherwise. Use it from event handlers:</p>
-<pre><code>#input = createRef&lt;HTMLInputElement&gt;();
+<div class="syntax"><pre class="ts"><code>#input = createRef&lt;HTMLInputElement&gt;();
 
 render(vm: TodoListViewModel) {
   return html`
@@ -143,12 +181,23 @@ render(vm: TodoListViewModel) {
       &lt;input ref=${this.#input} .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.target.value)}&gt;
     &lt;/form&gt;
   `;
-}</code></pre>
+}</code></pre><pre class="jsx"><code>#input = createRef&lt;HTMLInputElement&gt;();
+
+render(vm: TodoListViewModel) {
+  return (
+    &lt;form onSubmit={(e: Event) =&gt; { e.preventDefault(); vm.add(); this.#input.value?.focus(); }}&gt;
+      &lt;input ref={this.#input} value={vm.draft} onInput={(e) =&gt; (vm.draft = e.currentTarget.value)} /&gt;
+    &lt;/form&gt;
+  );
+}</code></pre></div>
 <p>A callback ref is called with the element when it appears and with <code>null</code> when it goes. Use it to set something up and tear it down:</p>
-<pre><code>&lt;canvas ref=${(el: HTMLCanvasElement | null) =&gt; {
+<div class="syntax"><pre class="ts"><code>&lt;canvas ref=${(el: HTMLCanvasElement | null) =&gt; {
   if (el) this.#chart = new Chart(el, vm.series);
   else { this.#chart?.destroy(); this.#chart = null; }
-}}&gt;&lt;/canvas&gt;</code></pre>
+}}&gt;&lt;/canvas&gt;</code></pre><pre class="jsx"><code>&lt;canvas ref={(el: HTMLCanvasElement | null) =&gt; {
+  if (el) this.#chart = new Chart(el, vm.series);
+  else { this.#chart?.destroy(); this.#chart = null; }
+}} /&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-16"><a class="id" href="#TPL-16">TPL-16</a>A ref is set once its element is where the template puts it, in the page, so a callback ref can measure it or open a dialog. It is set to <code>null</code> when the element is removed by the template or when the component disconnects.</li>
 </ul>

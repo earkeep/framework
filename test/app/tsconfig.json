@@ -11,6 +11,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["vite/client"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@earkeep/framework",
     "paths": {
       "@earkeep/framework": ["../../src/index.ts"],
       "@earkeep/framework/*": ["../../src/*.ts"]

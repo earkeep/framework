@@ -17,7 +17,7 @@ beforeAll(async () => {
   cpSync(join(app, "src"), join(root, "src"), { recursive: true });
   cpSync(join(app, "index.html"), join(root, "index.html"));
   server = await startDev(root, {
-    external: ["asyncinject/*", "templates/*"],
+    external: ["asyncinject/*", "templates/*", "jsx/*"],
     gallery: { picks: { theme: ["light", "dark"], platform: ["macos", "windows"] } },
   });
   page = await (await chrome()).newPage({ viewport: { width: 1280, height: 800 } });

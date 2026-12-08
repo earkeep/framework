@@ -13,6 +13,7 @@
       "Core concepts",
       [
         ["templates.html", "2. Templates"],
+        ["jsx.html", "2b. JSX"],
         ["views.html", "3. Views and ViewModels"],
         ["reactivity.html", "4. Reactivity"],
         ["services.html", "5. Services and the container"],
@@ -37,6 +38,17 @@
       ],
     ],
   ];
+
+  // The syntax the examples show, remembered across pages: template strings unless the reader chose JSX.
+  const syntaxKey = "earkeep-syntax";
+  const stored = (() => {
+    try {
+      return localStorage.getItem(syntaxKey);
+    } catch {
+      return null;
+    }
+  })();
+  document.documentElement.dataset.syntax = stored === "jsx" ? "jsx" : "ts";
 
   const here = location.pathname.split("/").pop() || "index.html";
 
@@ -97,6 +109,25 @@
   const tag = el("div", { class: "tag" });
   tag.append(el("code", {}, "@earkeep/framework"), " · draft 0.8");
   nav.append(tag);
+  const choices = [
+    ["ts", "Template strings"],
+    ["jsx", "JSX"],
+  ];
+  const syntaxSwitch = el("div", { class: "syntax-switch", role: "group", "aria-label": "Syntax of the examples" });
+  const buttons = choices.map(([value, label]) => {
+    const button = el("button", { type: "button", "aria-pressed": "false" }, label);
+    button.addEventListener("click", () => {
+      document.documentElement.dataset.syntax = value;
+      try {
+        localStorage.setItem(syntaxKey, value);
+      } catch {}
+      for (const [b, [v]] of buttons.map((b, i) => [b, choices[i]])) b.setAttribute("aria-pressed", String(v === value));
+    });
+    return button;
+  });
+  buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(choices[i][0] === document.documentElement.dataset.syntax)));
+  syntaxSwitch.append(...buttons);
+  nav.append(syntaxSwitch);
   const links = el("div", { class: "links" });
   for (const [title, list] of groups) {
     links.append(el("div", { class: "group" }, title));

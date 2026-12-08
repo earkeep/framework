@@ -60,14 +60,21 @@ export type ComponentClass = ViewElementClass&lt;any, any&gt; | UIElementClass&l
 
 <h4 id="api-rendered"><code>rendered</code></h4>
 <p>Called once the element's DOM is drawn: after its first render, and after each update of it, a whole render or a part of the template on its own, once all the updates under way are done. It tracks nothing, so it is the place for what measures or touches the DOM: placing a popover by its button, keeping a row in sight, giving a field the focus as it appears. It is handed what <code>render</code> was (the ViewModel and props, or a <code>UIElement</code>'s props), so an element keeps no copy of its ViewModel for it. What it needs from the ViewModel, <code>render</code> reads, so that a change to it draws again and calls <code>rendered</code> after. What it changes in observable state runs before the browser paints. See <a href="reactivity.html#rendered">Reacting after a render</a>.</p>
-<pre><code>render(vm: MenuViewModel) {
+<div class="syntax"><pre class="ts"><code>render(vm: MenuViewModel) {
   this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
   return html`&lt;div class="menu" ref=${this.#menu}&gt;…&lt;/div&gt;`;
 }
 
 rendered() {
   if (this.#open) place(this.#menu.value!, this.#button);
-}</code></pre>
+}</code></pre><pre class="jsx"><code>render(vm: MenuViewModel) {
+  this.#open = vm.open;          <span class="c">// read here, so a change draws again</span>
+  return &lt;div class="menu" ref={this.#menu}&gt;…&lt;/div&gt;;
+}
+
+rendered() {
+  if (this.#open) place(this.#menu.value!, this.#button);
+}</code></pre></div>
 
 <h4 id="api-props"><code>Props</code></h4>
 <p>The props of the view element an instance is created for. In a ViewModel constructor, that is the element asking for it, and the ViewModel is then created once per element. To a service a view provides, it is the props of the view that asked. At run time it is the observable props object; the brand is type-only and lets the plugin tell <code>Props&lt;P&gt;</code> from a plain <code>P</code>. See <a href="views.html">Views</a>.</p>
