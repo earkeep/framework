@@ -199,10 +199,13 @@ export class Project {
     // A file of a package is named by the package and its place in it (@earkeep/files/files_view_model), not by where
     // the app that builds it stands, so a token is the same in every app and every build.
     const pkg = this.packageOf(dirname(f));
-    if (pkg)
-      return `${pkg.name}/${posix(relative(pkg.dir, f))
+    if (pkg) {
+      const key = `${pkg.name}/${posix(relative(pkg.dir, f))
         .replace(/^src\//, "")
         .replace(/\.(d\.)?tsx?$/, "")}`;
+      this.keyPackages.set(key, pkg.name);
+      return key;
+    }
     let rel = posix(relative(this.srcBase, file));
     if (rel.startsWith("..")) rel = posix(relative(this.root, file));
     return rel.replace(/\.(d\.)?tsx?$/, "");
@@ -225,6 +228,16 @@ export class Project {
     if (!found && dirname(dir) !== dir) found = this.packageOf(dirname(dir));
     this.packages.set(dir, found);
     return found;
+  }
+
+  /** The package each file key was made under (`@earkeep/ui/atoms/button` is of `@earkeep/ui`), kept as `fileKey` makes them. */
+  private keyPackages = new Map<string, string>();
+
+  /** The name of the package a token's file belongs to, or null for a token of a dependency, of the language's own
+   * library or of a file no package owns. Answers for the files whose keys `fileKey` has made, which every token of the
+   * analysis has. */
+  packageOfToken(token: string): string | null {
+    return this.keyPackages.get(token.split("#")[0]) ?? null;
   }
 
   tokenFor(file: string, name: string): string {

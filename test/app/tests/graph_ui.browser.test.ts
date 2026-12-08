@@ -5,7 +5,7 @@
  * through the Vite plugin.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import type { GraphApp, GraphData } from "../../../src/graph.ts";
+import type { GraphApp, GraphData, GraphNode } from "../../../src/graph.ts";
 import { edgePath, groupOf, startGraph, type GraphPage } from "../../../src/graph_ui.ts";
 
 const inBrowser = !navigator.userAgent.includes("HappyDOM");
@@ -662,10 +662,23 @@ describe.runIf(inBrowser)("the graph page", () => {
   });
 
   describe("apps", () => {
-    // The app graph with a second root that shares a box with the first, and a box no app reaches.
+    // The app graph with a second root that shares a box with the first, and a box no app reaches, the boxes in the
+    // packages of their apps, the shared button in a package of its own, and the boundary and the stray in none.
+    const packages: Record<string, string> = {
+      app: "@t/desktop-app",
+      row: "@t/desktop-app",
+      AppVM: "@t/desktop-app",
+      Impl: "@t/desktop-app",
+      Store: "@t/desktop-app",
+      lonely: "@t/phone-app",
+      badge: "@t/ui",
+      Iface: "@t/ui",
+    };
     const withApps: GraphData = {
       ...graph,
-      nodes: [...graph.nodes, { id: "stray", kind: "ui", name: "Stray" }],
+      nodes: [...graph.nodes, { id: "stray", kind: "ui", name: "Stray" } as GraphNode].map((n) =>
+        packages[n.id] ? { ...n, package: packages[n.id] } : n,
+      ),
       edges: [...graph.edges, { from: "lonely", to: "badge", kind: "renders" }],
     };
     const apps: GraphApp[] = [
@@ -676,10 +689,10 @@ describe.runIf(inBrowser)("the graph page", () => {
     const startApps = (query = "") => start(query, { gallery: null, apps });
     beforeEach(() => (body = withApps));
 
-    it("sets one region per app, one for what they share and one for the rest, each titled", async () => {
+    it("sets one region per package, the apps' first, then the others by name, then the boxes with none, each titled", async () => {
       await startApps();
       const titles = [...page.root.querySelectorAll(".eg-region-title")].map((t) => t.textContent);
-      expect(titles).toEqual(["Desktop", "Phone", "Shared", "Not in an app"]);
+      expect(titles).toEqual(["@t/desktop-app", "@t/phone-app", "@t/ui", "No package"]);
       expect(page.root.querySelectorAll("rect.eg-region")).toHaveLength(4);
       const top = (id: string) => page.lay.placed.get(id)!.y;
       const [d, p, sh, none] = page.lay.regions!;
@@ -687,7 +700,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(top("badge")).toBeGreaterThanOrEqual(sh.y);
       expect(top("lonely")).toBeGreaterThanOrEqual(p.y);
       expect(top("stray")).toBeGreaterThanOrEqual(none.y);
-      expect(page.root.querySelector('[data-region="shared"] .eg-region-count')!.textContent).toBe("1 node");
+      expect(page.root.querySelector('[data-region="@t/ui"] .eg-region-count')!.textContent).toBe("2 nodes");
     });
 
     it("marks each box with the apps that reach it", async () => {
@@ -715,8 +728,8 @@ describe.runIf(inBrowser)("the graph page", () => {
       page.scopeSelect.value = "lonely";
       page.scopeSelect.dispatchEvent(new Event("change"));
       expect([...page.nodeEls.keys()].sort()).toEqual(["badge", "lonely"]);
-      // What an app shares with the others stays in the shared region.
-      expect(page.root.querySelectorAll(".eg-region-title")).toHaveLength(2);
+      // What an app shares with the others stays in its own package's region.
+      expect([...page.root.querySelectorAll(".eg-region-title")].map((t) => t.textContent)).toEqual(["@t/phone-app", "@t/ui"]);
       page.kindBar.querySelector<HTMLButtonElement>('[data-app="app"]')!.click();
       expect(page.scope).toBe("app");
       expect(page.kindBar.querySelector('[data-app="app"]')!.getAttribute("aria-pressed")).toBe("true");
@@ -746,12 +759,30 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(scale()).toBe(3);
     });
 
-    it("draws no region and no chip when none of the apps is a view", async () => {
+    it("leaves an app's package out of the leading regions when its root has none, and the box falls in No package", async () => {
+      body = { ...withApps, nodes: withApps.nodes.map((n) => (n.id === "lonely" ? { id: n.id, kind: n.kind, name: n.name } : n)) };
+      await startApps();
+      const titles = [...page.root.querySelectorAll(".eg-region-title")].map((t) => t.textContent);
+      expect(titles).toEqual(["@t/desktop-app", "@t/ui", "No package"]);
+    });
+
+    it("draws the packages but no chip when none of the apps is a view", async () => {
       await start("", { gallery: null, apps: [{ name: "Gone", root: "NoSuchView" }] });
-      expect(page.root.querySelector(".eg-region")).toBeNull();
+      expect([...page.root.querySelectorAll(".eg-region-title")].map((t) => t.textContent)).toEqual([
+        "@t/desktop-app",
+        "@t/phone-app",
+        "@t/ui",
+        "No package",
+      ]);
       expect(page.root.querySelector(".eg-chip")).toBeNull();
       page.select("badge");
       expect(details()).not.toContain("Used by");
+    });
+
+    it("draws no region when no box names a package", async () => {
+      body = graph;
+      await startApps();
+      expect(page.root.querySelector(".eg-region")).toBeNull();
     });
   });
 

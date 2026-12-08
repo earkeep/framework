@@ -8,7 +8,13 @@ import type { GraphData, GraphEdge, GraphMember, GraphNode, GraphStory } from ".
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 const MODES = { lazy: "lazy", factory: "factory", started: "started" } as const;
 
-export function buildGraph(a: Analysis, rel: (file: string) => string, dir: string, stories?: Map<string, GraphStory[]>): GraphData {
+export function buildGraph(
+  a: Analysis,
+  rel: (file: string) => string,
+  dir: string,
+  stories?: Map<string, GraphStory[]>,
+  packageOf?: (token: string) => string | null,
+): GraphData {
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   const lines = new Map(a.classes.map((c) => [c.token, c.node.getSourceFile().getLineAndCharacterOfPosition(c.node.getStart()).line + 1]));
@@ -96,6 +102,13 @@ export function buildGraph(a: Analysis, rel: (file: string) => string, dir: stri
   }
   // The members of a view model, whether it is an interface or a class a service is built from.
   for (const [token, members] of viewModels) nodes.get(token)!.members = members;
+
+  // Each node's package, from its token (a file's key starts with its package's name).
+  if (packageOf)
+    for (const n of nodes.values()) {
+      const name = packageOf(n.id);
+      if (name) n.package = name;
+    }
 
   return {
     dir,

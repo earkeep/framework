@@ -58,7 +58,13 @@ export function graphStories(
 }
 
 /** The graph, with the stories that draw each view and element when the host links them. */
-export function graphData(a: Analysis, rel: (file: string) => string, root: string, stories: GraphRoute["stories"] = null) {
+export function graphData(
+  a: Analysis,
+  rel: (file: string) => string,
+  root: string,
+  stories: GraphRoute["stories"] = null,
+  packageOf?: (token: string) => string | null,
+) {
   const links =
     stories &&
     storyLinks(
@@ -67,10 +73,16 @@ export function graphData(a: Analysis, rel: (file: string) => string, root: stri
       stories.url,
       a.components.map((c) => ({ token: c.cls.token, tag: c.tag, name: c.cls.name, file: c.cls.file })),
     );
-  return buildGraph(a, rel, root, links ?? undefined);
+  return buildGraph(a, rel, root, links ?? undefined, packageOf);
 }
 
-export function serveGraph(server: ViteDevServer, { route, stories }: GraphRoute, analysis: () => Analysis, root: string) {
+export function serveGraph(
+  server: ViteDevServer,
+  { route, stories }: GraphRoute,
+  analysis: () => Analysis,
+  root: string,
+  packageOf?: (token: string) => string | null,
+) {
   server.middlewares.use(async (req, res, next) => {
     // Connect hands every middleware a request with its URL.
     const path = new URL(req.url!, "http://localhost").pathname;
@@ -79,7 +91,9 @@ export function serveGraph(server: ViteDevServer, { route, stories }: GraphRoute
     try {
       const rel = (file: string) => relative(root, file).split(sep).join("/");
       // Built before anything is sent: a file half way through an edit can make the analysis throw.
-      const body = isPage ? await server.transformIndexHtml(req.url!, page) : JSON.stringify(graphData(analysis(), rel, root, stories));
+      const body = isPage
+        ? await server.transformIndexHtml(req.url!, page)
+        : JSON.stringify(graphData(analysis(), rel, root, stories, packageOf));
       res.setHeader("content-type", isPage ? "text/html; charset=utf-8" : "application/json");
       res.setHeader("cache-control", "no-store");
       res.end(body);

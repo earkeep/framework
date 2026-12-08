@@ -8,6 +8,7 @@
 import {
   appMembership,
   neighbourhood,
+  packageRegions,
   reachable,
   roots,
   type EdgeKind,
@@ -29,8 +30,9 @@ export interface GraphConfig {
   data: string;
   /** The gallery's route, when there is one to go back to. */
   gallery: string | null;
-  /** The apps the host names, each by the root view its tree hangs off. The graph then groups the boxes by which of
-   * them reach each one (a region per app, one for what several share) and marks each box with its apps. */
+  /** The apps the host names, each by the root view its tree hangs off. The graph marks each box with the apps that
+   * reach it (a chip and "Used by"), and the scope picker and the buttons narrow it to an app's tree. The regions are
+   * the packages, whatever the apps. */
   apps?: GraphApp[];
 }
 
@@ -166,6 +168,8 @@ export class GraphPage {
   /** The named apps that are views in the graph, and which of them reach each box (over the whole graph). */
   apps: ResolvedApp[] = [];
   appsOf = new Map<string, number[]>();
+  /** The regions of the whole graph, one per package (see `packageRegions`). */
+  regions: { key: string; label: string }[] = [];
   /** The region titles, drawn at a size the zoom keeps legible. */
   labels: { g: SVGGElement; x: number; y: number }[] = [];
   full: GraphData | null = null;
@@ -319,7 +323,8 @@ export class GraphPage {
       this.out.set(e.from, [...(this.out.get(e.from) ?? []), e]);
       this.into.set(e.to, [...(this.into.get(e.to) ?? []), e]);
     }
-    this.lay = this.apps.length ? this.regionLayout() : layout(this.data);
+    this.regions = packageRegions(full, this.apps);
+    this.lay = this.regions.length ? this.regionLayout() : layout(this.data);
     this.selected = select && this.byId.has(select) ? select : null;
     this.fillKinds();
     this.draw();
@@ -329,19 +334,13 @@ export class GraphPage {
     }
   }
 
-  /** The key of the region a box sits in: the app that alone reaches it, what several apps share, or neither. */
+  /** The key of the region a box sits in: the name of its package (empty for a box with none). */
   regionOf(id: string) {
-    const of = this.appsOf.get(id)!;
-    return of.length === 0 ? "none" : of.length === 1 ? String(of[0]) : "shared";
+    return this.byId.get(id)?.package ?? "";
   }
 
   regionLayout() {
-    const groups = [
-      ...this.apps.map((a, i) => ({ key: String(i), label: a.name })),
-      { key: "shared", label: "Shared" },
-      { key: "none", label: "Not in an app" },
-    ];
-    return layoutRegions(this.data, groups, (id) => this.regionOf(id));
+    return layoutRegions(this.data, this.regions, (id) => this.regionOf(id));
   }
 
   /** The apps (above) and the kinds of box, as buttons: an app narrows the graph to its tree, a kind hides its boxes. */

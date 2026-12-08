@@ -52,6 +52,9 @@ export interface GraphNode {
   escaped?: string;
   /** A ViewModel interface's members, with who reads and writes each. */
   members?: GraphMember[];
+  /** The package the node's file belongs to, by the name in the nearest package.json (the graph groups its boxes by it).
+   * Absent when the host does not name packages. */
+  package?: string;
   /** A service built by a constructing function rather than a class. */
   fn?: boolean;
   /** A service created and started as soon as the view that provides it is ready. */
@@ -141,6 +144,18 @@ export function appMembership(data: GraphData, named: GraphApp[]): { apps: Resol
     for (const n of reachable(data, app.id).nodes) of.get(n.id)!.push(i);
   });
   return { apps, of };
+}
+
+/** The regions the graph draws, one per package that has a node, in order: the packages of the apps' root views first
+ * (in the order the apps were named), then every other package by name, then one for the nodes with no package. The
+ * key of a region is its package's name (empty for the last), and so is its title. Empty when no node names a package. */
+export function packageRegions(data: GraphData, apps: ResolvedApp[]): { key: string; label: string }[] {
+  if (!data.nodes.some((n) => n.package)) return [];
+  const own = apps.map((app) => data.nodes.find((n) => n.id === app.id)?.package ?? "").filter((name) => name);
+  const rest = data.nodes.map((n) => n.package ?? "").filter((name) => name && !own.includes(name));
+  const keys = [...new Set([...own, ...[...new Set(rest)].sort()])];
+  const regions = keys.map((key) => ({ key, label: key }));
+  return data.nodes.some((n) => !n.package) ? [...regions, { key: "", label: "No package" }] : regions;
 }
 
 /** The ids of a node and every node one edge from it, either way. */

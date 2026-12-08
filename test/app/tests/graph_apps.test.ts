@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { appMembership, type EdgeKind, type GraphData, type GraphNode, type NodeKind } from "../../../src/graph.ts";
+import { appMembership, packageRegions, type EdgeKind, type GraphData, type GraphNode, type NodeKind } from "../../../src/graph.ts";
 import { layoutRegions, REGION_GAP, REGION_PAD, REGION_TITLE } from "../../../src/graph_layout.ts";
 
 const node = (id: string, kind: NodeKind): GraphNode => ({ id, kind, name: id });
@@ -82,5 +82,44 @@ describe("the regions", () => {
 
   it("lays out nothing for no nodes", () => {
     expect(layoutRegions(data([], []), groups, groupOf)).toEqual({ placed: new Map(), regions: [], width: 0, height: 0 });
+  });
+});
+
+describe("the package regions", () => {
+  const inPackage = (id: string, kind: NodeKind, pkg?: string): GraphNode => ({ ...node(id, kind), ...(pkg ? { package: pkg } : {}) });
+  const named = data(
+    [
+      inPackage("lib", "ui", "@t/ui"),
+      inPackage("a", "view", "@t/one-app"),
+      inPackage("b", "view", "@t/two-app"),
+      inPackage("doc", "ui", "@t/doc"),
+      inPackage("doc2", "ui", "@t/doc"),
+      inPackage("out", "boundary"),
+    ],
+    [],
+  );
+
+  it("puts the packages of the apps first in their order, the others by name, and the nodes with none last", () => {
+    const apps = [
+      { name: "Two", root: "b", id: "b" },
+      { name: "One", root: "a", id: "a" },
+    ];
+    expect(packageRegions(named, apps)).toEqual([
+      { key: "@t/two-app", label: "@t/two-app" },
+      { key: "@t/one-app", label: "@t/one-app" },
+      { key: "@t/doc", label: "@t/doc" },
+      { key: "@t/ui", label: "@t/ui" },
+      { key: "", label: "No package" },
+    ]);
+  });
+
+  it("leaves out the package of an app whose root names none, and the last region when every node has a package", () => {
+    const apps = [{ name: "Out", root: "out", id: "out" }];
+    expect(packageRegions(named, apps).map((r) => r.key)).toEqual(["@t/doc", "@t/one-app", "@t/two-app", "@t/ui", ""]);
+    expect(packageRegions(data([inPackage("x", "view", "@t/x")], []), []).map((r) => r.key)).toEqual(["@t/x"]);
+  });
+
+  it("makes no region when no node names a package", () => {
+    expect(packageRegions(g, [])).toEqual([]);
   });
 });

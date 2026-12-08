@@ -203,7 +203,14 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       };
       server.watcher.on("add", sourcesChanged);
       server.watcher.on("unlink", sourcesChanged);
-      if (graphRoute) serveGraph(server, graphRoute, () => get().analysis(), config.root);
+      if (graphRoute)
+        serveGraph(
+          server,
+          graphRoute,
+          () => get().analysis(),
+          config.root,
+          (token) => get().packageOfToken(token),
+        );
       if (gallery) {
         store = new AnnotationStore(config.root, gallery.annotations);
         server.watcher.add(store.dir);

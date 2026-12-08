@@ -325,3 +325,38 @@ describe("questions asked of a graph", () => {
     );
   });
 });
+
+describe("the package of a node", () => {
+  // The project is the package @t/app, and src/inner/ is a package of its own, @t/inner.
+  const root = writeProject({
+    ...files,
+    "package.json": JSON.stringify({ name: "@t/app" }),
+    "src/inner/package.json": JSON.stringify({ name: "@t/inner" }),
+    "src/inner/inner_badge.ts": `
+import { UIElement, html } from "@earkeep/framework";
+export class InnerBadge extends UIElement<{}> {
+  render() { return html\`<u></u>\`; }
+}`,
+  });
+  const project = new Project(root, options);
+  const g = buildGraph(
+    project.analysis(),
+    (f) => f.slice(root.length + 1),
+    root,
+    undefined,
+    (t) => project.packageOfToken(t),
+  );
+
+  it("is the nearest package.json's name, for views, services and interfaces alike", () => {
+    expect(byName(g, "AppView").package).toBe("@t/app");
+    expect(byName(g, "Store").package).toBe("@t/app");
+    expect(byName(g, "AppViewModel").package).toBe("@t/app");
+    expect(byName(g, "InnerBadge").package).toBe("@t/inner");
+  });
+
+  it("is absent for a token no package owns, and for every node when the host names no packages", () => {
+    expect(project.packageOfToken("npm:lit/index#Foo")).toBeNull();
+    expect(project.packageOfToken("global#Array")).toBeNull();
+    expect(byName(graph(), "AppView").package).toBeUndefined();
+  });
+});
