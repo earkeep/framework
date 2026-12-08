@@ -137,11 +137,12 @@ export function css(strings: TemplateStringsArray, ...values: unknown[]): CSSSty
 <p>See <a href="templates.html#helpers">Template helpers</a> for examples of each.</p>
 <pre><code>export function repeat&lt;T&gt;(items: Iterable&lt;T&gt;, key: (item: T) =&gt; PropertyKey, render: (item: T, index: number) =&gt; Template): Template;
 export function choose&lt;K extends PropertyKey&gt;(value: K, cases: Partial&lt;Record&lt;K, () =&gt; Template&gt;&gt;, fallback?: () =&gt; Template): Template;
-export function classMap(classes: Record&lt;string, unknown&gt;): string;
-export function styleMap(styles: Record&lt;string, string | number | null | undefined&gt;): string;
 export function unsafeHTML(markup: string): Template;
 export function unsafeSVG(markup: string): Template;
-export function spread(attributes: SpreadAttributes): (el: Element | null) =&gt; void;</code></pre>
+export function spread(props: SpreadProps | null | undefined): SpreadResult;  <span class="c">// ${spread(record)} in attribute position</span>
+export type SpreadProps = Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+export type Rest = Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+export interface RestProps { readonly rest: Rest }  <span class="c">// render's props are P &amp; RestProps</span></code></pre>
 
 <h4 id="api-ref"><code>createRef</code></h4>
 <p>Used with the <code>ref</code> attribute. See <a href="templates.html#refs">Refs</a>.</p>

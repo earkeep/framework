@@ -72,6 +72,19 @@ chip.label = "later";                                <span class="c">// property
 </ul>
 <p>Give a prop a default in the destructuring, as you would in any function: <code>render({ open = true })</code>.</p>
 
+<h3 id="rest">Rest props</h3>
+<p>A component is also given what it does not declare: a <code>data-*</code> or <code>aria-*</code> attribute, a <code>class</code> or <code>style</code>, a property a template sets with <code>.name=${v}</code>. They are in <code>props.rest</code>, a record that is typed <code>Readonly&lt;Record&lt;string, unknown&gt;&gt;</code>, and a <a href="templates.html#spread">spread</a> hands them on to a child:</p>
+<pre><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
+  render(props: TagChipProps &amp; RestProps) {
+    return html`&lt;button class=${["chip", props.rest.class]} ${spread(props.rest)}&gt;${props.label}&lt;/button&gt;`;
+  }
+}</code></pre>
+<ul class="rules">
+  <li class="rule" id="EL-9"><a class="id" href="#EL-9">EL-9</a><code>props.rest</code> holds the element's attributes except those its props declare (<a href="#EL-2">EL-2</a>) and <code>slot</code>, by attribute name and as strings, and the properties set on the element that no prop declares (and that are not DOM properties, such as <code>title</code>): through a <code>.name=${v}</code> binding or a spread, or set before its class was defined (<a href="#EL-3">EL-3</a>). A property wins over an attribute of the same name; one set to <code>undefined</code> is gone. <code>render</code>, <code>rendered</code> and the ViewModel's <code>Props&lt;P&gt;</code> all read the same record.</li>
+  <li class="rule" id="EL-10"><a class="id" href="#EL-10">EL-10</a><code>props.rest</code> is reactive like any prop: what read it renders again when a name is added, changed or removed. It is made on first read, so an element that never reads it watches nothing. Attributes are followed with a <code>MutationObserver</code>, so a change to one reaches it in a microtask; in a server render the attributes present at the render are read and not watched. An attribute the element reads from <code>rest</code> stays on the host element as well: an element that hands it on to a child and does not want it twice removes it itself.</li>
+</ul>
+<p>A prop that is declared is never in <code>rest</code>. Undeclared props are not a build error: the plugin type-checks no binding against the props of the element it names, and an undeclared one is simply a rest prop.</p>
+
 <h2 id="events">Events</h2>
 <p>A UI element reports what happened through ordinary DOM events. Native events (<code>click</code>, <code>input</code>, <code>change</code>) bubble out of it as they are. Anything else is a <code>CustomEvent</code> the element dispatches, which the template using it listens to with <code>@name</code>:</p>
 <pre><code>html`&lt;x-tag-chip label="urgent" removable @remove=${() =&gt; vm.removeTag("urgent")}&gt;&lt;/x-tag-chip&gt;`</code></pre>

@@ -97,7 +97,7 @@ stop();</code></pre>
   readonly isSelected = selector(() =&gt; this.selectedId);
 }
 
-html`&lt;tr class=${classMap({ selected: vm.isSelected(row.id) })}&gt;…&lt;/tr&gt;`</code></pre>
+html`&lt;tr class=${{ selected: vm.isSelected(row.id) }}&gt;…&lt;/tr&gt;`</code></pre>
 <p class="rule" id="RX-17"><a class="id" href="#RX-17">RX-17</a><code>selector(source)</code> returns <code>isSelected(key)</code>, true for the key <code>source()</code> returns. When the source changes from one key to another, only what asked about those two keys is notified, however many asked.</p>
 
 <h2 id="mocks">Mocks</h2>

@@ -1,6 +1,6 @@
 ---
 name: earkeep-framework-elements
-description: Use when writing or editing an @earkeep/framework UIElement or ViewElement, an html template, props, attributes, events, conditionals, repeat lists, refs, classMap, slots or shadow DOM, or when a template binding fails the build.
+description: Use when writing or editing an @earkeep/framework UIElement or ViewElement, an html template, props, attributes, events, conditionals, repeat lists, refs, class and style, spread, rest props, slots or shadow DOM, or when a template binding fails the build.
 ---
 
 # Elements and templates
@@ -37,8 +37,8 @@ A view element with a ViewModel interface:
 @container<[], [TodoItemViewModel]>()
 export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
   render(vm: TodoItemViewModel) {
-    return html`<label class=${classMap({ done: vm.done })}>
-      <input type="checkbox" .checked=${vm.done} @change=${() => vm.toggle()}> ${vm.title}
+    return html`<label class=${{ done: vm.done }}>
+      <input type="checkbox" .checked=${vm.done} @change=${vm.toggle}> ${vm.title}
     </label>`;
   }
 }
@@ -60,7 +60,8 @@ export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
 | `attr=${v}`, `class="a ${b}"` | attribute; `null` or `undefined` removes it (TPL-2) |
 | `.prop=${v}` | property: objects, props of components, `.value`, `.checked` |
 | `?attr=${bool}` | boolean attribute |
-| `@event=${fn}` | event handler, `fn(event)`; use an arrow function |
+| `@event=${fn}` | event handler, `fn(event)`; a method path (`this.save`, `vm.save`) is called on its object (TPL-21) |
+| `<li ${spread(record)}>` | a record in attribute position: attributes, `.props`, `?bools`, `@events` (TPL-22 to TPL-24) |
 | `@document:keydown=${fn}`, `@window:…` | listener that lives while this part is drawn (TPL-9) |
 | `ref=${r}` | `createRef()` object or a callback called with the element, then `null` |
 
@@ -68,8 +69,11 @@ Rules that save a debugging session:
 
 - Conditions are `?:`, `&&` or an early return. `choose(value, { a: () => … })` switches over a string. There is no `when`/`if` helper (`templates.html#conditions`).
 - Lists: ``repeat(vm.items, (t) => t.id, (t) => html`<li>${t.title}</li>`)``. Keys unique and stable (TPL-14). A `.map()` array is matched by position and is only for short, replaced-whole lists (TPL-15).
-- Helpers are `classMap`, `styleMap`, `unsafeHTML`, `unsafeSVG`, `spread`, `choose`, `repeat`. For your own, write a function returning `html`; once it needs state or logic, make a component.
+- Helpers are `unsafeHTML`, `unsafeSVG`, `spread`, `choose`, `repeat`. `class=${["a", cond && "b", { c: on }]}` and `style=${{ fontSize: "12px" }}` take arrays and objects directly (TPL-20). For your own, write a function returning `html`; once it needs state or logic, make a component.
 - An inline `<script>`, `<style>`, `<textarea>` or `<title>` cannot hold a binding, and `<p ${x}>` is not allowed (BLD-5).
+- `class` takes a string, an array or an object, `style` a string or an object (TPL-20); there is no `classMap`.
+- A record of attributes, props or listeners goes in the tag as `${spread(record)}` or `${record}`; the later of a spread and a binding wins (TPL-23). `ref=${spread(...)}` is gone.
+- `props.rest` (`render(props: P & RestProps)`) holds the attributes and properties the element does not declare; hand them on with `${spread(props.rest)}` (EL-9, EL-10).
 - A handler's changes are drawn before the event ends (TPL-8). Bubbling events share one delegated listener, so a native listener on an ancestor runs first (TPL-7).
 - `ref` is for focus, measuring and third-party widgets. ViewModels never see refs (`templates.html#refs`). Work after every render goes in `rendered()` (RX-13, RX-14).
 - Anything that reads state outside a template part (an `if (vm.loading)` early return) re-runs `render()` when it changes; reads inside `${}` update only that part (TPL-17, TPL-18).
@@ -91,7 +95,7 @@ Put `<slot>` and `<slot name="x">` in a light-DOM component; given children move
 
 ## Common mistakes
 
-- Passing a method as handler (`@click=${this.save}`): wrap it in an arrow function.
+- Passing anything but a plain path as a handler and expecting it bound: only `a.b`, `a?.b`, `a[k]` and `this.#b` are called on their object. A conditional, a call or a variable is passed as it is (TPL-21).
 - Setting an object through an attribute: use `.prop=`.
 - Using `.value=${x}` and expecting it to overwrite what the user typed when `x` did not change: it will not, by design (TPL-3).
 - Computing display strings in `render()` that several views need: put them in the ViewModel, where stories can show them.

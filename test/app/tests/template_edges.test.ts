@@ -3,19 +3,7 @@
  * mismatches of every kind, value types, compiled templates with thunks, and scanner states.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import {
-  html,
-  css,
-  styleMap,
-  unsafeHTML,
-  repeat,
-  render,
-  unrender,
-  compiled,
-  htmlCompiled,
-  planStrings,
-  createRef,
-} from "../../../src/template.ts";
+import { html, css, unsafeHTML, repeat, render, unrender, compiled, htmlCompiled, planStrings, createRef } from "../../../src/template.ts";
 import { scan, ScanError } from "../../../src/scan.ts";
 import { reactive } from "../../../src/reactivity.ts";
 import { flushRenders } from "../../../src/scheduler.ts";
@@ -57,6 +45,13 @@ describe("scanning", () => {
     expect(s.kinds).toEqual(["attr", "child"]);
   });
 
+  it("takes a binding between attributes as a spread, each with a name of its own", () => {
+    const s = scan(['<li class="a" ', " title=", " ", "></li>"]);
+    expect(s.names).toEqual(["...", "title", "..."]);
+    expect(s.kinds).toEqual(["attr", "attr", "attr"]);
+    expect(s.html.replace(/\s+/g, " ")).toBe('<li class="a" ...0$ek$="__ek__" title$ek$=__ek__ ...2$ek$="__ek__"></li>');
+  });
+
   it("ignores bindings inside comments", () => {
     expect(scan(["<!-- ", " --><p>", "</p>"]).kinds).toEqual(["ignored", "child"]);
   });
@@ -64,7 +59,8 @@ describe("scanning", () => {
   it("rejects bindings inside raw text and in element position", () => {
     expect(() => scan(["<style>", "</style>"])).toThrow(ScanError);
     expect(() => scan(["<style>", "</style>"])).toThrow(/Bindings inside <style> are not supported/);
-    expect(() => scan(["<div ", "></div>"])).toThrow(/Bindings in element position/);
+    expect(() => scan(["<div a", "></div>"])).toThrow(/Bindings in element position/);
+    expect(() => scan(["<p", "></p>"])).toThrow(/Bindings in element position/);
   });
 });
 
@@ -75,10 +71,6 @@ describe("helpers", () => {
     const replace = vi.spyOn(CSSStyleSheet.prototype, "replaceSync");
     css`div { height: 100vh; width: 50dvw; }`;
     expect(replace).toHaveBeenCalledWith("div { height: 100cqh; width: 50cqw; }");
-  });
-
-  it("styleMap writes camelCase keys in kebab case and keeps custom properties", () => {
-    expect(styleMap({ fontSize: "12px", "--gap": 4, color: null })).toBe("font-size:12px;--gap:4");
   });
 });
 

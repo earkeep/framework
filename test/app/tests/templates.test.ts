@@ -1,17 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import {
-  html,
-  css,
-  repeat,
-  choose,
-  classMap,
-  styleMap,
-  unsafeHTML,
-  createRef,
-  selector,
-  renderNow,
-  type Template,
-} from "@earkeep/framework";
+import { html, css, repeat, choose, unsafeHTML, createRef, selector, renderNow, type Template } from "@earkeep/framework";
 import { flush } from "@earkeep/framework/testing";
 import { TemplateHost } from "../src/templates/template_host";
 import { RenderedHost } from "../src/templates/rendered_host";
@@ -621,20 +609,50 @@ describe("helpers", () => {
     expect(text(el, "p")).toBe("[]");
   });
 
-  it("classMap returns a string of the truthy keys", async () => {
-    expect(classMap({ done: true, overdue: false, selected: 1, gone: null })).toBe("done selected");
-    const { el, vm } = show({ done: false }, (s) => html`<li class=${classMap({ item: true, done: s.done })}></li>`);
+  it("class takes a string, an array or an object, and keeps up with changes", async () => {
+    const { el, vm } = show(
+      { done: false },
+      (s) => html`<li class=${["item", s.done && "done", null, ["a", { b: true, c: 0 }], { d: 1 }]}></li>`,
+    );
+    expect(el.querySelector("li")!.className).toBe("item a b d");
     vm.done = true;
     await flush();
-    expect(el.querySelector("li")!.className).toBe("item done");
+    expect(el.querySelector("li")!.className).toBe("item done a b d");
+    const object = show({ done: false }, (s) => html`<li class=${{ item: true, done: s.done, 3: 2 }}></li>`);
+    expect(object.el.querySelector("li")!.className).toBe("3 item");
+    object.vm.done = true;
+    await flush();
+    expect(object.el.querySelector("li")!.className).toBe("3 item done");
+    const plain = show({}, () => html`<li class=${"x y"}></li><i class=${[false, 7, true]}></i><b class=${{}}></b>`);
+    expect(plain.el.querySelector("li")!.className).toBe("x y");
+    expect(plain.el.querySelector("i")!.getAttribute("class")).toBe("7");
+    expect(plain.el.querySelector("b")!.hasAttribute("class")).toBe(false);
   });
 
-  it("styleMap returns a style string and leaves out null and undefined", () => {
-    expect(styleMap({ width: "50%", background: null, opacity: 0.5, color: undefined, "--accent": "red" })).toBe(
-      "width:50%;opacity:0.5;--accent:red",
+  it("class maps arrays and objects inside an interpolated value too", () => {
+    const { el } = show({}, () => html`<li class="row ${["a", { b: true }]} ${null}"></li>`);
+    expect(el.querySelector("li")!.className).toBe("row a b ");
+  });
+
+  it("style takes a string or an object: camelCase in kebab case, custom properties kept, empty entries left out", async () => {
+    const { el, vm } = show(
+      { w: 10 },
+      (s) =>
+        html`<div style=${{ width: `${s.w}px`, backgroundColor: "red", "--accent": 4, color: null, top: undefined, left: false, opacity: 0.5 }}></div>`,
     );
-    const { el } = show({}, () => html`<div style=${styleMap({ width: "10px" })}></div>`);
-    expect(el.querySelector("div")!.style.width).toBe("10px");
+    const div = el.querySelector("div")!;
+    expect(div.getAttribute("style")).toBe("width:10px;background-color:red;--accent:4;opacity:0.5");
+    vm.w = 20;
+    await flush();
+    expect(div.getAttribute("style")).toContain("width:20px");
+    const text = show(
+      {},
+      () => html`<p style=${"color: red"}></p><i style="margin: ${{ a: 1 }}"></i><b style=${{ color: null }}></b><u style=${true}></u>`,
+    );
+    expect(text.el.querySelector("p")!.getAttribute("style")).toBe("color: red");
+    expect(text.el.querySelector("i")!.getAttribute("style")).toBe("margin: a:1");
+    expect(text.el.querySelector("b")!.hasAttribute("style")).toBe(false);
+    expect(text.el.querySelector("u")!.getAttribute("style")).toBe("true");
   });
 
   it("unsafeHTML inserts markup as it is", async () => {

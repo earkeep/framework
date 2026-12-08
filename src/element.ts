@@ -1,10 +1,11 @@
-import { createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
+import { batch, createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
 import { render as renderTemplate, renderedRange, serverDrawn, SLOT_HOST, unrender, whenRefsSet, type Template } from "./template.ts";
 import { COMMIT, RENDERED, flushRenders, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./ssr.ts";
 import { InjectEvent, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
+import { IS_PROP, REST_SET } from "./spread.ts";
 import { EMPTY_SPEC, Overlay, PROPS_OVERLAY, missingHint, overlaySpecOf } from "./overlay.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
@@ -17,7 +18,18 @@ export interface ComponentMeta {
   props: Record<string, PropKind>;
 }
 
+/** What a component is given beyond the props it declares: undeclared properties (`.title=${x}`, a spread) and
+ * attributes (`data-*`, `aria-*`, `class`, `style`) set at its use site. Read from `props.rest`, in a render
+ * or a ViewModel, and handed on with `${spread(props.rest)}`. */
+export type Rest = Readonly<Record<string, unknown>>;
+
+/** What a component's `render` is handed beside the props it declares. */
+export interface RestProps {
+  readonly rest: Rest;
+}
+
 export const META = Symbol("earkeep.meta");
+const REST: unique symbol = Symbol("earkeep.rest") as never;
 const PROPS: unique symbol = Symbol.for("earkeep.props") as never;
 
 /** The setter `key` has on `proto` or a prototype above it, short of
@@ -91,7 +103,9 @@ abstract class BaseElement extends HTMLElement {
 
   constructor() {
     super();
-    this[PROPS] = reactive({});
+    // `rest` is a getter that makes the record when first read, so an element that never reads it pays for
+    // nothing. Not enumerable, and the object stays plain data, which is what makes it observable.
+    this[PROPS] = reactive(Object.defineProperty({}, "rest", { get: () => this[REST]() }));
     // Props set on the element before it was upgraded.
     const meta = metaOf(this.constructor);
     for (const key of Object.keys(meta?.props ?? {})) {
@@ -106,12 +120,62 @@ abstract class BaseElement extends HTMLElement {
     // off, and set again through the setters once the subclass's fields
     // exist (`#replay`), in the order they were set.
     for (const key of Object.keys(this)) {
-      if (!setterOf(Object.getPrototypeOf(this), key)) continue;
+      if (!setterOf(Object.getPrototypeOf(this), key)) {
+        // Not a declared prop, nor an accessor: it stays as it was set, and is a rest prop too.
+        this.#restProps.set(key, (this as unknown as Record<string, unknown>)[key]);
+        continue;
+      }
       const own = this as unknown as Record<string, unknown>;
       (this.#early ??= []).push([key, own[key]]);
       delete own[key];
     }
     if (this.#early) queueMicrotask(() => this.#replay());
+  }
+
+  /** Properties set on the element that no prop declares, by name. */
+  #restProps = new Map<string, unknown>();
+  /** The rest props as a record, made when first read. */
+  #rest: Record<string, unknown> | null = null;
+  #restWatch: MutationObserver | null = null;
+
+  [REST](): Rest {
+    if (!this.#rest) {
+      this.#rest = reactive<Record<string, unknown>>({});
+      this.#takeRest();
+      // A server render draws the attributes there are and does not watch them.
+      if (!(SERVER_RENDER && isServerRender())) {
+        this.#restWatch = new MutationObserver(() => this.#takeRest());
+        this.#restWatch.observe(this, { attributes: true });
+      }
+    }
+    return this.#rest;
+  }
+
+  /** The record up to date with the element's attributes (but its props' and its `slot`) and the properties set. */
+  #takeRest() {
+    const record = this.#rest!;
+    const declared = new Set((this.constructor as typeof BaseElement).observedAttributes);
+    const next: Record<string, unknown> = {};
+    for (const { name, value } of this.attributes) if (name !== "slot" && !declared.has(name)) next[name] = value;
+    for (const [key, value] of this.#restProps) next[key] = value;
+    untracked(() =>
+      batch(() => {
+        for (const key of Object.keys(record)) if (!(key in next)) delete record[key];
+        for (const [key, value] of Object.entries(next)) if (record[key] !== value) record[key] = value;
+      }),
+    );
+  }
+
+  /** Called by `.name=${value}` and spreads for a property no prop declares: it is a rest prop. */
+  [REST_SET](key: string, value: unknown) {
+    if (value === undefined) this.#restProps.delete(key);
+    else this.#restProps.set(key, value);
+    if (this.#rest) this.#takeRest();
+  }
+
+  /** Whether `key` is a prop this element declares. */
+  [IS_PROP](key: string) {
+    return Object.hasOwn(metaOf(this.constructor)!.props, key);
   }
 
   /** Accessors set before the upgrade, not yet set again. */
@@ -187,6 +251,9 @@ abstract class BaseElement extends HTMLElement {
       this.#connected = false;
       live.delete(this);
       stopObserver(this.#observer);
+      this.#restWatch?.disconnect();
+      this.#restWatch = null;
+      this.#rest = null;
       this.#slots?.stop();
       if (this.#shadowRoot || !(this.constructor as typeof BaseElement).shadow) unrender(this.renderRoot);
       this.#options = null;
@@ -302,7 +369,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
   #release: (() => void) | undefined;
   #overlay: Overlay | null = null;
 
-  abstract render(vm: VM, props: P): Template;
+  abstract render(vm: VM, props: P & RestProps): Template;
 
   /** Drawn in place of `render` while the ViewModel is loading. A view without it uses the nearest view
    * above that has one; with none on the way, it draws nothing. Handed the view that is waiting. */
@@ -437,7 +504,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
       return this.#cascade("renderLoading");
     }
     if (this.#phase.state === "error") return this.#cascade("renderError", this.#phase.error);
-    return this.render(this.#vm!, this[PROPS] as P);
+    return this.render(this.#vm!, this[PROPS] as P & RestProps);
   }
 
   /** Called after each render has committed, with the ViewModel and props
@@ -454,7 +521,7 @@ export abstract class UIElement<P extends object = {}> extends BaseElement {
   /** Type-only: lets TypeScript infer P from a UI element class. */
   declare readonly "~types"?: { props: P };
 
-  abstract render(props: P): Template;
+  abstract render(props: P & RestProps): Template;
 
   protected setup() {
     void this.renderRoot;
@@ -463,7 +530,7 @@ export abstract class UIElement<P extends object = {}> extends BaseElement {
   protected teardown() {}
 
   protected renderTemplate(): Template {
-    return this.render(this[PROPS] as P);
+    return this.render(this[PROPS] as P & RestProps);
   }
 
   /** Called after each render has committed, with the props `render` was

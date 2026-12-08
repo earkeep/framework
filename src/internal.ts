@@ -1,7 +1,7 @@
 /** Called by code the Vite plugin generates. Not part of the public API. */
 import { computeGetters, observeInstance } from "./reactivity.ts";
 import { META, defineComponent, metaOf, refreshLive, type ComponentMeta } from "./element.ts";
-export { compiled as __ekCompiled, htmlCompiled as __ekHtml } from "./template.ts";
+export { compiled as __ekCompiled, htmlCompiled as __ekHtml, callHandler as __ekCall } from "./template.ts";
 export { registerOverlay as __ekOverlay, markFunction as __ekFn } from "./overlay.ts";
 import { TOKEN } from "./container.ts";
 import { HOT } from "./flags.ts";

@@ -146,8 +146,8 @@ export interface TodoItemViewModel {
 export class TodoItem extends ViewElement&lt;TodoItemViewModel, TodoItemProps&gt; {
   render(vm: TodoItemViewModel) {
     return html`
-      &lt;label class=${classMap({ done: vm.done })}&gt;
-        &lt;input type="checkbox" .checked=${vm.done} @change=${() =&gt; vm.toggle()}&gt; ${vm.title}
+      &lt;label class=${{ done: vm.done }}&gt;
+        &lt;input type="checkbox" .checked=${vm.done} @change=${vm.toggle}&gt; ${vm.title}
       &lt;/label&gt;
     `;
   }

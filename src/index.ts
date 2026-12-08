@@ -1,6 +1,7 @@
 export { ViewElement, UIElement } from "./element.ts";
-export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass } from "./element.ts";
+export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass, Rest, RestProps } from "./element.ts";
 import type { PROPS_BRAND } from "./di.ts";
+import type { RestProps } from "./element.ts";
 export { container } from "./decorator.ts";
 export type { ViewGraph, DeclaredOf, UnmetOf, NeedsOf, UnusedNeeds } from "./decorator.ts";
 export type { Lazy, Factory, Started } from "./di.ts";
@@ -9,14 +10,14 @@ export { assignedNodes, given } from "./slots.ts";
 export { watch, effect, selector, batch } from "./reactivity.ts";
 export { flushNow as renderNow } from "./scheduler.ts";
 export type { Dispose } from "./reactivity.ts";
-export { html, css, repeat, choose, classMap, styleMap, unsafeHTML, unsafeSVG, createRef } from "./template.ts";
+export { html, css, repeat, choose, unsafeHTML, unsafeSVG, createRef } from "./template.ts";
 export type { Template, Ref } from "./template.ts";
 export { spread } from "./spread.ts";
-export type { SpreadAttributes } from "./spread.ts";
+export type { SpreadProps, SpreadResult } from "./spread.ts";
 export { isServerRender } from "./ssr.ts";
 
 /** The props of the view element an instance is created for. Observable at runtime. */
-export type Props<P extends object> = Readonly<P> & { readonly [PROPS_BRAND]: P };
+export type Props<P extends object> = Readonly<P> & RestProps & { readonly [PROPS_BRAND]: P };
 
 export interface OnStart {
   /** First work: loading, listeners, sockets. Runs after the start() of the models this one depends on.

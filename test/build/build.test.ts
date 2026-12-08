@@ -278,6 +278,59 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     expect(code).not.toContain("__ek__");
   });
 
+  it("compiles a spread into a part that lists the names after it, and keeps the value a thunk", async () => {
+    const { code } = await buildProject({
+      "src/HelloApp.ts": `
+import { container, ViewElement, html, spread } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
+export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  render(vm: HelloAppViewModel) {
+    return html\`<p class="a" \${spread({ id: vm.text })} title=\${vm.text} lang="en">x</p>\`;
+  }
+}`,
+    });
+    expect(code).toContain('"...title lang"');
+    expect(code).not.toContain("$ek$");
+  });
+
+  it("rewrites an event bound to a method path to call it on its object, and leaves other handlers alone", async () => {
+    const { code } = await buildProject({
+      "src/HelloApp.ts": `
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
+export interface HelloAppViewModel { readonly text: string; save(e: Event): void; readonly nested?: { save(e: Event): void }; readonly keyed: Record<string, () => void>; readonly items: (() => void)[]; get(): { save(): void } }
+@container<[typeof Impl], []>()
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  go() {}
+  #hidden() {}
+  render(vm: HelloAppViewModel) {
+    const plain = () => {};
+    return html\`<b @click=\${vm.save}></b><b @click=\${this.go}></b><b @click=\${this.#hidden}></b><b @click=\${vm.nested?.save}></b>
+      <b @click=\${vm.keyed[vm.text]}></b><b @click=\${(vm.save)}></b><b @click=\${plain}></b><b @click=\${() => vm.save}></b><b @click=\${vm.text ? plain : null}></b>
+      <b @click=\${vm.keyed[vm.text]()}></b><b title=\${vm.save}></b>
+      <b @click=\${vm.keyed["save"]}></b><b @click=\${vm.items[0]}></b><b @click=\${vm.nested!.save}></b><b @click=\${vm.get().save}></b><b @click=\${vm.keyed[vm.get().save]}></b>\`;
+  }
+}`,
+    });
+    const call = (path: string, receiver: string) =>
+      new RegExp(`\\(\\.\\.\\.__a\\) => \\w+\\(${path.replace(/[.\[\]?#]/g, "\\$&")}, ${receiver.replace(/[.\[\]?#]/g, "\\$&")}, __a\\)`);
+    expect(code).toMatch(call("vm.save", "vm"));
+    expect(code).toMatch(call("this.go", "this"));
+    expect(code).toMatch(call("this.#hidden", "this"));
+    expect(code).toMatch(call("vm.nested?.save", "vm.nested"));
+    expect(code).toMatch(call("vm.keyed[vm.text]", "vm.keyed"));
+    // Not a path to a method: handed on as it is (a thunk only when it reads state).
+    expect(code).not.toMatch(/\(\.\.\.__a\) => \w+\(plain/);
+    expect(code).toMatch(call('vm.keyed["save"]', "vm.keyed"));
+    expect(code).toMatch(call("vm.items[0]", "vm.items"));
+    expect(code).toMatch(call("vm.nested.save", "vm.nested"));
+    // A call on the way is not read twice.
+    expect(code).not.toMatch(/\(\.\.\.__a\) => \w+\(vm\.get\(\)/);
+    expect(code.match(/\(\.\.\.__a\) =>/g)).toHaveLength(9);
+  });
+
   it("compiles a part whose expression is itself a template reading state", async () => {
     // The part's thunk and the inner template's own rewrite begin at one
     // position: the inner template must still compile whole.
@@ -306,7 +359,7 @@ import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
 export interface HelloAppViewModel { readonly text: string }
 @container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
-  render(vm: HelloAppViewModel) { return html\`<p \${vm.text}></p>\`; }
+  render(vm: HelloAppViewModel) { return html\`<p\${vm.text}></p>\`; }
 }`,
       }),
     ).rejects.toThrow(/element position[\s\S]*HelloApp\.ts:7/);

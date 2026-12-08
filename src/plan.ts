@@ -5,7 +5,7 @@
  * leaves it out.
  */
 
-import { ATTR_SUFFIX, END, MARKER, START, type Scanned } from "./scan.ts";
+import { ATTR_SUFFIX, END, MARKER, SPREAD, START, type Scanned } from "./scan.ts";
 
 /**
  * A part, in the compact form compiled templates carry: the walk index of its node (elements and
@@ -91,12 +91,23 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
       path.push(position);
       const type = t.nodeType(node);
       if (type === ELEMENT) {
-        for (const attr of t.attributes(node)) {
-          if (!attr.name.endsWith(ATTR_SUFFIX.toLowerCase())) continue;
+        const attrs = t.attributes(node);
+        const bound = attrs.map((attr) => (attr.name.endsWith(ATTR_SUFFIX.toLowerCase()) ? scanned.names[nameIndex++] : null));
+        attrs.forEach((attr, i) => {
+          if (bound[i] === null) return;
           t.removeAttribute(node, attr.name);
           const statics = attr.value.split(MARKER);
-          parts.push([index, offsets.next(statics.length - 1), [...path], scanned.names[nameIndex++], statics]);
-        }
+          let name = bound[i]!;
+          // A spread yields to the bindings and attributes after it in the tag, as JSX's does.
+          if (name === SPREAD)
+            name += attrs
+              .slice(i + 1)
+              .map((a, k) => bound[i + 1 + k] ?? a.name)
+              .filter((n) => !n.startsWith(SPREAD))
+              .map(bare)
+              .join(" ");
+          parts.push([index, offsets.next(statics.length - 1), [...path], name, statics]);
+        });
         // Its content comes after its attributes, in value order too.
         if (sole.has(node)) parts.push([index, offsets.next(1), [...path], 1]);
         index++;
@@ -120,6 +131,9 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
   if (single) for (const part of parts) part[2].shift();
   return { html: t.serialize(root), parts, single };
 }
+
+/** A binding's name as the DOM knows the attribute: without its `.`, `?` or `@`, in lower case. */
+const bare = (name: string) => name.replace(/^[.?@]/, "").toLowerCase();
 
 /** Hands out the index of each part's first value, skipping values inside comments. */
 function valueOffsets(scanned: Scanned) {

@@ -38,6 +38,7 @@ ${x}</pre>`,
   svg: strings`<svg viewBox=${x}><path d=${x}></path><foreignObject>${x}</foreignObject></svg>`,
   "a nested template": strings`<template><p>${x}</p></template><p>${x}</p>`,
   "a custom element": strings`<x-item .item=${x} @select=${x}></x-item>`,
+  spreads: strings`<li ${x} class="a" ?hidden=${x} .Foo=${x} @click=${x} ${x} title=${x}>${x}</li>`,
 };
 
 // happy-dom's parser skips some of these fixes (no implied <tbody>), so only a real browser is the reference.
@@ -49,4 +50,20 @@ describe("planning a template at build time", () => {
       expect(planMarkup(scan(s))).toEqual(planStrings(s));
     });
   }
+});
+
+describe("planning a spread", () => {
+  it("names, after the dots, the attributes and bindings later in the tag, which win over it", () => {
+    const planned = planMarkup(scan(strings`<li ${x} class="a" ?hidden=${x} .Foo=${x} @click=${x} ${x} TITLE=${x} ${x}></li>`));
+    expect(planned.parts.map((p) => p[3])).toEqual([
+      "...class hidden foo click title",
+      "?hidden",
+      ".Foo",
+      "@click",
+      "...title",
+      "TITLE",
+      "...",
+    ]);
+    expect(planned.html).toBe('<li class="a"></li>');
+  });
 });

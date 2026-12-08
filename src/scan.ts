@@ -10,6 +10,9 @@ export const END = "]";
 
 export type ValueKind = "child" | "attr" | "ignored";
 
+/** The name `scan` gives a spread in `Scanned.names`; the planner appends the names set after it. */
+export const SPREAD = "...";
+
 export interface Scanned {
   /** Markup with `<!--[--><!--]-->` for child bindings and `name$ek$="__ek__"` for attribute bindings. */
   html: string;
@@ -46,6 +49,12 @@ export function scan(strings: readonly string[]): Scanned {
       bound = true;
     }
     out += MARKER;
+    kinds.push("attr");
+  };
+  const bindSpread = () => {
+    // Each marker needs a name of its own, or the parser would drop all but the first.
+    out += ` ${SPREAD}${names.length}${ATTR_SUFFIX}="${MARKER}"`;
+    names.push(SPREAD);
     kinds.push("attr");
   };
   const endTag = () => {
@@ -139,6 +148,11 @@ export function scan(strings: readonly string[]): Scanned {
         break;
       case S.RawText:
         throw new ScanError(`Bindings inside <${rawTag}> are not supported: ${strings.join("${…}")}`);
+      case S.Tag:
+        // In attribute-name position, between attributes: a spread. Right after part of a name, it is none.
+        if (attrName !== "") throw new ScanError(`Bindings in element position are not supported: ${strings.join("${…}")}`);
+        bindSpread();
+        break;
       default:
         throw new ScanError(`Bindings in element position are not supported: ${strings.join("${…}")}`);
     }

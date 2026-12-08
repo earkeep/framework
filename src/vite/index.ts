@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError } from "../scan.ts";
+import { boundHandler } from "./bind.ts";
 import { planMarkup } from "./plan.ts";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
@@ -602,7 +603,12 @@ function compileTemplates(
       }
       const name = `__ekT${hoisted.length}`;
       const expressions = ts.isNoSubstitutionTemplateLiteral(tpl) ? [] : tpl.templateSpans.map((span) => span.expression);
-      const thunks = expressions.map((e) => (readsNothing(e) ? 0 : 1));
+      // The values bound to an event: a method read off an object is called on that object (bind.ts).
+      const events = new Set(
+        planned.parts.filter((p) => typeof p[3] === "string" && p[3][0] === "@" && p[4]?.length === 2).map((p) => p[1]),
+      );
+      const bound = expressions.map((e, i) => (events.has(i) ? boundHandler(e) : null));
+      const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
       // With lazy elements: a loader for each element of another module the template holds.
       const loaders = lazy
         ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
@@ -635,7 +641,13 @@ function compileTemplates(
         tpl.templateSpans.forEach((span, i) => {
           const last = i === tpl.templateSpans.length - 1;
           edits.push({ pos: span.expression.end, end: span.literal.end, text: last ? "])" : ", " });
-          if (thunks[i]) {
+          const handler = bound[i];
+          if (handler) {
+            // The method, read as the event arrives, called on its object.
+            edits.push({ pos: span.expression.getStart(), text: "(...__a) => __ekCall(" });
+            edits.push({ pos: span.expression.end, text: `, ${handler.receiver.getText(source)}, __a)` });
+            helpers.add("__ekCall");
+          } else if (thunks[i]) {
             // A thunk: the part evaluates it in its own reactive scope.
             edits.push({ pos: span.expression.getStart(), text: "() => (" });
             edits.push({ pos: span.expression.end, text: ")" });

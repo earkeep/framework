@@ -34,7 +34,7 @@ Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule I
 - **Call nothing to update.** No `requestUpdate`, `setState`, `useState` or signal wrapper. Assign the field. See the reactivity skill.
 - **Components are classes extending `UIElement` or `ViewElement`**, with `render()` returning `html`. There are no `static properties`, `@property` decorators or hooks. Props are the type argument.
 - **Never `new` a ViewModel or import a services file in a view.** The container builds them. A view imports only its ViewModel interface (type import) and the UI elements it names by tag.
-- **Handlers are arrow functions**: `@click=${() => vm.save()}`. A bare method loses `this`.
+- **Pass a method as it is**: `@click=${vm.save}` or `@click=${this.save}` is called on the object it was read from (TPL-21). That is the compiler's doing: a template the plugin did not compile calls it with the component as `this`.
 - **Lists use `repeat(items, key, render)`**, not `.map()` (TPL-11, TPL-15).
 - **No async in templates.** There is no `until` or `await` helper. Loading and error state belong in the ViewModel (`templates.html#helpers`).
 - **No side effects in constructors.** Fetch and subscribe in `start(signal)` of a model (`lifecycle.html#hooks`).

@@ -7,7 +7,9 @@ export interface Template {
   readonly __template: unique symbol;
 }
 
-import { END, START, scan } from "./scan.ts";
+import { END, SPREAD, START, scan } from "./scan.ts";
+import { attributeText, isMapped } from "./attrs.ts";
+import { SpreadState, setProperty, snapshot } from "./spread.ts";
 import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { flushNow, flushRenders, noteRendered, reportError, scheduleFlush } from "./scheduler.ts";
@@ -96,19 +98,6 @@ export function repeat<T>(items: Iterable<T>, key: (item: T) => PropertyKey, ren
 export function choose<K extends PropertyKey>(value: K, cases: Partial<Record<K, () => Template>>, fallback?: () => Template): Template {
   const render = cases[value] ?? fallback;
   return (render ? render() : null) as unknown as Template;
-}
-
-export function classMap(classes: Record<string, unknown>): string {
-  return Object.keys(classes)
-    .filter((k) => classes[k])
-    .join(" ");
-}
-
-export function styleMap(styles: Record<string, string | number | null | undefined>): string {
-  return Object.entries(styles)
-    .filter(([, v]) => v !== null && v !== undefined)
-    .map(([k, v]) => `${k.startsWith("--") ? k : k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${v}`)
-    .join(";");
 }
 
 export class UnsafeHTMLResult {
@@ -213,6 +202,15 @@ const lazyOf = (result: TemplateResult) => result.strings.lazy;
 /** Called by code the Vite plugin generates in place of an `html` tagged template. */
 export function htmlCompiled(template: CompiledTemplate, values: unknown[]): Template {
   return new TemplateResult(template, values) as unknown as Template;
+}
+
+/** Called by code the Vite plugin generates for an event bound to a method (`@click=${this.save}`): calls
+ * `handler`, read as the event arrived, on `self`, the object it was read from. A missing handler does
+ * nothing; an object with `handleEvent` has it called. */
+export function callHandler(handler: unknown, self: unknown, args: unknown[]): unknown {
+  if (typeof handler === "function") return handler.apply(self, args);
+  const listener = handler as { handleEvent?: (...a: unknown[]) => unknown } | null | undefined;
+  return typeof listener?.handleEvent === "function" ? listener.handleEvent(...args) : undefined;
 }
 
 /** Compiled templates by content: after a hot update, unchanged templates keep their DOM. */
@@ -377,7 +375,9 @@ class AttrPart implements Observer {
   private handler: unknown;
   /** Where a `@document:`/`@window:` listener is, to take it off. */
   private globalTarget: EventTarget | null = null;
-  private kind: "attr" | "prop" | "bool" | "event" | "global" | "ref";
+  private kind: "attr" | "prop" | "bool" | "event" | "global" | "ref" | "spread";
+  /** A spread's hold on its element, made on its first value. */
+  private spreading: SpreadState | null = null;
   private key: string;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
@@ -391,7 +391,8 @@ class AttrPart implements Observer {
     this.options = options;
     this.count = statics.length - 1;
     const prefix = name[0];
-    if (prefix === ".") ((this.kind = "prop"), (this.key = name.slice(1)));
+    if (name.startsWith(SPREAD)) ((this.kind = "spread"), (this.key = name));
+    else if (prefix === ".") ((this.kind = "prop"), (this.key = name.slice(1)));
     else if (prefix === "?") ((this.kind = "bool"), (this.key = name.slice(1)));
     else if (prefix === "@") ((this.kind = /^@(document|window):/.test(name) ? "global" : "event"), (this.key = name.slice(1)));
     else if (name === "ref") ((this.kind = "ref"), (this.key = name));
@@ -402,7 +403,7 @@ class AttrPart implements Observer {
   set(values: readonly unknown[], offset: number) {
     if (this.count === 1 || this.kind !== "attr") return this.setOne(values[offset]);
     let next = this.statics[0];
-    for (let i = 0; i < this.count; i++) next += String(values[offset + i] ?? "") + this.statics[i + 1];
+    for (let i = 0; i < this.count; i++) next += attributeText(this.key, values[offset + i]) + this.statics[i + 1];
     this.setAttr(next);
   }
 
@@ -417,20 +418,27 @@ class AttrPart implements Observer {
     switch (this.kind) {
       case "attr": {
         const [before, after] = this.statics;
-        if (before === "" && after === "") this.setAttr(value === null || value === undefined ? null : String(value));
-        else this.setAttr(before + String(value ?? "") + after);
+        if (before === "" && after === "") {
+          if (value === null || value === undefined) this.setAttr(null);
+          else if (isMapped(value) && /^(class|style)$/i.test(this.key)) this.setAttr(attributeText(this.key, value) || null);
+          else this.setAttr(String(value));
+        } else this.setAttr(before + attributeText(this.key, value) + after);
         return;
       }
       case "prop": {
         const target = this.el as unknown as Record<string, unknown>;
         if (LIVE.has(this.key)) {
-          if (target[this.key] !== value) target[this.key] = value;
+          if (target[this.key] !== value) setProperty(this.el, this.key, value);
         } else if (!Object.is(this.last, value)) {
-          target[this.key] = value;
+          setProperty(this.el, this.key, value);
         }
         this.last = value;
         return;
       }
+      case "spread":
+        // The names the key lists, after "...", are bindings later in the tag, which win.
+        (this.spreading ??= new SpreadState(this.el, new Set(this.key.slice(SPREAD.length).split(" ")), this.options.host)).set(value);
+        return;
       case "bool": {
         const on = !!value;
         if (on === this.last) return;
@@ -549,7 +557,9 @@ class AttrPart implements Observer {
 
   /** Bound only when its one value is a thunk (anyLazy), so it is one. */
   resolveOne(): unknown {
-    return (this.src![this.srcOffset] as () => unknown)();
+    const value = (this.src![this.srcOffset] as () => unknown)();
+    // A spread's record is read here, in the part's reactive scope.
+    return this.kind === "spread" ? snapshot(value) : value;
   }
 
   resolve(): unknown[] {
@@ -570,6 +580,7 @@ class AttrPart implements Observer {
     if (this.globalTarget && this.listener) this.globalTarget.removeEventListener(this.key.split(":")[1], this.listener);
     this.globalTarget = null;
     this.handler = null;
+    this.spreading?.dispose();
   }
 }
 
