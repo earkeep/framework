@@ -21,73 +21,42 @@ export const VOID = new Set([
   "wbr",
 ]);
 
-/** Attributes that are there or not: `disabled={x}` toggles the attribute (`?disabled`) instead of writing "false". */
-export const BOOLEAN_ATTRS = new Set([
-  "allowfullscreen",
-  "async",
-  "autofocus",
-  "autoplay",
-  "checked",
-  "controls",
-  "default",
-  "defer",
-  "disabled",
-  "formnovalidate",
-  "hidden",
-  "inert",
-  "ismap",
-  "itemscope",
-  "loop",
-  "multiple",
-  "muted",
-  "nomodule",
-  "novalidate",
-  "open",
-  "playsinline",
-  "readonly",
-  "required",
-  "reversed",
-  "selected",
-]);
-
-/** Properties the user changes, which a binding compares against the element, not against the last render (TPL-3). */
-const LIVE = new Set(["value", "checked", "selected"]);
-const LIVE_TAGS = new Set(["input", "textarea", "select", "option"]);
-
 export class JsxError extends Error {}
 
-/** The event `onClick` listens to, `click`; "" for any other name. */
-function eventOf(name: string): string {
-  return /^on[A-Z]/.test(name) ? name.slice(2).toLowerCase() : "";
-}
+/** `onClick` was the name of an event once; it is `on:click` now, so the old spelling is refused, not bound as an attribute. */
+const OLD_EVENT = /^(?:document:|window:)?on[A-Z]/;
 
 /**
- * The template-syntax name a JSX attribute written `name` is bound as, for a value that is an expression:
- * `onClick` is `@click`; `prop:x`, `attr:x`, `bool:x` and `on:x` say what they are; `document:onKeyDown` and
- * `window:onResize` listen on the document or window; otherwise a prop the component declares is `.name`, the
- * live `value`, `checked` and `selected` of a form control are `.name`, a boolean attribute is `?name`, and
- * anything else is the attribute `name`.
+ * The template-syntax name a JSX attribute written `name` is bound as, for a value that is an expression. The
+ * namespaces are the sigils: `on:click` is `@click`, `prop:items` is `.items`, `bool:disabled` is `?disabled`;
+ * `document:keydown` and `window:resize` are `@document:keydown` and `@window:resize` (a JSX name takes one colon, so
+ * the event's target is the namespace, as it is the prefix of the event in a template). A plain name is the attribute
+ * of that name, as it is in a template: the markup lower-cases it, so a prop the component declares is written in
+ * the kebab case the element observes.
  */
 export function bindingName(tag: string, name: string, declared: ReadonlySet<string> | null): string {
+  if (OLD_EVENT.test(name)) {
+    const target = /^(document|window):/.exec(name)?.[1];
+    const event = name.replace(/^(?:document:|window:)?on/, "").toLowerCase();
+    const use = target ? `${target}:${event}` : `on:${event}`;
+    throw new JsxError(`<${tag} ${name}=…>: an event is written ${use}={…} (the template's @${target ? use : event}).`);
+  }
   const colon = name.indexOf(":");
   if (colon > 0) {
     const ns = name.slice(0, colon);
     const local = name.slice(colon + 1);
     if (ns === "prop") return `.${local}`;
-    if (ns === "attr") return local;
     if (ns === "bool") return `?${local}`;
     if (ns === "on") return `@${local}`;
-    const event = eventOf(local);
-    if ((ns === "document" || ns === "window") && event) return `@${ns}:${event}`;
-    throw new JsxError(`<${tag} ${name}=…>: "${ns}:" is none of prop:, attr:, bool:, on:, document:on… and window:on….`);
+    if (ns === "document" || ns === "window") return `@${ns}:${local}`;
+    throw new JsxError(`<${tag} ${name}=…>: "${ns}:" is none of on:, prop:, bool:, document: and window:.`);
   }
-  const event = eventOf(name);
-  if (event) return `@${event}`;
-  if (declared?.has(name)) return `.${name}`;
-  if (LIVE.has(name) && LIVE_TAGS.has(tag)) return `.${name}`;
-  if (BOOLEAN_ATTRS.has(name.toLowerCase())) return `?${name}`;
-  return name;
+  return kebab(name, declared);
 }
+
+/** The attribute a declared prop is observed as (`maxLength` is `max-length`); any other name as it is. */
+export const kebab = (name: string, declared: ReadonlySet<string> | null) =>
+  declared?.has(name) ? name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`) : name;
 
 /** Text between tags, as JSX reads it: lines are trimmed, empty ones dropped, the rest joined by a space. */
 export function jsxText(raw: string): string {

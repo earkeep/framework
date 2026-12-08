@@ -208,7 +208,7 @@ describe("every piece of the syntax", () => {
     expect(el.querySelector("small")!.textContent).toBe("first line second line");
   });
 
-  it("sets props, properties and boolean attributes by name, and attr: and bool: when told", async () => {
+  it("writes a plain name as an attribute, and sets a property or a boolean attribute where prop: and bool: say so", async () => {
     const data = { n: 1 };
     const el = await features({ on: true, data });
     const input = el.querySelector("input") as HTMLInputElement & { foo?: unknown };
@@ -225,7 +225,7 @@ describe("every piece of the syntax", () => {
     expect(plain.hasAttribute("inert")).toBe(false);
   });
 
-  it("listens with onX, document:onX and on:name, a method being called on its object", async () => {
+  it("listens with on:name and document:name, a method being called on its object", async () => {
     const el = await features();
     (el.querySelector("button") as HTMLElement).click();
     expect(el.log).toEqual(["save click true"]);
@@ -271,7 +271,7 @@ describe("JSX the plugin did not compile (jsx-runtime)", () => {
   it("builds the same template from the calls the compiler makes", async () => {
     const { el, vm } = show({ n: 1, on: false, label: "x" }, (s) => (
       <div class={["a", s.on && "b"]} style={{ width: `${s.n}px` }} data-n={s.n}>
-        <input value={s.label} disabled={s.on} onInput={() => (s.n += 1)} />
+        <input prop:value={s.label} bool:disabled={s.on} on:input={() => (s.n += 1)} />
         Count: {s.n} <b>bold</b>
         {[<i>1</i>, <i>2</i>]}
       </div>
@@ -313,6 +313,8 @@ describe("JSX the plugin did not compile (jsx-runtime)", () => {
     const NotElement = class extends HTMLElement {} as unknown as typeof JsxTagChip;
     expect(() => <NotElement label="x" />).toThrow(/not an element/);
     expect(() => <hr>child</hr>).toThrow(/void element/);
-    expect(() => <input prop:x={1} {...{ "bogus:x": 1 }} />).toThrow(/none of prop:/);
+    // @ts-expect-error onClick is on:click
+    expect(() => <button onClick={() => 1} />).toThrow(/an event is written on:click/);
+    expect(() => <input prop:x={1} {...{ "bogus:x": 1 }} />).toThrow(/none of on:/);
   });
 });

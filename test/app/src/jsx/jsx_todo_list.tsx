@@ -9,7 +9,7 @@ export interface JsxTodoListViewModel {
   add(): void;
 }
 
-/** `TodoList` written in JSX: a ref, handlers that are arrow functions, a boolean attribute, a keyed list. */
+/** `TodoList` written in JSX: a ref, handlers that are arrow functions, a boolean attribute written bool:, a keyed list. */
 export class JsxTodoList extends ViewElement<JsxTodoListViewModel> {
   #input = createRef<HTMLInputElement>();
 
@@ -18,14 +18,14 @@ export class JsxTodoList extends ViewElement<JsxTodoListViewModel> {
     return (
       <>
         <form
-          onSubmit={(e) => {
+          on:submit={(e) => {
             e.preventDefault();
             vm.add();
             this.#input.value?.focus();
           }}
         >
-          <input ref={this.#input} value={vm.draft} onInput={(e) => (vm.draft = e.currentTarget.value)} />
-          <button disabled={!vm.draft}>Add</button>
+          <input ref={this.#input} prop:value={vm.draft} on:input={(e) => (vm.draft = e.currentTarget.value)} />
+          <button bool:disabled={!vm.draft}>Add</button>
         </form>
         <ul>
           {repeat(
@@ -33,7 +33,7 @@ export class JsxTodoList extends ViewElement<JsxTodoListViewModel> {
             (t) => t.id,
             (t) => (
               <li>
-                <JsxTodoItem todo={t} />
+                <JsxTodoItem prop:todo={t} />
               </li>
             ),
           )}

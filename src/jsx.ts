@@ -16,95 +16,28 @@ export type StyleValue = string | { readonly [property: string]: string | number
 export type EventHandler<E extends Event, T> =
   ((event: E & { readonly currentTarget: T }) => unknown) | { handleEvent(event: E): unknown } | null | undefined;
 
-/** Event names with more than one word, as the attribute spells them: `onPointerDown` listens to `pointerdown`. */
-interface Words {
-  dblclick: "DblClick";
-  auxclick: "AuxClick";
-  contextmenu: "ContextMenu";
-  keydown: "KeyDown";
-  keyup: "KeyUp";
-  keypress: "KeyPress";
-  mousedown: "MouseDown";
-  mouseup: "MouseUp";
-  mousemove: "MouseMove";
-  mouseenter: "MouseEnter";
-  mouseleave: "MouseLeave";
-  mouseover: "MouseOver";
-  mouseout: "MouseOut";
-  pointerdown: "PointerDown";
-  pointerup: "PointerUp";
-  pointermove: "PointerMove";
-  pointerenter: "PointerEnter";
-  pointerleave: "PointerLeave";
-  pointerover: "PointerOver";
-  pointerout: "PointerOut";
-  pointercancel: "PointerCancel";
-  gotpointercapture: "GotPointerCapture";
-  lostpointercapture: "LostPointerCapture";
-  touchstart: "TouchStart";
-  touchend: "TouchEnd";
-  touchmove: "TouchMove";
-  touchcancel: "TouchCancel";
-  focusin: "FocusIn";
-  focusout: "FocusOut";
-  beforeinput: "BeforeInput";
-  dragstart: "DragStart";
-  dragend: "DragEnd";
-  dragenter: "DragEnter";
-  dragleave: "DragLeave";
-  dragover: "DragOver";
-  animationstart: "AnimationStart";
-  animationend: "AnimationEnd";
-  animationiteration: "AnimationIteration";
-  transitionstart: "TransitionStart";
-  transitionend: "TransitionEnd";
-  transitionrun: "TransitionRun";
-  transitioncancel: "TransitionCancel";
-  loadeddata: "LoadedData";
-  loadedmetadata: "LoadedMetadata";
-  loadstart: "LoadStart";
-  timeupdate: "TimeUpdate";
-  volumechange: "VolumeChange";
-  canplay: "CanPlay";
-  canplaythrough: "CanPlayThrough";
-  durationchange: "DurationChange";
-  ratechange: "RateChange";
-  selectionchange: "SelectionChange";
-  selectstart: "SelectStart";
-  fullscreenchange: "FullscreenChange";
-  visibilitychange: "VisibilityChange";
-  securitypolicyviolation: "SecurityPolicyViolation";
-  slotchange: "SlotChange";
-  formdata: "FormData";
-  cuechange: "CueChange";
-  compositionstart: "CompositionStart";
-  compositionupdate: "CompositionUpdate";
-  compositionend: "CompositionEnd";
-  beforetoggle: "BeforeToggle";
-  beforematch: "BeforeMatch";
-  scrollend: "ScrollEnd";
-  loadend: "LoadEnd";
-  animationcancel: "AnimationCancel";
-}
-
-type Pascal<K extends string> = K extends keyof Words ? Words[K] : Capitalize<K>;
-
 type EventKeys<T, Prefix extends string> = {
-  [K in keyof HTMLElementEventMap as `${Prefix}on${Pascal<K & string>}`]?: EventHandler<HTMLElementEventMap[K], T>;
+  [K in keyof HTMLElementEventMap as `${Prefix}${K & string}`]?: EventHandler<HTMLElementEventMap[K], T>;
 };
 
-/** `onClick={fn}` and the rest of the events; `document:onKeyDown` and `window:onResize` listen on the document or
- * window while the element is drawn; `on:name` is any other event. */
-export type Events<T> = EventKeys<T, ""> &
+/** `on:click={fn}` and the rest of the events, named as the DOM names them; `document:keydown` and `window:resize`
+ * listen on the document or window while the element is drawn; any other `on:name` is an event of its own. */
+export type Events<T> = EventKeys<T, "on:"> &
   EventKeys<T, "document:"> &
-  EventKeys<T, "window:"> & { [name: `on:${string}`]: EventHandler<Event, T> };
+  EventKeys<T, "window:"> & {
+    // An event no name above says: any function, its event typed by the one who knows the event.
+    [name: `on:${string}`]: unknown;
+    [name: `document:${string}`]: unknown;
+    [name: `window:${string}`]: unknown;
+  };
 
 type Primitive = string | number | boolean | null | undefined;
 type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false;
 /** Properties of the DOM that are not attributes, or are written another way. */
 type Skip = "classname" | "innerhtml" | "outerhtml" | "textcontent" | "innertext" | "outertext" | "nodevalue" | "htmlfor" | "ref" | "slot";
 
-/** The writable primitive properties of an element, by their lower-case names: the attributes (`tabindex`, `readonly`). */
+/** The writable primitive properties of an element, by their lower-case names: the attributes (`tabindex`, `readonly`).
+ * A boolean one is there or not, so it is written bare; `bool:name={flag}` toggles it. */
 export type Attributes<T> = {
   [
     K in keyof T as K extends string
@@ -116,19 +49,36 @@ export type Attributes<T> = {
             : Lowercase<K>
         : never
       : never
-  ]?: T[K];
+  ]?: AttributeValue<Lowercase<K & string>, T[K]>;
 };
 
-/** What `ref` takes: an object from `createRef()`, or a function called with the element, then with null. */
-export type RefValue<T extends Element> = Ref<T> | ((el: T | null) => void);
+/** A boolean attribute is there or not, so it is written bare; the enumerated ones that look boolean take their text too,
+ * and a number may be written as text, as in markup. */
+type AttributeValue<K extends string, V> = V extends boolean
+  ? K extends "spellcheck" | "draggable" | "translate"
+    ? V | "true" | "false" | "yes" | "no"
+    : true | ""
+  : V extends number
+    ? V | `${number}`
+    : V;
+
+/** What `ref` takes: an object from `createRef()` made for this element or a wider type, or a function called with
+ * the element, then with null. A ref made for another element (`createRef<HTMLInputElement>()` on a `<div>`) is a type error. */
+export type RefValue<T extends Element> =
+  { readonly value: unknown; readonly "~set"?: (element: T | null) => void } | ((el: T | null) => void);
 
 /** Children of an element: text, numbers, templates, arrays of them, and nothing. */
 export type Children = unknown;
 
 /** What every element takes: what a binding takes of `class` and `style`, `ref`, children, and the attributes a template
- * writes by pattern. `prop:name` sets a property, `attr:name` an attribute whatever the element declares, `bool:name`
- * a boolean attribute. */
-export interface Common<T extends Element> {
+ * writes by pattern. A plain name is an attribute; `prop:name` sets a property and `bool:name` a boolean attribute. */
+export interface Common<T extends Element> extends Shared<T> {
+  [name: `prop:${string}`]: unknown;
+  [name: `bool:${string}`]: unknown;
+}
+
+/** What every element takes with no namespace to choose: a framework element adds the `prop:` and `bool:` names it declares. */
+export interface Shared<T extends Element> {
   class?: ClassValue;
   style?: StyleValue;
   for?: string;
@@ -137,9 +87,6 @@ export interface Common<T extends Element> {
   children?: Children;
   [name: `data-${string}`]: unknown;
   [name: `aria-${string}`]: string | number | boolean | null | undefined;
-  [name: `prop:${string}`]: unknown;
-  [name: `attr:${string}`]: Primitive;
-  [name: `bool:${string}`]: unknown;
 }
 
 /** The attributes of an HTML element, from its DOM type. */
@@ -148,12 +95,41 @@ export type HtmlAttributes<T extends HTMLElement> = Attributes<T> & Events<T> & 
 /** An SVG element: any attribute, the names being case-sensitive (`viewBox`), with the common ones typed. */
 export type SvgAttributes<T extends SVGElement> = Events<T> & Common<T> & { [name: string]: unknown };
 
+type Plain = string | number | boolean;
+type RequiredKeys<P> = { [K in keyof P]-?: {} extends Pick<P, K> ? never : K }[keyof P];
+type Intersect<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+/** A required prop is given by its name, `prop:name` or, for a boolean, `bool:name`. */
+type RequiredForms<P, K extends keyof P> =
+  | PlainFor<P, K>
+  | { [Q in K & string as `prop:${Q}`]: P[K] }
+  | (NonNullable<P[K]> extends boolean ? { [Q in K & string as `bool:${Q}`]: unknown } : never);
+/** The `forms` of an intersection of `{ forms }`: each member's, all at once. */
+type Forms<I> = I extends { forms: unknown } ? I["forms"] : never;
+type PlainFor<P, K extends keyof P> = NonNullable<P[K]> extends Plain ? { [Q in K]: P[K] extends boolean ? true | "" : P[K] } : never;
+
+/** The props a Props interface declares, as a template writes them: `name` for the ones an attribute can carry
+ * (a string, number or boolean), `prop:name` for any, which is the `.name` of a template. A required one is
+ * given in one of the two. */
+export type PropAttributes<P> = {
+  [K in keyof P as K extends string ? (NonNullable<P[K]> extends Plain ? K : never) : never]?: P[K] extends boolean | undefined
+    ? true | "" | undefined
+    : P[K];
+} & { [K in keyof P as K extends string ? `prop:${K}` : never]?: P[K] } & {
+  [K in keyof P as K extends string ? (NonNullable<P[K]> extends boolean ? `bool:${K}` : never) : never]?: unknown;
+} & ([RequiredKeys<P>] extends [never]
+    ? unknown
+    : Forms<Intersect<{ [K in RequiredKeys<P>]-?: { forms: RequiredForms<P, K> } }[RequiredKeys<P>]>>);
+
 /** What a framework element takes: the props its Props interface declares, and what any element takes. */
 export type ComponentAttributes<C> = C extends abstract new (...args: never) => infer I
   ? I extends HTMLElement
-    ? (I extends { readonly "~types"?: infer Types } ? (NonNullable<Types> extends { props: infer P } ? P : unknown) : unknown) &
+    ? (I extends { readonly "~types"?: infer Types }
+        ? NonNullable<Types> extends { props: infer P }
+          ? PropAttributes<P>
+          : unknown
+        : unknown) &
         Events<I> &
-        Common<I> &
+        Shared<I> &
         Attributes<HTMLElement>
     : never
   : never;
@@ -163,6 +139,9 @@ export declare namespace JSX {
   type Element = Template;
   /** A framework element's class, drawn as `<ButtonElement …/>`. */
   interface ElementClass extends HTMLElement {}
+  /** What a tag may be: a tag name or an element's class. A function is no component here: markup that grows logic is an
+   * element, and markup without any is a function that returns a template, called as one. */
+  type ElementType = keyof IntrinsicElements | (abstract new (...args: never) => HTMLElement);
   interface ElementChildrenAttribute {
     children: {};
   }

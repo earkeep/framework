@@ -13,23 +13,23 @@ export interface JsxTodoItemViewModel {
   edit(): void;
 }
 
-/** `TodoItem` written in JSX: a component tag with a typed prop, a live property, a method as the handler. */
+/** `TodoItem` written in JSX: a component tag with a typed prop, a live property written prop:, a method as the handler. */
 export class JsxTodoItem extends ViewElement<JsxTodoItemViewModel, JsxTodoItemProps> {
   render(vm: JsxTodoItemViewModel) {
     return (
       <>
         <label class={{ done: vm.done }}>
-          <input type="checkbox" checked={vm.done} onChange={vm.toggle} />
+          <input type="checkbox" prop:checked={vm.done} on:change={vm.toggle} />
           <span class="title">{vm.title}</span>
         </label>
         {repeat(
           vm.tags,
           (t) => t,
           (t) => (
-            <JsxTagChip label={t} />
+            <JsxTagChip prop:label={t} />
           ),
         )}
-        <button class="edit" onClick={vm.edit}>
+        <button class="edit" on:click={vm.edit}>
           Edit
         </button>
       </>

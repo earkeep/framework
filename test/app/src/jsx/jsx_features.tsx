@@ -33,14 +33,14 @@ export class JsxFeatures extends UIElement<JsxFeaturesProps> {
         </p>
         {/* a comment */}
         <small>first line second line</small>
-        <button onClick={this.save} onDblClick={() => this.log.push("dbl")} document:onKeyDown={() => this.log.push("key")}>
+        <button on:click={this.save} on:dblclick={() => this.log.push("dbl")} document:keydown={() => this.log.push("key")}>
           save
         </button>
         <input
           value="x"
-          disabled={on}
+          bool:disabled={on}
           readonly
-          attr:data-kind={"text"}
+          data-kind={"text"}
           prop:foo={data}
           bool:inert={on}
           on:my-event={() => this.log.push("custom")}

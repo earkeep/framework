@@ -65,7 +65,7 @@ async function code(root: string, files = {}) {
 describe("a .tsx file", () => {
   it("compiles JSX to a hoisted plan, the values as thunks, a method handler bound to its object", async () => {
     const root = project(
-      `<button class="a" onClick={vm.n ? vm.toString : undefined} title={String(vm.n)}>{vm.n} <Chip label="x" /></button>`,
+      `<button class="a" on:click={vm.n ? vm.toString : undefined} title={String(vm.n)}>{vm.n} <Chip label="x" /></button>`,
       {},
       "readonly n: number; toString(): string",
     );
@@ -75,11 +75,11 @@ describe("a .tsx file", () => {
     expect(out).not.toContain("jsx-runtime");
   });
 
-  it("names the tag of a component class, however it is imported, and routes its declared props to properties", async () => {
-    const root = project(`<><Chip label={String(vm.n)} /><ui.Chip label="q" /></>`, {}, "readonly n: number");
+  it("names the tag of a component class, however it is imported, and writes a property where it says prop:", async () => {
+    const root = project(`<><Chip label={String(vm.n)} prop:items={[]} /><ui.Chip label="q" /></>`, {}, "readonly n: number");
     const out = await code(root);
     expect(out).toContain("<x-chip");
-    expect(out).toContain(".label");
+    expect(out).toContain(".items");
     expect(out.match(/x-chip/g)!.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -91,7 +91,7 @@ describe("a .tsx file", () => {
 
   it("follows the ViewModel through JSX as it does through a template string (VW-13)", () => {
     const root = project(
-      `<p class={{ on: vm.on }} onClick={vm.go}>{vm.n}</p>`,
+      `<p class={{ on: vm.on }} on:click={vm.go}>{vm.n}</p>`,
       {},
       "readonly n: number; readonly on: boolean; go(): void; unused: string",
     );
@@ -115,7 +115,7 @@ describe("a .tsx file", () => {
       );
     };
     expect(await message(`<hr>child</hr>`)).toMatch(/void element[\s\S]*src\/main\.tsx:\d+:\d+/);
-    expect(await message(`<input foo:bar={1} />`)).toMatch(/none of prop:/);
+    expect(await message(`<input foo:bar={1} />`)).toMatch(/none of on:/);
     expect(await message(`<input value={} />`)).toMatch(/has no expression/);
     expect(await message(`<Missing />`)).toMatch(/not an element of the project/);
     expect(await message(`<this />`)).toMatch(/not an element of the project/);
@@ -123,11 +123,12 @@ describe("a .tsx file", () => {
   });
 
   it("lowers namespaced attributes with literal values and keeps static ones as markup", async () => {
-    const root = project(`<input attr:bare attr:data-k="v" prop:foo="s" bool:inert="x" aria-label="l" tabindex="1" />`);
+    const root = project(`<input data-k="v" prop:foo="s" bool:inert="x" document:keydown={() => {}} aria-label="l" tabindex="1" />`);
     const out = await code(root);
     expect(out).toContain("data-k");
     expect(out).toContain(".foo");
     expect(out).toContain("?inert");
+    expect(out).toContain("@document:keydown");
   });
 
   it("finds a component by its class name when another plugin changed the file first", async () => {
@@ -172,8 +173,11 @@ describe("a .tsx file", () => {
       );
     };
     expect(await message(`<input prop:x />`)).toMatch(/needs a value[\s\S]*src\/main\.tsx:\d+:\d+/);
-    expect(await message(`<button onClick />`)).toMatch(/needs a value/);
-    expect(await message(`<input foo:bar={1} />`)).toMatch(/none of prop:[\s\S]*src\/main\.tsx:\d+:\d+/);
+    expect(await message(`<button on:click />`)).toMatch(/needs a value/);
+    expect(await message(`<button onClick />`)).toMatch(/an event is written on:click=\{…\}/);
+    expect(await message(`<button onClick={vm.go} />`)).toMatch(/an event is written on:click/);
+    expect(await message(`<button window:onResize={vm.go} />`)).toMatch(/written window:resize/);
+    expect(await message(`<input foo:bar={1} />`)).toMatch(/none of on:[\s\S]*src\/main\.tsx:\d+:\d+/);
     expect((await code(project(`<input>{/* a comment */}</input>`))).length).toBeGreaterThan(0);
   });
 });

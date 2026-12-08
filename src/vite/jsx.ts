@@ -5,7 +5,7 @@
  */
 
 import ts from "typescript";
-import { attributeValue, bindingName, JsxError, jsxText, VOID } from "../jsx_names.ts";
+import { attributeValue, bindingName, JsxError, jsxText, kebab, VOID } from "../jsx_names.ts";
 
 /** What the lowering asks of the project. */
 export interface JsxContext {
@@ -69,14 +69,21 @@ export function lowerJsx(root: JsxNode, ctx: JsxContext): Lowered {
       }
       const name = ts.isJsxNamespacedName(attr.name) ? `${attr.name.namespace.text}:${attr.name.name.text}` : attr.name.text;
       const init = attr.initializer;
-      const namespaced = name.includes(":") && !name.startsWith("attr:");
-      const written = name.startsWith("attr:") ? name.slice(5) : name;
-      // Markup names are read lower-case by the parser, while an element observes the kebab case of a prop's name.
-      const markup = declared?.has(written) ? written.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`) : written;
+      const namespaced = name.includes(":");
+      const markup = kebab(name, declared);
+      // An old `onClick`, with a value or without, is refused with the name to write instead.
+      const named = namespaced || /^on[A-Z]/.test(name);
       if (!init) {
-        if (namespaced || /^on[A-Z]/.test(name)) throw new JsxNodeError(`${name} needs a value: ${name}={…}.`, attr);
+        if (named) {
+          try {
+            bindingName(tag, name, declared);
+          } catch (e) {
+            throw new JsxNodeError((e as Error).message, attr);
+          }
+          throw new JsxNodeError(`${name} needs a value: ${name}={…}.`, attr);
+        }
         out += ` ${markup}`;
-      } else if (ts.isStringLiteral(init) && !namespaced && !/^on[A-Z]/.test(name)) {
+      } else if (ts.isStringLiteral(init) && !named) {
         out += ` ${markup}="${attributeValue(init.text)}"`;
       } else {
         const value = ts.isJsxExpression(init) ? init.expression : init;

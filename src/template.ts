@@ -121,6 +121,8 @@ export function unsafeSVG(markup: string): Template {
 
 export interface Ref<E extends Element = Element> {
   readonly value: E | null;
+  /** Type only, never there: it makes a ref take the elements it was made for, and a wider element type too, as `Ref<HTMLElement>` for a div. */
+  readonly "~set"?: (element: E | null) => void;
 }
 
 class RefObject<E extends Element> implements Ref<E> {
