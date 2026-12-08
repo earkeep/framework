@@ -2,6 +2,7 @@ import ts from "typescript";
 import { existsSync, readFileSync, globSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
+import { analyzeViewModelUse, type ViewModelUse } from "./view_model_use.ts";
 import { analyzeServices, declareComponents, type Declared, type ServicesAnalysis, type ServicesContext } from "./services.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
@@ -55,6 +56,8 @@ export interface Analysis {
   root: ComponentInfo | null;
   stories: { file: string; order: string[] }[];
   errors: string[];
+  /** What each view reads, writes and calls on its ViewModel interface (VW-13), one entry per view element. */
+  viewModelUse: ViewModelUse[];
   /** Services files, declared containers and the Needs derived for every element. */
   services: ServicesAnalysis;
   /** A view model an ancestor provides at runtime (`external`), which no overlay builds. */
@@ -354,12 +357,16 @@ class Analyzer {
       root,
       stories,
       errors: this.errors,
+      viewModelUse: [],
       services: undefined as never,
       isExternal: (token) => this.isExternal(token),
     };
     services.analysis = analysis;
     analysis.services = analyzeServices(services, catalog);
     this.check(analysis);
+    const use = analyzeViewModelUse({ checker: this.checker, rel: (file) => this.rel(file) }, components, (c) => this.chain(c.cls));
+    analysis.viewModelUse = use.uses;
+    this.errors.push(...use.errors);
     return analysis;
   }
 
@@ -419,6 +426,13 @@ class Analyzer {
     const base = decl && this.byNode.get(decl);
     if (base) info.base = base;
     else info.extendsOther = true;
+  }
+
+  /** The class and the classes it extends, nearest first. */
+  private chain(cls: ClassInfo): ClassInfo[] {
+    const out: ClassInfo[] = [];
+    for (let c: ClassInfo | undefined = cls; c; c = c.base) out.push(c);
+    return out;
   }
 
   private frameworkBase(cls: ClassInfo): ClassInfo["frameworkBase"] {

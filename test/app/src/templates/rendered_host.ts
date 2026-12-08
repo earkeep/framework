@@ -2,10 +2,10 @@ import { ViewElement, html } from "@earkeep/framework";
 
 /** A host that notes what its DOM says each time a render has committed. */
 export interface RenderedHostViewModel {
-  text: string;
+  readonly text: string;
   /** Read only in `rendered`, which does not track it. */
-  aside: string;
-  seen: string[];
+  readonly aside: string;
+  readonly seen: string[];
 }
 
 /** `rendered` is handed the ViewModel `render` was. */

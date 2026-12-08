@@ -67,6 +67,16 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
   <li class="rule" id="VW-3"><a class="id" href="#VW-3">VW-3</a>Props work as for UI elements (<a href="first_element.html#EL-1">EL-1</a>, <a href="first_element.html#EL-2">EL-2</a>), declared as the second type argument: <code>ViewElement&lt;VM, P&gt;</code>. <code>render</code> receives them as its second argument.</li>
 </ul>
 
+<h2 id="minimal">The interface is what the view uses</h2>
+<p>A ViewModel interface is the view's contract and holds nothing else. The build reads the view (<code>render</code>, <code>rendered</code> and everything they hand the ViewModel to) and checks the interface against it:</p>
+<ul class="rules">
+  <li class="rule" id="VW-13"><a class="id" href="#VW-13">VW-13</a>A ViewModel interface is the smallest one its view needs, and the build fails when it is not. Every member must be used by the view, in its class or in the views it extends: a property it reads, a property it assigns, a method it calls or passes as a handler. A property the view only reads must be <code>readonly</code> (or a getter without a setter); a mutable one must be assigned by the view. A method is exempt from <code>readonly</code>. The view reaches the ViewModel as the first argument of <code>render</code> and <code>rendered</code>, and the build follows it through aliases (<code>const m = vm</code>), destructuring, <code>vm["name"]</code>, and every function it is passed to whose body it can read, in the class or another file. When the ViewModel goes to a function with no body, such as a library's, the members of the parameter type that function declares count as used and are not asked to be <code>readonly</code>. When the whole ViewModel goes somewhere it cannot follow (a template binding, a field, a spread, <code>vm[key]</code>, a function with no body that takes the whole interface) the checks are skipped for that view, since nothing more can be said about what it uses.</li>
+</ul>
+<details class="impl">
+  <summary>Under the hood: the usage data</summary>
+  <p>The plugin's analysis keeps what it found as <code>Analysis.viewModelUse</code>, one <code>ViewModelUse</code> per view element: the view, the interface's name, every member with its kind (<code>property</code> or <code>method</code>) and whether it is declared <code>readonly</code>, and the sorted names of the members the view <code>read</code>, <code>written</code> and <code>called</code> (a method that is passed on without being called is <code>read</code>), the ones <code>passed</code> to a function it could not read, the <code>unused</code> ones, the properties that are <code>mutableButOnlyRead</code>, and a <code>skipped</code> reason when the view could not be followed. A tool that draws the views and what each reads and writes can use it as it is.</p>
+</details>
+
 <h2 id="implementation">The implementation</h2>
 <p>The implementation is a class that <code>implements</code> the interface, in its own file. There is one implementation, so file and class take the interface's name; the interface is imported under another name. It gets its dependencies through its constructor and adapts the model to what the view needs.</p>
 <p class="file">src/todos/todo_list_view_model.ts</p>

@@ -8,7 +8,7 @@ export class ShelfView extends ViewElement<ShelfViewModel> {
   render(vm: ShelfViewModel) {
     return html`<h2 class="greeting">${vm.greeting}</h2>
       <p class="started">${vm.started}</p>
-      <ul>
+      <ul aria-label=${vm.title}>
         ${vm.names.map((name) => html`<li><x-shelf-row name=${name}></x-shelf-row></li>`)}
       </ul>`;
   }

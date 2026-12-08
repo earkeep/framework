@@ -11,7 +11,7 @@ Entry point: `earkeep-framework`. Docs: `services.html` and `lifecycle.html`.
 
 | Piece | Rule |
 |---|---|
-| ViewModel interface | Lives with the view. Display-ready fields and commands, nothing about data sources. |
+| ViewModel interface | Lives with the view. Display-ready fields and commands, nothing about data sources, and nothing the view does not use: the build checks it (VW-13). |
 | ViewModel implementation | A class that `implements` the interface. Constructor parameters are its dependencies, resolved by type (DI-1, DI-2). |
 | Model | Any class. Side effects only in `start()`, undone in `stop()`. |
 | Services file | `*.services.ts`: exports classes and functions only. Views never import it (DI-3). |

@@ -324,7 +324,7 @@ import type { AppViewModel } from "./types";
 import "./app_view";
 @container<[], []>()
 export class ShellApp extends ViewElement<AppViewModel> {
-  render(vm: AppViewModel) { return html\`<x-app></x-app>\`; }
+  render(vm: AppViewModel) { return html\`<x-app></x-app>\${vm.text}\`; }
 }`,
     });
     expect(message).toContain("ShellApp (src/shell_app.ts): Needs does not match what the view needs");
@@ -604,7 +604,7 @@ import "./app_view";
 import "./branch_view";
 @container<[], [RowViewModel]>()
 export class TreeView extends ViewElement<RowViewModel> {
-  render(vm: RowViewModel) { return html\`<x-branch></x-branch><x-item-row></x-item-row>\`; }
+  render(vm: RowViewModel) { return html\`<x-branch></x-branch><x-item-row></x-item-row>\${vm.text}\`; }
 }`,
       "src/branch_view.ts": `
 import { ViewElement, container, html } from "@earkeep/framework";
@@ -612,7 +612,7 @@ import type { RowViewModel } from "./types";
 import "./tree_view";
 @container<[], [RowViewModel]>()
 export class BranchView extends ViewElement<RowViewModel> {
-  render(vm: RowViewModel) { return html\`<x-tree></x-tree>\`; }
+  render(vm: RowViewModel) { return html\`<x-tree></x-tree>\${vm.text}\`; }
 }`,
     });
     expect(message).toBe("");
@@ -672,7 +672,7 @@ import type { AppViewModel, Backend } from "./types";
 import type { AppViewModelImpl } from "./models";
 @container<[AppViewModelImpl], [Backend]>()
 export class ShellView extends ViewElement<AppViewModel> {
-  render(vm: AppViewModel) { return html\`<x-app></x-app>\`; }
+  render(vm: AppViewModel) { return html\`<x-app></x-app>\${vm.text}\`; }
 }`,
     });
     expect(code).toContain(".then(([m]) => m)");

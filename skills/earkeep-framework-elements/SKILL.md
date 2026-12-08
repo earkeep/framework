@@ -79,6 +79,12 @@ Rules that save a debugging session:
 - Show something while the ViewModel loads with `renderLoading()` and `renderError(error)`; the nearest ancestor that defines them is used (VW-10, VW-11). Details in `views.html#loading`.
 - A view with a `Props`-taking ViewModel gets one ViewModel per element; inside `repeat` a row keeps it when moved (VW-7, VW-9).
 
+## The ViewModel interface is minimal
+
+- A ViewModel interface holds exactly what its view uses, and the build fails otherwise (VW-13, `views.html#minimal`): a member the view never touches is an error, remove it; a property the view only reads must be `readonly`; a property the view assigns (`vm.draft = …`) stays mutable; a method must be called or passed as a handler.
+- The view reaches the ViewModel through the first argument of `render` and `rendered`. Aliases, destructuring and helper functions that are handed `vm` are followed; handing the whole `vm` to a template binding, a field or a function with no body switches the check off for that view. Prefer passing what a helper needs (`vm.items`) over `vm`.
+- Take a member out of the implementation too when nothing else uses it; keep it when the model or another view does.
+
 ## Slots and shadow DOM
 
 Put `<slot>` and `<slot name="x">` in a light-DOM component; given children move into it, and fallback content shows when none are given (SL-1 to SL-4). `given(this, "actions")` returns what was given for a slot, to draw a wrapper only when needed. `static shadow = true` plus ``static styles = [css`…`]`` opts into a shadow root (SL-8). Read `composition.html` before using either.
