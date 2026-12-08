@@ -117,7 +117,7 @@ html`&lt;tr class=${classMap({ selected: vm.isSelected(row.id) })}&gt;…&lt;/tr
   get remaining() { return this.items.filter((t) =&gt; !t.done).length; }
   …
 }
-<span class="hl">TodoListViewModel = __ekObservable(TodoListViewModel, "…/todo_list_view_model", [], ["draft", "todos"]);</span>
+<span class="hl">TodoListViewModel = __ekObservable(TodoListViewModel, "…/todo_list_view_model#TodoListViewModel", [], ["draft", "todos"]);</span>
 <span class="c">//                                   class               token            readonly  fields</span></code></pre>
   <ul>
     <li><b>Fields.</b> <code>__ekObserve</code> runs at the end of the most derived constructor (<code>new.target</code>), so every field initializer has run. It replaces each field with an accessor on the instance whose value and subscriber set live in the accessor's closure. A readonly primitive is skipped (<a href="#RX-4">RX-4</a>). Because the instance is changed in place rather than wrapped, <code>this</code> stays real (<a href="#RX-5">RX-5</a>).</li>

@@ -131,22 +131,22 @@ pane.append(view);</code></pre>
 
 <details class="impl">
   <summary>Under the hood: what the plugin writes for a providing view</summary>
-  <p>The plugin reads each services file with the TypeScript compiler (constructor parameter types, function signatures, which interfaces each class implements) and writes what it found as data after the view class. The browser needs no type information:</p>
+  <p>The plugin reads each services file with the TypeScript compiler (constructor parameter types, function signatures, which interfaces each class implements) and writes what it found as data after the view class. The browser needs no type information. Each class, interface or function is named by a <b>token</b>, always <code>{package}/{module}#{Name}</code>: the nearest <code>package.json</code> name, the module's path in it without <code>src/</code> and the extension, and the declared name, also when it matches the file (<code>@earkeep/files/files_view_model#FilesViewModel</code>):</p>
 <pre><code>const __ekSpec_TodoApp = {
   imports: [() =&gt; import("/src/todo_app.services.ts")],   <span class="c">// loaded when the view connects</span>
   files: ["src/todo_app.services.ts"],                    <span class="c">// for preloading after a server render</span>
   members: [
     {
-      token: "…/todos/todo_list_view_model",
-      provides: ["…/todos/todo_list_view_model", "…/todos/todo_list#TodoListViewModel"],   <span class="c">// itself and its interface</span>
+      token: "…/todos/todo_list_view_model#TodoListViewModel",
+      provides: ["…/todos/todo_list_view_model#TodoListViewModel", "…/todos/todo_list#TodoListViewModel"],   <span class="c">// itself and its interface</span>
       kind: "class", module: 0, name: "TodoListViewModel",
-      deps: [{ kind: "token", token: "…/todos/todo_model" }],
+      deps: [{ kind: "token", token: "…/todos/todo_model#TodoModel" }],
     },
     {
-      token: "…/todos/todo_item_view_model",
+      token: "…/todos/todo_item_view_model#TodoItemViewModel",
       deps: [
         { kind: "props", token: "…/todos/todo_item#TodoItemProps" },
-        { kind: "token", token: "…/todos/todo_model" },
+        { kind: "token", token: "…/todos/todo_model#TodoModel" },
       ], …
     },
     …

@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { existsSync, readFileSync, globSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
 import { analyzeServices, declareComponents, type Declared, type ServicesAnalysis, type ServicesContext } from "./services.ts";
 
@@ -83,9 +83,6 @@ const kebab = (name: string) =>
 const posix = (p: string) => p.split(sep).join("/");
 const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.ts$/.test(file) && !/[\\/]testing[\\/]/.test(file);
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
-
-/** `TodoListViewModel` as `todo_list_view_model`: the file name the app convention gives a class. */
-const snakeCase = (name: string) => name.replace(/(?<=[a-z0-9])([A-Z])/g, "_$1").toLowerCase();
 
 export class Project {
   // Plain fields, not parameter properties: Vite loads this plugin with
@@ -229,7 +226,7 @@ export class Project {
 
   tokenFor(file: string, name: string): string {
     const key = this.fileKey(file);
-    return key === "global" ? `global#${name}` : [name, snakeCase(name)].includes(basename(key)) ? key : `${key}#${name}`;
+    return `${key}#${name}`;
   }
 
   // Symbols and types.

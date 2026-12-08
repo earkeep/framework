@@ -50,7 +50,7 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
     if (!this.#restored) this.items = await this.api.list(signal);
   }
 }</code></pre>
-<pre><code>&lt;script type="application/json" id="earkeep-state"&gt;{"x-todo-app[0]::…/todos/todo_model": {"items": […]}}&lt;/script&gt;</code></pre>
+<pre><code>&lt;script type="application/json" id="earkeep-state"&gt;{"x-todo-app[0]::…/todos/todo_model#TodoModel": {"items": […]}}&lt;/script&gt;</code></pre>
 <ul class="rules">
   <li class="rule" id="SSR-5"><a class="id" href="#SSR-5">SSR-5</a>After a server render, the <code>snapshot()</code> of every built service that has one is written as JSON into <code>&lt;script id="earkeep-state"&gt;</code>, keyed by its overlay's path in the element tree and its token.</li>
   <li class="rule" id="SSR-6"><a class="id" href="#SSR-6">SSR-6</a>In the browser, a service with state under its key gets <code>restore(state)</code> right after it is built, before its <code>start()</code>. <code>start()</code> still runs, so listeners and sockets are set up; it skips what was restored.</li>

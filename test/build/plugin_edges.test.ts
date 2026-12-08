@@ -72,7 +72,9 @@ export class HelloAppViewModel implements ViewModel {
   error = new AppError();
 }`,
     });
-    expect(code).toMatch(/__ekObservable\(HelloAppViewModel, "HelloAppViewModel", \["first", ?"quoted"\](, \[[^\]]*\])?\)/);
+    expect(code).toMatch(
+      /__ekObservable\(HelloAppViewModel, "HelloAppViewModel#HelloAppViewModel", \["first", ?"quoted"\](, \[[^\]]*\])?\)/,
+    );
     expect(code).not.toMatch(/__ekObservable\(AppError/);
   });
 
