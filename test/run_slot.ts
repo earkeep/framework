@@ -81,40 +81,47 @@ const alive = (pid: number) => {
   }
 };
 
-/** When the process started, as the system prints it (in one locale and zone, whoever asks: a shell, cron and a git
- * hook differ in both); nothing where that cannot be read (Windows). */
-export function startOf(pid: number): string | undefined {
+/** What the system says of a process: when it started (in one locale and zone, whoever asks: a shell, cron and a git
+ * hook differ in both) and whether it is a zombie, a process that was killed but not yet reaped by its parent, which
+ * still answers `kill -0`. Nothing where that cannot be read (Windows, a vanished process). */
+function inspect(pid: number): { start?: string; zombie: boolean } | undefined {
   if (process.platform === "win32") return undefined;
   try {
     // Linux: the start in ticks since boot never changes, where `ps` derives a date from the wall clock, which a
-    // time sync moves by a second over a long run. Field 22, counted after the command's closing parenthesis.
+    // time sync moves by a second over a long run. State is field 3, start field 22, counted after the command's
+    // closing parenthesis.
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    if (fields[19]) return `ticks ${fields[19]}`;
+    if (fields[19]) return { start: `ticks ${fields[19]}`, zombie: fields[0] === "Z" };
   } catch {
     // No /proc: ask ps.
   }
   try {
-    return (
-      execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-      }).trim() || undefined
-    );
+    const out = execFileSync("ps", ["-o", "stat=,lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    }).trim();
+    const [state, ...start] = out.split(/\s+/);
+    return out ? { start: start.join(" ") || undefined, zombie: state.startsWith("Z") } : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Whether the process that wrote this is still the one running: its pid is alive, and has the start time it had
- * then (a pid reused after a kill does not). Without a start time on either side, the pid alone decides. */
+/** When the process started, as `inspect` reads it. */
+export const startOf = (pid: number) => inspect(pid)?.start;
+
+/** Whether the process that wrote this is still the one running: its pid is alive, is not a zombie, and has the
+ * start time it had then (a pid reused after a kill does not). Without a start time on either side, the pid alone
+ * decides. */
 export function live(holder: Holder): boolean {
   if (!alive(holder.pid)) return false;
   // Without a start time (Windows) a reused pid cannot be told apart: a run is taken to be over after six hours.
   if (holder.start === undefined && Date.now() - holder.since > 6 * 3_600_000) return false;
-  const now = holder.start === undefined ? undefined : startOf(holder.pid);
-  return now === undefined || now === holder.start;
+  const now = inspect(holder.pid);
+  if (now?.zombie) return false;
+  return holder.start === undefined || now?.start === undefined || now.start === holder.start;
 }
 
 const readText = (file: string) => {
@@ -247,7 +254,8 @@ export async function acquire(options: SlotOptions): Promise<() => void> {
       const waited = Date.now() - me.since;
       if (!toldAt || Date.now() - toldAt >= tellMs) {
         toldAt = Date.now();
-        const holders = files.map((f) => read(f)).filter((h) => h !== undefined);
+        // A holder that is gone is no one to stop: the blocker is then the unreadable slot or the head of the queue.
+        const holders = files.map((f) => read(f)).filter((h): h is Holder => h !== undefined && live(h));
         const unreadable = files.filter((f) => existsSync(f) && !read(f));
         // Who holds the slot, and who is queued before this run: the first of those is stuck when the holders are gone.
         const who = [
@@ -257,11 +265,11 @@ export async function acquire(options: SlotOptions): Promise<() => void> {
         ];
         // Who to stop: a holder; failing that the unreadable slot is the blocker; failing that the first waiter, stuck.
         const stop = holders.length
-          ? `kill ${holders.map((h) => h.pid).join(" ")}`
+          ? `kill -9 ${holders.map((h) => h.pid).join(" ")}`
           : unreadable.length
             ? `remove ${unreadable.join(" ")}`
             : waiting.length
-              ? `kill ${waiting[0].pid}`
+              ? `kill -9 ${waiting[0].pid}`
               : "";
         log(
           waited > warnMs

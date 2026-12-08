@@ -175,7 +175,7 @@ describe("the test slot", () => {
     await pause(400);
     expect(got).toBe(false);
     expect(log.at(-1)).toMatch(
-      new RegExp(`Still waiting for another test run after [\\s\\S]*kill ${process.pid}[\\s\\S]*never goes ahead without a slot`),
+      new RegExp(`Still waiting for another test run after [\\s\\S]*kill -9 ${process.pid}[\\s\\S]*never goes ahead without a slot`),
     );
     rmSync(slot);
     await waiting;
@@ -245,7 +245,22 @@ describe("the test slot", () => {
     const waiting = take(o);
     await pause(200);
     // No slot is held, so the first waiter is the one that is stuck.
-    expect(log.at(-1)).toContain(`(kill ${process.pid}); this run never goes ahead`);
+    expect(log.at(-1)).toContain(`(kill -9 ${process.pid}); this run never goes ahead`);
+    rmSync(head);
+    await waiting;
+  });
+
+  it("does not tell to stop a holder that is gone: the stuck head of the queue is the blocker", async () => {
+    const { o, log } = options({ tellMs: 50, warnMs: 0 });
+    const gone = deadPid();
+    writeFileSync(join(o.dir, "slot-0"), holder(gone));
+    // The waiter at the head is alive but not polling (stopped), so nobody takes the dead holder's slot over.
+    const head = join(o.dir, "ticket-000000000000001-0000000001-000000");
+    writeFileSync(head, holder(process.pid, { command: "stopped" }));
+    const waiting = take(o);
+    await pause(200);
+    expect(log.at(-1)).toContain(`(kill -9 ${process.pid}); this run never goes ahead`);
+    expect(log.at(-1)).not.toContain(`kill -9 ${gone}`);
     rmSync(head);
     await waiting;
   });
