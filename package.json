@@ -13,7 +13,8 @@
     "./chrome": "./src/server/chrome.ts",
     "./internal": "./src/internal.ts",
     "./vite": "./src/vite/index.ts",
-    "./gallery_ui": "./src/gallery_ui.ts"
+    "./gallery_ui": "./src/gallery_ui.ts",
+    "./graph_ui": "./src/graph_ui.ts"
   },
   "scripts": {
     "test": "vitest run",

@@ -67,7 +67,7 @@ describe.runIf(inBrowser)("gallery edges", () => {
       { file: "src/Edge.stories.ts", module: stories, order: ["default", "Badge", "Padded", "Broken", "Thrown", "Named", "Labelless"] },
     ]);
     history.replaceState(null, "", route);
-    gallery = startGallery({ route, picks: {}, annotations: true });
+    gallery = startGallery({ route, picks: {}, annotations: true, graph: "/__graph" });
     await gallery.show();
   });
 
@@ -80,6 +80,7 @@ describe.runIf(inBrowser)("gallery edges", () => {
 
   it("does nothing to the view before a canvas is shown, and steps from the index to the first canvas", async () => {
     expect($(".ek-index h1").textContent).toBe("Gallery");
+    expect($(".ek-graph-link a").getAttribute("href")).toBe("/__graph");
     gallery.applyView();
     gallery.fit();
     expect(gallery.view).toEqual({ x: 0, y: 0, z: 1 });

@@ -8,6 +8,7 @@ import { boundHandler } from "./bind.ts";
 import { planMarkup } from "./plan.ts";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
+import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
 import { Project, type Analysis, type ClassInfo, type DepSpec } from "./analyze.ts";
 import {
@@ -58,6 +59,9 @@ export interface EarkeepOptions {
         picks?: Record<string, string[]>;
         annotations?: string;
       };
+  /** The graph page of views, ViewModels and services (default "/__graph", on whenever the gallery is on, which links
+   * to it). Set it to serve the page without the gallery, as an app's own gallery does, or to false to switch it off. */
+  graph?: false | { route?: string };
 }
 
 const REGISTRY = "virtual:earkeep/registry";
@@ -92,6 +96,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           picks: options.gallery?.picks ?? { theme: ["light", "dark"] },
           annotations: options.gallery?.annotations ?? ".earkeep",
         };
+  const graphRoute =
+    options.graph === false || (options.graph === undefined && !gallery)
+      ? null
+      : { route: options.graph?.route ?? "/__graph", gallery: gallery?.route ?? null };
   let store: AnnotationStore | null = null;
   const serverRender = options.serverRender ?? true;
   /** The generated declarations, written when they change. */
@@ -174,6 +182,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       };
       server.watcher.on("add", sourcesChanged);
       server.watcher.on("unlink", sourcesChanged);
+      if (graphRoute) serveGraph(server, graphRoute, () => get().analysis(), config.root);
       if (gallery) {
         store = new AnnotationStore(config.root, gallery.annotations);
         server.watcher.add(store.dir);
@@ -216,6 +225,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (id === REGISTRY || id === REGISTRY_URL) return RESOLVED_REGISTRY;
       if (id === STORIES) return RESOLVED_STORIES;
       if (id === GALLERY) return RESOLVED_GALLERY;
+      if (id === GRAPH_MODULE) return RESOLVED_GRAPH_MODULE;
       if (id === ELEMENTS) return RESOLVED_ELEMENTS;
       if (id === MANIFEST) return RESOLVED_MANIFEST;
       return null;
@@ -236,13 +246,14 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         return [...files].map((f) => `import ${JSON.stringify(f)};`).join("\n");
       }
       if (id === RESOLVED_STORIES) return storiesModule(get().analysis(), config.command === "serve");
+      if (id === RESOLVED_GRAPH_MODULE && graphRoute) return graphModule(graphRoute);
       if (id === RESOLVED_GALLERY && gallery) {
         return [
           `import "${REGISTRY}";`,
           `import "${ELEMENTS}";`,
           `import "${STORIES}";`,
           `import { startGallery } from "@earkeep/framework/gallery_ui";`,
-          `startGallery(${JSON.stringify({ route: gallery.route, picks: gallery.picks, annotations: true })});`,
+          `startGallery(${JSON.stringify({ route: gallery.route, picks: gallery.picks, annotations: true, graph: graphRoute?.route ?? null })});`,
         ].join("\n");
       }
       return null;
@@ -302,6 +313,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       const file = filePath(ctx.file);
       project.changed(file);
       if (!file.endsWith(".ts") || !project.includes(file)) return;
+      if (graphRoute) ctx.server.ws.send({ type: "custom", event: GRAPH_EVENT });
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
       const next = wiringSignature(a);

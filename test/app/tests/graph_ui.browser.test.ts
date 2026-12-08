@@ -1,0 +1,677 @@
+/**
+ * The graph page (src/graph_ui.ts) driven in this test's page, over a graph written by hand: what is drawn, the
+ * selection and its details, and the pointer, wheel and key input that pan and zoom it. Layout and hit testing need a
+ * real browser, so these run only in the browser project; test/build/graph_page.test.ts covers the page end to end
+ * through the Vite plugin.
+ */
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import type { GraphData } from "../../../src/graph.ts";
+import { edgePath, groupOf, startGraph, type GraphPage } from "../../../src/graph_ui.ts";
+
+const inBrowser = !navigator.userAgent.includes("HappyDOM");
+
+const graph: GraphData = {
+  dir: "/work/app",
+  root: "app",
+  errors: ["App: something is off"],
+  nodes: [
+    { id: "app", kind: "view", name: "AppView", tag: "x-app", file: "src/app_view.ts", line: 7 },
+    {
+      id: "row",
+      kind: "view",
+      name: "RowView",
+      tag: "x-row",
+      file: "src/row_view.ts",
+      line: 3,
+      escaped: "src/row_view.ts:9 hands vm to a library",
+    },
+    { id: "badge", kind: "ui", name: "Badge", tag: "x-badge", props: { label: "string", count: "number" } },
+    { id: "lonely", kind: "view", name: "LonelyView", tag: "x-lonely" },
+    {
+      id: "AppVM",
+      kind: "viewmodel",
+      name: "AppViewModel",
+      members: [
+        { name: "text", kind: "property", readonly: true, readBy: ["app"], writtenBy: [], calledBy: [], passedBy: [] },
+        { name: "draft", kind: "property", readonly: false, readBy: ["app"], writtenBy: ["app"], calledBy: [], passedBy: [] },
+        { name: "save", kind: "method", readonly: false, readBy: [], writtenBy: [], calledBy: ["app"], passedBy: [] },
+        { name: "blob", kind: "property", readonly: false, readBy: [], writtenBy: [], calledBy: [], passedBy: ["app", "gone"] },
+      ],
+    },
+    { id: "Impl", kind: "service", name: "AppViewModelImpl", file: "src/models.ts", line: 12 },
+    { id: "Store", kind: "service", name: "makeStore", fn: true, eager: true, file: "src/models.ts" },
+    { id: "Backend", kind: "boundary", name: "Backend" },
+    { id: "Iface", kind: "interface", name: "Clock" },
+  ],
+  edges: [
+    { from: "app", to: "row", kind: "renders" },
+    { from: "row", to: "badge", kind: "renders" },
+    { from: "app", to: "AppVM", kind: "uses", read: ["draft", "text"], written: ["draft"], called: ["save"], passed: ["blob"] },
+    { from: "app", to: "Impl", kind: "provides" },
+    { from: "Impl", to: "AppVM", kind: "implements" },
+    { from: "Impl", to: "Store", kind: "depends" },
+    { from: "Impl", to: "Backend", kind: "depends" },
+    { from: "Impl", to: "Iface", kind: "depends", mode: "lazy" },
+    { from: "Store", to: "Iface", kind: "implements" },
+  ],
+};
+
+describe("the group an edge is drawn in", () => {
+  it("separates a use that writes, and a dependency that is taken late", () => {
+    expect(groupOf({ from: "a", to: "b", kind: "uses" })).toBe("uses");
+    expect(groupOf({ from: "a", to: "b", kind: "uses", written: [] })).toBe("uses");
+    expect(groupOf({ from: "a", to: "b", kind: "uses", written: ["x"] })).toBe("uses-write");
+    expect(groupOf({ from: "a", to: "b", kind: "depends" })).toBe("depends");
+    expect(groupOf({ from: "a", to: "b", kind: "depends", mode: "lazy" })).toBe("depends-late");
+    expect(groupOf({ from: "a", to: "b", kind: "renders" })).toBe("renders");
+  });
+});
+
+describe("the curve of an edge", () => {
+  const box = (x: number, y: number) => ({ x, y, w: 100, h: 28 });
+
+  it("goes down from the bottom of the upper box to the top of the lower one", () => {
+    expect(edgePath(box(0, 0), box(200, 72))).toBe("M50 28C50 50 250 50 250 72");
+  });
+
+  it("goes up from the top of the lower box when the edge points back", () => {
+    expect(edgePath(box(0, 72), box(200, 0))).toBe("M50 72C50 50 250 50 250 28");
+  });
+
+  it("goes sideways between boxes on one layer, to the right or to the left", () => {
+    expect(edgePath(box(0, 0), box(300, 0))).toBe("M100 14C200 14 200 14 300 14");
+    expect(edgePath(box(300, 0), box(0, 0))).toBe("M300 14C200 14 200 14 100 14");
+  });
+});
+
+describe.runIf(inBrowser)("the graph page", () => {
+  const url = location.href;
+  let page: GraphPage;
+  const hot = new Map<string, () => void>();
+  let body: GraphData | (() => Response) = graph;
+
+  const start = async (query = "", config: { gallery: string | null } = { gallery: "/__gallery" }) => {
+    history.replaceState(null, "", `${location.pathname}${query}`);
+    page = startGraph({ data: "/graph.json", ...config }, { on: (event, cb) => void hot.set(event, cb) });
+    await vi.waitFor(() => expect(page.nodeEls.size || page.viewport.querySelector(".eg-empty")).toBeTruthy());
+    return page;
+  };
+  const node = (id: string) => page.nodeEls.get(id)!;
+  const centre = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    return { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+  };
+  const pointer = (type: string, target: Element, init: PointerEventInit = {}) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...init }));
+  const click = (target: Element) => {
+    pointer("pointerdown", target, centre(target));
+    pointer("pointerup", target, centre(target));
+  };
+  const key = (k: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
+  const wheel = (init: WheelEventInit) => {
+    const at = page.viewport.getBoundingClientRect();
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: at.left + 200, clientY: at.top + 150, ...init });
+    page.viewport.dispatchEvent(event);
+    return event;
+  };
+  const details = () => page.details.textContent!;
+
+  beforeEach(() => {
+    body = graph;
+    vi.stubGlobal("fetch", async () => (typeof body === "function" ? body() : new Response(JSON.stringify(body))));
+  });
+  afterEach(() => {
+    page?.dispose();
+    document.getElementById("earkeep-graph-style")?.remove();
+    hot.clear();
+    vi.unstubAllGlobals();
+    history.replaceState(null, "", url);
+  });
+
+  describe("what is drawn", () => {
+    it("draws a box for every node and counts nodes and edges", async () => {
+      await start();
+      expect([...page.root.querySelectorAll(".eg-node text")].map((t) => t.textContent)).toEqual(graph.nodes.map((n) => n.name));
+      expect(page.count.textContent).toBe("9 nodes, 9 edges");
+      // One path per kind of edge, however many edges.
+      expect(page.edgeLayer.querySelectorAll("path")).toHaveLength(7);
+      expect(page.edgeLayer.querySelector(".eg-e-renders")!.getAttribute("d")!.match(/M/g)).toHaveLength(2);
+      expect(page.edgeLayer.querySelector(".eg-e-uses-write")!.getAttribute("d")!.match(/M/g)).toHaveLength(1);
+      expect(page.edgeLayer.querySelector(".eg-e-depends-late")!.getAttribute("d")!.match(/M/g)).toHaveLength(1);
+    });
+
+    it("is fitted to the window with every box in it", async () => {
+      await start();
+      const view = page.viewport.getBoundingClientRect();
+      for (const box of page.nodeEls.values()) {
+        const r = box.getBoundingClientRect();
+        expect(r.left).toBeGreaterThanOrEqual(view.left);
+        expect(r.right).toBeLessThanOrEqual(view.right);
+        expect(r.top).toBeGreaterThanOrEqual(view.top);
+        expect(r.bottom).toBeLessThanOrEqual(view.bottom);
+      }
+    });
+
+    it("lists the scopes: everything, and each view nothing renders, the biggest first", async () => {
+      await start();
+      expect([...page.scopeSelect.options].map((o) => o.textContent)).toEqual(["Everything (9 nodes)", "AppView (8)", "LonelyView (1)"]);
+    });
+
+    it("links back to the gallery when there is one, and says so when the graph holds build problems", async () => {
+      await start();
+      expect(page.root.querySelector<HTMLAnchorElement>(".eg-home")!.getAttribute("href")).toBe("/__gallery");
+      expect(page.problems.textContent).toBe("1 build problem");
+      expect(page.problems.title).toBe("App: something is off");
+      page.dispose();
+      body = { ...graph, errors: ["a", "b"] };
+      await start("", { gallery: null });
+      expect(page.root.querySelector(".eg-home")).toBeNull();
+      expect(page.problems.textContent).toBe("2 build problems");
+    });
+
+    it("leaves the problems empty for a clean graph", async () => {
+      body = { ...graph, errors: [] };
+      await start();
+      expect(page.problems.textContent).toBe("");
+    });
+
+    it("says so when the request fails, where it can be seen, once, and takes the message away when the graph comes", async () => {
+      body = () => {
+        throw new Error("offline");
+      };
+      await start();
+      expect(page.viewport.querySelector(".eg-empty")!.textContent).toBe("The graph could not be loaded (offline).");
+      const message = page.viewport.querySelector(".eg-empty")!.getBoundingClientRect();
+      const view = page.viewport.getBoundingClientRect();
+      expect(message.top).toBeGreaterThanOrEqual(view.top);
+      expect(message.bottom).toBeLessThanOrEqual(view.bottom);
+      await page.load(false);
+      expect(page.viewport.querySelectorAll(".eg-empty")).toHaveLength(1);
+      body = graph;
+      await page.load(false);
+      expect(page.viewport.querySelector(".eg-empty")).toBeNull();
+      expect(page.nodeEls.size).toBe(9);
+    });
+
+    it("keeps the newest graph when an older answer arrives last", async () => {
+      await start();
+      const answers: ((r: Response) => void)[] = [];
+      vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => answers.push(resolve)));
+      const older = page.load(false);
+      const newer = page.load(false);
+      answers[1](new Response(JSON.stringify({ ...graph, nodes: [...graph.nodes, { id: "new", kind: "view", name: "NewView" }] })));
+      await newer;
+      answers[0](new Response(JSON.stringify(graph)));
+      await older;
+      expect(page.nodeEls.has("new")).toBe(true);
+    });
+
+    it("says nothing of an older request that fails after a newer one answered", async () => {
+      await start();
+      const answers: { ok(r: Response): void; fail(e: Error): void }[] = [];
+      vi.stubGlobal("fetch", () => new Promise<Response>((ok, fail) => answers.push({ ok, fail })));
+      const older = page.load(false);
+      const newer = page.load(false);
+      answers[1].ok(new Response(JSON.stringify(graph)));
+      await newer;
+      answers[0].fail(new Error("late"));
+      await older;
+      expect(page.viewport.querySelector(".eg-empty")).toBeNull();
+    });
+
+    it("says why when the graph cannot be loaded", async () => {
+      body = () => new Response("nope", { status: 500 });
+      await start();
+      expect(page.viewport.querySelector(".eg-empty")!.textContent).toBe("The graph could not be loaded (500).");
+    });
+  });
+
+  describe("selecting", () => {
+    it("lights the box and its neighbours and dims the rest, with the edges of the box on top", async () => {
+      await start();
+      click(node("Impl").querySelector("rect")!);
+      expect(page.selected).toBe("Impl");
+      const state = (id: string) => [...node(id).classList].filter((c) => /^eg-(selected|near|dim)$/.test(c));
+      expect(state("Impl")).toEqual(["eg-selected"]);
+      for (const id of ["app", "AppVM", "Store", "Backend", "Iface"]) expect(state(id)).toEqual(["eg-near"]);
+      for (const id of ["row", "badge", "lonely"]) expect(state(id)).toEqual(["eg-dim"]);
+      expect(page.hotLayer.querySelectorAll("path")).toHaveLength(5);
+      expect(page.edgeLayer.classList.contains("eg-faded")).toBe(true);
+    });
+
+    it("shows what the box is, where it is, and the neighbours as links", async () => {
+      await start();
+      click(node("app").querySelector("rect")!);
+      expect(details()).toContain("AppView");
+      expect(details()).toContain("<x-app>");
+      expect(page.details.querySelector("a")!.getAttribute("href")).toBe("vscode://file//work/app/src/app_view.ts:7");
+      expect(page.details.querySelector("a")!.textContent).toBe("src/app_view.ts:7");
+      expect(details()).toContain("Renders");
+      expect(details()).toContain("reads draft, text · writes draft · calls save · passes blob");
+      expect(details()).toContain("Provides");
+      expect(page.root.classList.contains("eg-has-details")).toBe(true);
+    });
+
+    it("lists a view model's members marked read, written, called or handed on, and who implements it", async () => {
+      await start();
+      click(node("AppVM").querySelector("rect")!);
+      const rows = [...page.details.querySelectorAll("section:first-of-type li")].map((li) => li.textContent);
+      expect(rows).toEqual(["text readonlyR", "draftRW", "saveC", "blob?"]);
+      const marks = [...page.details.querySelectorAll<HTMLElement>(".eg-mark")].map((m) => m.title);
+      expect(marks).toContain("written by AppView");
+      expect(marks).toContain("handed on by AppView, gone");
+      expect(details()).toContain("Used by");
+      expect(details()).toContain("Implemented by");
+    });
+
+    it("shows props, a note when a view could not be followed, and a file without a line", async () => {
+      await start();
+      click(node("badge").querySelector("rect")!);
+      expect(details()).toContain("label string");
+      expect(details()).toContain("count number");
+      click(node("row").querySelector("rect")!);
+      expect(details()).toContain("could not be followed: src/row_view.ts:9 hands vm to a library");
+      expect(page.details.querySelector("a")!.textContent).toBe("src/row_view.ts:3");
+      click(node("Store").querySelector("rect")!);
+      expect(page.details.querySelector("a")!.textContent).toBe("src/models.ts");
+    });
+
+    it("marks how a dependency is taken", async () => {
+      await start();
+      click(node("Impl").querySelector("rect")!);
+      expect(details()).toContain("Clock (lazy)");
+    });
+
+    it("goes to a neighbour from its link in the details, and centres it", async () => {
+      await start();
+      click(node("app").querySelector("rect")!);
+      page.details.querySelector<HTMLElement>('.eg-link[data-id="Impl"]')!.click();
+      expect(page.selected).toBe("Impl");
+      const view = page.viewport.getBoundingClientRect();
+      const at = centre(node("Impl"));
+      expect(Math.abs(at.clientX - (view.left + view.width / 2))).toBeLessThan(2);
+      expect(Math.abs(at.clientY - (view.top + view.height / 2))).toBeLessThan(2);
+    });
+
+    it("selects the box a press began on when the release reports the viewport, as a captured pointer does", async () => {
+      await start();
+      const rect = node("row").querySelector("rect")!;
+      pointer("pointerdown", rect, centre(rect));
+      pointer("pointerup", page.viewport, centre(rect));
+      expect(page.selected).toBe("row");
+    });
+
+    it("clears on a click on the background, and does not select after a drag", async () => {
+      await start();
+      click(node("app").querySelector("rect")!);
+      click(page.canvas);
+      expect(page.selected).toBeNull();
+      expect(page.details.childElementCount).toBe(0);
+      expect(page.root.classList.contains("eg-has-details")).toBe(false);
+      expect(page.hotLayer.childElementCount).toBe(0);
+      const rect = node("row").querySelector("rect")!;
+      pointer("pointerdown", rect, centre(rect));
+      pointer("pointermove", rect, { clientX: centre(rect).clientX + 40, clientY: centre(rect).clientY });
+      pointer("pointerup", rect, centre(rect));
+      expect(page.selected).toBeNull();
+    });
+
+    it("zooms to the neighbourhood on a double-click, and does nothing on the background", async () => {
+      await start();
+      const before = { ...page.cam };
+      click(page.canvas);
+      page.viewport.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      expect(page.cam).toEqual(before);
+      click(node("row").querySelector("rect")!);
+      // The pointer is captured by the viewport, which is then the target of the double-click.
+      page.viewport.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      expect(page.selected).toBe("row");
+      expect(page.cam.k).toBeGreaterThan(before.k);
+    });
+  });
+
+  describe("the camera", () => {
+    it("zooms with the wheel around the cursor", async () => {
+      await start();
+      const view = page.viewport.getBoundingClientRect();
+      const at = { x: 200, y: 150 };
+      const world = { x: (at.x - page.cam.x) / page.cam.k, y: (at.y - page.cam.y) / page.cam.k };
+      const k = page.cam.k;
+      expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(true);
+      expect(page.cam.k).toBeGreaterThan(k);
+      expect(world.x * page.cam.k + page.cam.x).toBeCloseTo(at.x, 3);
+      expect(world.y * page.cam.k + page.cam.y).toBeCloseTo(at.y, 3);
+      expect(page.world.getAttribute("transform")).toContain(`scale(${page.cam.k})`);
+      expect(page.zoomLabel.textContent).toBe(`${Math.round(page.cam.k * 100)}%`);
+      expect(view.width).toBeGreaterThan(0);
+    });
+
+    it("zooms faster on a pinch gesture, zooms out, and stops at the limits", async () => {
+      await start();
+      const k = page.cam.k;
+      wheel({ deltaY: 10, ctrlKey: true });
+      const pinched = page.cam.k;
+      expect(pinched).toBeLessThan(k);
+      wheel({ deltaY: -1_000_000 });
+      expect(page.cam.k).toBe(4);
+      wheel({ deltaY: 1_000_000 });
+      expect(page.cam.k).toBe(0.02);
+    });
+
+    it("hides the names when too far out to read them", async () => {
+      await start();
+      wheel({ deltaY: 1_000_000 });
+      expect(page.canvas.classList.contains("eg-far")).toBe(true);
+      expect(getComputedStyle(node("app").querySelector("text")!).display).toBe("none");
+      page.fit(null);
+      expect(page.canvas.classList.contains("eg-far")).toBe(false);
+    });
+
+    it("pans with Shift and the wheel", async () => {
+      await start();
+      const { x } = page.cam;
+      wheel({ deltaY: 30, shiftKey: true });
+      expect(page.cam.x).toBe(x - 30);
+      wheel({ deltaX: 12, deltaY: 30, shiftKey: true });
+      expect(page.cam.x).toBe(x - 42);
+    });
+
+    it("pans by dragging, and ignores other buttons and moves of a pointer that is not down", async () => {
+      await start();
+      const { x, y } = page.cam;
+      pointer("pointermove", page.canvas, { clientX: 100, clientY: 100 });
+      pointer("pointerdown", page.canvas, { clientX: 100, clientY: 100, button: 2 });
+      pointer("pointermove", page.canvas, { clientX: 140, clientY: 100 });
+      expect(page.cam).toMatchObject({ x, y });
+      pointer("pointerdown", page.canvas, { clientX: 100, clientY: 100 });
+      // A twitch under three pixels is a click, not a drag.
+      pointer("pointermove", page.canvas, { clientX: 101, clientY: 101 });
+      expect(page.cam).toMatchObject({ x, y });
+      pointer("pointermove", page.canvas, { clientX: 140, clientY: 130 });
+      expect(page.cam).toMatchObject({ x: x + 40, y: y + 30 });
+      pointer("pointermove", page.canvas, { clientX: 150, clientY: 130 });
+      expect(page.cam).toMatchObject({ x: x + 50, y: y + 30 });
+      pointer("pointercancel", page.canvas);
+      expect(page.pointers.size).toBe(0);
+      pointer("pointerup", page.canvas);
+    });
+
+    it("pinches with two pointers: their distance zooms and their middle pans", async () => {
+      await start();
+      const k = page.cam.k;
+      pointer("pointerdown", page.canvas, { pointerId: 1, clientX: 200, clientY: 200 });
+      pointer("pointerdown", page.canvas, { pointerId: 2, clientX: 300, clientY: 200 });
+      pointer("pointermove", page.canvas, { pointerId: 2, clientX: 400, clientY: 200 });
+      expect(page.cam.k).toBeCloseTo(k * 2, 5);
+      pointer("pointerup", page.canvas, { pointerId: 2 });
+      pointer("pointerup", page.canvas, { pointerId: 1 });
+      expect(page.selected).toBeNull();
+      expect(page.pointers.size).toBe(0);
+    });
+
+    it("fits a set of boxes, and nothing when none is shown", async () => {
+      await start();
+      page.fit(new Set(["badge"]));
+      expect(page.cam.k).toBe(1.2);
+      const { cam } = page;
+      page.fit(new Set(["nobody"]));
+      expect(page.cam).toEqual(cam);
+    });
+  });
+
+  describe("the keys", () => {
+    it("zooms with + = - and resets with 0, and fits with 1 and F", async () => {
+      await start();
+      page.fit(null);
+      const fitted = page.cam.k;
+      key("+");
+      expect(page.cam.k).toBeCloseTo(fitted * 1.4, 5);
+      key("=");
+      key("-");
+      expect(page.cam.k).toBeCloseTo(fitted * 1.4, 5);
+      key("0");
+      expect(page.cam.k).toBe(1);
+      key("1");
+      expect(page.cam.k).toBeCloseTo(fitted, 5);
+      click(node("row").querySelector("rect")!);
+      key("f");
+      expect(page.cam.k).toBeGreaterThan(fitted);
+      page.select(null);
+      key("f");
+      expect(page.cam.k).toBeCloseTo(fitted, 5);
+    });
+
+    it("pans with the arrows, further with Shift", async () => {
+      await start();
+      const { x, y } = page.cam;
+      key("ArrowLeft");
+      key("ArrowUp", { shiftKey: true });
+      expect(page.cam).toMatchObject({ x: x + 50, y: y + 200 });
+      key("ArrowRight");
+      key("ArrowDown", { shiftKey: true });
+      expect(page.cam.x).toBeCloseTo(x, 5);
+      expect(page.cam.y).toBeCloseTo(y, 5);
+    });
+
+    it("takes a capital letter as the small one, and a pinch that starts on one point as no zoom", async () => {
+      await start();
+      page.select("row");
+      const { k } = page.cam;
+      key("F");
+      expect(page.cam.k).not.toBe(k);
+      const kept = { ...page.cam };
+      pointer("pointerdown", page.canvas, { pointerId: 1, clientX: 200, clientY: 200 });
+      pointer("pointerdown", page.canvas, { pointerId: 2, clientX: 200, clientY: 200 });
+      pointer("pointermove", page.canvas, { pointerId: 2, clientX: 300, clientY: 200 });
+      expect(page.cam.k).toBe(kept.k);
+      expect(Number.isFinite(page.cam.x)).toBe(true);
+      pointer("pointerup", page.canvas, { pointerId: 2 });
+      pointer("pointerup", page.canvas, { pointerId: 1 });
+    });
+
+    it("goes on when the browser refuses to change the address", async () => {
+      await start();
+      const refuse = vi.spyOn(history, "replaceState").mockImplementation(() => {
+        throw new Error("SecurityError");
+      });
+      page.select("row");
+      refuse.mockRestore();
+      expect(page.selected).toBe("row");
+    });
+
+    it("leaves modified keys and others to the browser", async () => {
+      await start();
+      const { k } = page.cam;
+      expect(key("+", { metaKey: true })).toBe(true);
+      expect(key("x")).toBe(true);
+      expect(page.cam.k).toBe(k);
+    });
+
+    it("shows the shortcuts on ?, and Escape or a click closes them", async () => {
+      await start();
+      key("?");
+      expect(page.root.querySelector(".eg-help")!.textContent).toContain("Zoom to its neighbourhood");
+      key("Escape");
+      expect(page.root.querySelector(".eg-help")).toBeNull();
+      page.root.querySelector<HTMLElement>("button[title=Shortcuts]")!.click();
+      expect(page.root.querySelector(".eg-help")).not.toBeNull();
+      page.root.querySelector<HTMLElement>(".eg-help")!.click();
+      expect(page.root.querySelector(".eg-help")).toBeNull();
+    });
+
+    it("zooms with the buttons and fits with Fit", async () => {
+      await start();
+      const k = page.cam.k;
+      page.root.querySelector<HTMLElement>("button[title='Zoom in']")!.click();
+      expect(page.cam.k).toBeCloseTo(k * 1.4, 5);
+      page.root.querySelector<HTMLElement>("button[title='Zoom out']")!.click();
+      page.root.querySelector<HTMLElement>("button[title='Zoom to fit']")!.click();
+      expect(page.cam.k).toBeCloseTo(k, 5);
+    });
+  });
+
+  describe("search, kinds and scope", () => {
+    it("dims what does not match, counts the matches, and goes to the first on Enter", async () => {
+      await start();
+      page.search.value = "view";
+      page.search.dispatchEvent(new Event("input"));
+      expect(page.count.textContent).toBe("5 matches");
+      expect(node("app").classList.contains("eg-match")).toBe(true);
+      expect(node("Store").classList.contains("eg-dim")).toBe(true);
+      page.search.value = "x-badge";
+      page.search.dispatchEvent(new Event("input"));
+      expect(page.count.textContent).toBe("1 match");
+      page.search.value = "models.ts";
+      page.search.dispatchEvent(new Event("input"));
+      expect(page.count.textContent).toBe("2 matches");
+      key("x", {}, page.search);
+      expect(page.selected).toBeNull();
+      key("Enter", {}, page.search);
+      expect(page.selected).toBe("Impl");
+      expect(new URLSearchParams(location.search).get("q")).toBe("models.ts");
+    });
+
+    it("does nothing on Enter without a match, and Escape clears the search, then the selection", async () => {
+      await start();
+      page.search.value = "zzz";
+      page.search.dispatchEvent(new Event("input"));
+      key("Enter", {}, page.search);
+      expect(page.selected).toBeNull();
+      expect(page.count.textContent).toBe("0 matches");
+      page.search.value = "";
+      key("Enter", {}, page.search);
+      expect(page.selected).toBeNull();
+      page.search.value = "app";
+      page.select("app");
+      key("Escape", {}, page.search);
+      expect(page.search.value).toBe("");
+      expect(page.selected).toBe("app");
+      key("Escape");
+      expect(page.selected).toBeNull();
+    });
+
+    it("types without the shortcuts firing, and / focuses the search", async () => {
+      await start();
+      const k = page.cam.k;
+      key("+", {}, page.search);
+      key("+", {}, page.scopeSelect);
+      expect(page.cam.k).toBe(k);
+      key("/");
+      expect(document.activeElement).toBe(page.search);
+    });
+
+    it("hides the boxes of a kind and the edges that touch them, and brings them back", async () => {
+      await start();
+      const buttons = [...page.kindBar.querySelectorAll("button")];
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        "Views 3",
+        "UI elements 1",
+        "ViewModels 1",
+        "Interfaces 1",
+        "Services 2",
+        "Boundaries 1",
+      ]);
+      const services = buttons.find((b) => b.textContent!.startsWith("Services"))!;
+      services.click();
+      expect(services.getAttribute("aria-pressed")).toBe("false");
+      expect(node("Impl").classList.contains("eg-hidden")).toBe(true);
+      expect(page.edgeLayer.querySelector(".eg-e-depends")!.getAttribute("d")).toBe("");
+      expect(page.edgeLayer.querySelector(".eg-e-renders")!.getAttribute("d")).not.toBe("");
+      page.search.value = "impl";
+      key("Enter", {}, page.search);
+      expect(page.selected).toBeNull();
+      page.fit(null);
+      services.click();
+      expect(node("Impl").classList.contains("eg-hidden")).toBe(false);
+      expect(page.edgeLayer.querySelector(".eg-e-depends")!.getAttribute("d")).not.toBe("");
+    });
+
+    it("keeps the hidden kinds when the scope changes", async () => {
+      await start();
+      [...page.kindBar.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Views"))!.click();
+      page.scopeSelect.value = "lonely";
+      page.scopeSelect.dispatchEvent(new Event("change"));
+      expect(page.nodeEls.size).toBe(1);
+      expect(page.nodeEls.get("lonely")!.classList.contains("eg-hidden")).toBe(true);
+      expect(page.kindBar.querySelector("button")!.getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("narrows to what hangs off a view, and back to everything", async () => {
+      await start();
+      page.scopeSelect.value = "app";
+      page.scopeSelect.dispatchEvent(new Event("change"));
+      expect([...page.nodeEls.keys()]).not.toContain("lonely");
+      expect(page.nodeEls.size).toBe(8);
+      expect(page.count.textContent).toBe("8 nodes, 9 edges");
+      expect(new URLSearchParams(location.search).get("root")).toBe("app");
+      page.scopeSelect.value = "";
+      page.scopeSelect.dispatchEvent(new Event("change"));
+      expect(page.nodeEls.size).toBe(9);
+      expect(new URLSearchParams(location.search).has("root")).toBe(false);
+    });
+  });
+
+  describe("the address", () => {
+    it("opens on the scope, the selection and the search the address names", async () => {
+      await start("?root=AppView&select=Impl&q=app");
+      expect(page.scope).toBe("app");
+      expect(page.selected).toBe("Impl");
+      expect(page.search.value).toBe("app");
+      expect(details()).toContain("AppViewModelImpl");
+    });
+
+    it("lists a scope the address names even when another view renders it, and centres the selection", async () => {
+      await start("?root=RowView&select=badge");
+      expect([...page.scopeSelect.options].map((o) => o.textContent)).toContain("RowView (2)");
+      expect(page.scopeSelect.value).toBe("row");
+      expect([...page.nodeEls.keys()].sort()).toEqual(["badge", "row"]);
+      const view = page.viewport.getBoundingClientRect();
+      expect(Math.abs(centre(node("badge")).clientX - (view.left + view.width / 2))).toBeLessThan(2);
+    });
+
+    it("opens on everything for a scope that is not a view, and on no selection for a box that is not there", async () => {
+      await start("?root=Nothing&select=ghost");
+      expect(page.nodeEls.size).toBe(9);
+      expect(page.selected).toBeNull();
+    });
+  });
+
+  describe("an edit", () => {
+    it("loads the graph again when the server says a source changed, and keeps the selection and the camera", async () => {
+      await start();
+      click(node("badge").querySelector("rect")!);
+      page.zoomBy(1.5);
+      const cam = { ...page.cam };
+      body = { ...graph, nodes: [...graph.nodes, { id: "new", kind: "view", name: "NewView" }], edges: graph.edges };
+      hot.get("earkeep:graph")!();
+      await vi.waitFor(() => expect(page.nodeEls.has("new")).toBe(true));
+      expect(page.selected).toBe("badge");
+      expect(page.cam).toEqual(cam);
+    });
+
+    it("drops a selection whose box is gone", async () => {
+      await start();
+      page.select("badge");
+      body = { ...graph, nodes: graph.nodes.filter((n) => n.id !== "badge"), edges: graph.edges.filter((e) => e.to !== "badge") };
+      hot.get("earkeep:graph")!();
+      await vi.waitFor(() => expect(page.nodeEls.has("badge")).toBe(false));
+      expect(page.selected).toBeNull();
+    });
+  });
+
+  it("stops listening to the keys once disposed", async () => {
+    await start();
+    const { k } = page.cam;
+    page.dispose();
+    key("+");
+    expect(page.cam.k).toBe(k);
+  });
+
+  it("starts without the Vite client, and with a style once", async () => {
+    await start();
+    const second = startGraph({ data: "/graph.json", gallery: null });
+    expect(document.querySelectorAll("#earkeep-graph-style")).toHaveLength(1);
+    second.dispose();
+  });
+});

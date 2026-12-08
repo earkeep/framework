@@ -1,0 +1,315 @@
+/** The graph of views, ViewModels and services built from the plugin's analysis (src/vite/graph.ts). */
+import { describe, it, expect, afterAll } from "vitest";
+import { Project } from "../../src/vite/analyze.ts";
+import { buildGraph } from "../../src/vite/graph.ts";
+import { serveGraph } from "../../src/vite/graph_server.ts";
+import { neighbourhood, reachable, roots, type GraphData } from "../../src/graph.ts";
+import { cleanup, writeProject, type Files } from "./helpers.ts";
+
+afterAll(cleanup);
+
+const options = {
+  include: "src/**/*.ts",
+  stories: "src/**/*.stories.ts",
+  tagPrefix: "x",
+  mode: "production",
+  boundaries: ["Backend", "Sink"],
+};
+
+const files: Files = {
+  "index.html": `<!doctype html><html><body><x-app></x-app></body></html>`,
+  "src/types.ts": `
+export interface Backend { readonly name: string }
+export interface AppViewModel { readonly text: string; draft: string; save(): void }
+export interface RowViewModel { readonly text: string; readonly extra: string }
+export interface Clock { now(): number }
+export interface Sink { put(x: string): void }`,
+  "src/models.ts": `
+import { Lazy, Factory, Started } from "@earkeep/framework";
+import type { Backend, AppViewModel, RowViewModel, Clock, Sink } from "./types";
+export class Store { items: string[] = []; }
+export class AppViewModelImpl implements AppViewModel {
+  draft = "";
+  constructor(private readonly backend: Backend, private readonly store: Store, private readonly clock: Lazy<Clock>) {}
+  get text() { return this.backend.name; }
+  save() {}
+}
+export class RowViewModelImpl implements RowViewModel {
+  text = "row";
+  extra = "";
+  constructor(private readonly sink: Factory<Sink>, private readonly started: Started<Store>) {}
+}`,
+  "src/app.services.ts": `
+import type { Clock } from "./types";
+export { AppViewModelImpl, Store } from "./models";
+export const clock = (): Clock => ({ now: () => 1 });`,
+  "src/app_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { AppViewModel, Backend, Sink } from "./types";
+import type { RowViewModelImpl } from "./models";
+import "./item_row_view";
+import "./badge";
+@container<[typeof import("./app.services.ts"), typeof RowViewModelImpl], [Backend, Sink]>()
+export class AppView extends ViewElement<AppViewModel> {
+  render(vm: AppViewModel) {
+    return html\`<p>\${vm.text}</p><input .value=\${vm.draft} @input=\${(e: Event) => (vm.draft = (e.target as HTMLInputElement).value)}>
+      <button @click=\${() => vm.save()}>save</button><x-item-row></x-item-row><x-badge label="a"></x-badge>\`;
+  }
+}`,
+  "src/item_row_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { RowViewModel } from "./types";
+@container<[], [RowViewModel]>()
+export class ItemRowView extends ViewElement<RowViewModel> {
+  render(vm: RowViewModel) { return html\`<b>\${vm.text}\${vm.extra}</b><x-badge label="b"></x-badge>\`; }
+}`,
+  "src/badge.ts": `
+import { UIElement, html } from "@earkeep/framework";
+export class Badge extends UIElement<{ label: string; count?: number }> {
+  render(props: { label: string; count?: number }) { return html\`<i>\${props.label}</i>\`; }
+}`,
+};
+
+function graph(extra: Files = {}): GraphData {
+  const root = writeProject({ ...files, ...extra });
+  const a = new Project(root, options).analysis();
+  return buildGraph(a, (f) => f.slice(root.length + 1), root);
+}
+
+const byName = (g: GraphData, name: string) => g.nodes.find((n) => n.name === name)!;
+const edge = (g: GraphData, from: string, to: string, kind?: string) =>
+  g.edges.find((e) => e.from === byName(g, from).id && e.to === byName(g, to).id && (!kind || e.kind === kind));
+
+describe("the nodes", () => {
+  const g = graph();
+
+  it("holds views, elements, view models, services and boundaries, each once, with where they are", () => {
+    const kinds = Object.fromEntries(g.nodes.map((n) => [n.name, n.kind]));
+    expect(kinds).toMatchObject({
+      AppView: "view",
+      ItemRowView: "view",
+      Badge: "ui",
+      AppViewModel: "viewmodel",
+      RowViewModel: "viewmodel",
+      AppViewModelImpl: "service",
+      RowViewModelImpl: "service",
+      Store: "service",
+      clock: "service",
+      Backend: "boundary",
+      Clock: "interface",
+      Sink: "boundary",
+    });
+    expect(new Set(g.nodes.map((n) => n.id)).size).toBe(g.nodes.length);
+    expect(byName(g, "AppView")).toMatchObject({ tag: "x-app", file: "src/app_view.ts" });
+    expect(byName(g, "AppView").line).toBeGreaterThan(5);
+    expect(byName(g, "clock")).toMatchObject({ fn: true, file: "src/app.services.ts" });
+    expect(byName(g, "Badge").props).toEqual({ label: "string", count: "number" });
+    expect(g.root).toBe(byName(g, "AppView").id);
+    expect(g.errors).toEqual([]);
+  });
+
+  it("lists the members of a view model with who reads, writes and calls each", () => {
+    const vm = byName(g, "AppViewModel");
+    const app = byName(g, "AppView").id;
+    const member = (name: string) => vm.members!.find((m) => m.name === name)!;
+    expect(member("text")).toMatchObject({ kind: "property", readonly: true, readBy: [app], writtenBy: [], calledBy: [] });
+    expect(member("draft")).toMatchObject({ kind: "property", readonly: false, readBy: [app], writtenBy: [app] });
+    expect(member("save")).toMatchObject({ kind: "method", calledBy: [app], readBy: [] });
+  });
+});
+
+describe("the edges", () => {
+  const g = graph();
+
+  it("a view renders the elements in its template, once each", () => {
+    expect(edge(g, "AppView", "ItemRowView", "renders")).toBeTruthy();
+    expect(edge(g, "AppView", "Badge", "renders")).toBeTruthy();
+    expect(edge(g, "ItemRowView", "Badge", "renders")).toBeTruthy();
+    expect(g.edges.filter((e) => e.kind === "renders")).toHaveLength(3);
+  });
+
+  it("a view uses its view model, with the members it reads, writes and calls on the edge", () => {
+    expect(edge(g, "AppView", "AppViewModel", "uses")).toMatchObject({
+      read: ["draft", "text"],
+      written: ["draft"],
+      called: ["save"],
+    });
+    expect(edge(g, "ItemRowView", "RowViewModel", "uses")).toMatchObject({ read: ["extra", "text"], written: [], called: [] });
+  });
+
+  it("a view provides the services its declaration lists, and a service implements the interfaces it answers", () => {
+    expect(edge(g, "AppView", "AppViewModelImpl", "provides")).toBeTruthy();
+    expect(edge(g, "AppView", "RowViewModelImpl", "provides")).toBeTruthy();
+    expect(edge(g, "AppView", "clock", "provides")).toBeTruthy();
+    expect(edge(g, "ItemRowView", "RowViewModelImpl", "provides")).toBeUndefined();
+    expect(edge(g, "AppViewModelImpl", "AppViewModel", "implements")).toBeTruthy();
+    expect(edge(g, "clock", "Clock", "implements")).toBeTruthy();
+  });
+
+  it("a service depends on its constructor parameters, marked when Lazy, Factory or Started", () => {
+    expect(edge(g, "AppViewModelImpl", "Backend", "depends")).toBeTruthy();
+    expect(edge(g, "AppViewModelImpl", "Backend", "depends")!.mode).toBeUndefined();
+    expect(edge(g, "AppViewModelImpl", "Store", "depends")).toBeTruthy();
+    expect(edge(g, "AppViewModelImpl", "Clock", "depends")!.mode).toBe("lazy");
+    expect(edge(g, "RowViewModelImpl", "Sink", "depends")!.mode).toBe("factory");
+    expect(edge(g, "RowViewModelImpl", "Store", "depends")!.mode).toBe("started");
+  });
+
+  it("never points at a node that is not there", () => {
+    const ids = new Set(g.nodes.map((n) => n.id));
+    for (const e of g.edges) expect([ids.has(e.from), ids.has(e.to)]).toEqual([true, true]);
+  });
+});
+
+describe("what could not be followed", () => {
+  it("carries the reason on the view, and the build problems on the graph", () => {
+    const g = graph({
+      "src/item_row_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { RowViewModel } from "./types";
+declare const opaque: { vm: unknown };
+@container<[], [RowViewModel]>()
+export class ItemRowView extends ViewElement<RowViewModel> {
+  render(vm: RowViewModel) { opaque.vm = vm; return html\`<b></b>\`; }
+}`,
+    });
+    expect(byName(g, "ItemRowView").escaped).toBeTruthy();
+    expect(edge(g, "ItemRowView", "RowViewModel", "uses")).toBeTruthy();
+  });
+
+  it("marks members handed to code that cannot be read", () => {
+    const g = graph({
+      "src/item_row_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { RowViewModel } from "./types";
+declare function show(m: { readonly text: string }): string;
+@container<[], [RowViewModel]>()
+export class ItemRowView extends ViewElement<RowViewModel> {
+  render(vm: RowViewModel) { return html\`\${show(vm)}\${vm.extra}\`; }
+}`,
+    });
+    expect(byName(g, "RowViewModel").members!.find((m) => m.name === "text")!.passedBy).toEqual([byName(g, "ItemRowView").id]);
+    expect(edge(g, "ItemRowView", "RowViewModel", "uses")!.passed).toEqual(["text"]);
+  });
+
+  it("leaves a view with no view model on no uses edge", () => {
+    const g = graph({
+      "src/badge.ts": files["src/badge.ts"] + `\nexport class Plain extends UIElement<{}> { render() { return html\`<u></u>\`; } }`,
+    });
+    expect(g.edges.filter((e) => e.kind === "uses")).toHaveLength(2);
+  });
+});
+
+describe("views that share a view model", () => {
+  it("lists each member once, read by every view that reads it", () => {
+    const g = graph({
+      "src/other_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { AppViewModel } from "./types";
+@container<[], [AppViewModel]>()
+export class OtherView extends ViewElement<AppViewModel> {
+  render(vm: AppViewModel) { return html\`<i>\${vm.text}\${vm.draft}</i>\`; }
+}`,
+    });
+    const vm = byName(g, "AppViewModel");
+    expect(vm.members!.map((m) => m.name).sort()).toEqual(["draft", "save", "text"]);
+    expect(vm.members!.find((m) => m.name === "text")!.readBy).toHaveLength(2);
+    expect(g.edges.filter((e) => e.kind === "uses" && e.to === vm.id)).toHaveLength(2);
+  });
+
+  it("leaves out a view whose view model is not a named interface", () => {
+    const g = graph({
+      "src/inline_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+@container<[], []>()
+export class InlineView extends ViewElement<{ readonly a: string }> {
+  render(vm: { readonly a: string }) { return html\`<i>\${vm.a}</i>\`; }
+}`,
+    });
+    expect(byName(g, "InlineView")).toBeTruthy();
+    expect(g.edges.some((e) => e.from === byName(g, "InlineView").id)).toBe(false);
+  });
+});
+
+describe("a view model that is a class", () => {
+  it("keeps the members of the class a view names, which a service builds", () => {
+    const g = graph({
+      "src/store_view.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import { Store } from "./models";
+@container<[typeof Store], []>()
+export class StoreView extends ViewElement<Store> {
+  render(vm: Store) { return html\`<i>\${vm.items}</i>\`; }
+}`,
+    });
+    const store = byName(g, "Store");
+    expect(store.kind).toBe("service");
+    expect(store.members!.find((m) => m.name === "items")!.readBy).toEqual([byName(g, "StoreView").id]);
+  });
+});
+
+describe("two parameters of one type", () => {
+  it("draws both dependencies, each with how it is taken", () => {
+    const g = graph({
+      "src/dual.ts": `
+import { Lazy } from "@earkeep/framework";
+import { Store } from "./models";
+export class Dual { constructor(readonly now: Store, readonly later: Lazy<Store>) {} }`,
+    });
+    const modes = g.edges.filter((e) => e.kind === "depends" && e.from === byName(g, "Dual").id && e.to === byName(g, "Store").id);
+    expect(modes.map((e) => e.mode ?? "plain").sort()).toEqual(["lazy", "plain"]);
+  });
+});
+
+describe("the dev server's middleware", () => {
+  it("answers 500 with the message when the analysis throws, instead of leaving the request open", async () => {
+    let handler!: (req: unknown, res: unknown, next: () => void) => Promise<void>;
+    const server = { middlewares: { use: (fn: typeof handler) => (handler = fn) }, transformIndexHtml: async () => "" };
+    serveGraph(
+      server as never,
+      { route: "/__graph", gallery: null },
+      () => {
+        throw new Error("half an edit");
+      },
+      "/",
+    );
+    const sent: { status?: number; body?: string } = {};
+    const res = {
+      setHeader() {},
+      set statusCode(s: number) {
+        sent.status = s;
+      },
+      end: (b: string) => (sent.body = b),
+    };
+    await handler({ url: "/__graph/data.json" }, res, () => {});
+    expect(sent).toEqual({ status: 500, body: JSON.stringify({ error: "half an edit" }) });
+    let passed = false;
+    await handler({ url: "/other" }, res, () => (passed = true));
+    expect(passed).toBe(true);
+  });
+});
+
+describe("questions asked of a graph", () => {
+  const g = graph();
+
+  it("reachable keeps what hangs off a view, and what implements the interfaces reached", () => {
+    const row = reachable(g, byName(g, "ItemRowView").id);
+    expect(row.nodes.map((n) => n.name).sort()).toEqual(
+      ["Badge", "ItemRowView", "RowViewModel", "RowViewModelImpl", "Sink", "Store"].sort(),
+    );
+    expect(row.root).toBe(byName(g, "ItemRowView").id);
+    expect(row.edges.every((e) => row.nodes.some((n) => n.id === e.from) && row.nodes.some((n) => n.id === e.to))).toBe(true);
+    expect(reachable(g, byName(g, "AppView").id).nodes).toHaveLength(g.nodes.length);
+  });
+
+  it("roots are the views nothing renders", () => {
+    expect(roots(g).map((n) => n.name)).toEqual(["AppView"]);
+  });
+
+  it("neighbourhood is a node and what is one edge from it either way", () => {
+    const near = neighbourhood(g, byName(g, "Store").id);
+    expect([...near].map((id) => g.nodes.find((n) => n.id === id)!.name).sort()).toEqual(
+      ["AppView", "AppViewModelImpl", "RowViewModelImpl", "Store"].sort(),
+    );
+  });
+});

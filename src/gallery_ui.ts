@@ -13,6 +13,8 @@ export interface GalleryConfig {
   picks: Record<string, string[]>;
   /** Whether annotations are on. */
   annotations: boolean;
+  /** The graph page's route, to link to from the index. */
+  graph?: string | null;
 }
 
 interface Canvas {
@@ -395,6 +397,8 @@ class Gallery {
     document.title = "Gallery";
     this.canvas = null;
     const index = h("div", { class: "ek-index" }, h("h1", {}, "Gallery"));
+    if (this.config.graph)
+      index.append(h("div", { class: "ek-graph-link" }, h("a", { href: this.config.graph }, "Graph of views and services")));
     const groups = new Map<string, Canvas[]>();
     for (const c of canvases()) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
     if (!groups.size) index.append(h("p", {}, "No stories yet. Add a *.stories.ts file next to a component."));
