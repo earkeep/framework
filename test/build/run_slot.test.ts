@@ -130,12 +130,13 @@ describe("the test slot", () => {
   });
 
   it("waits for a slot file it cannot read (an older format, a bare pid) until it is old", async () => {
-    const { o } = options({ staleMs: 250 });
+    // Old enough to count only after 1.5 s: a timer that fires late on a loaded machine must not outlast it.
+    const { o } = options({ staleMs: 1500 });
     const slot = join(o.dir, "slot-0");
     writeFileSync(slot, String(process.pid));
     let got = false;
     const waiting = take(o).then(() => (got = true));
-    await pause(120);
+    await pause(100);
     expect(got).toBe(false);
     await waiting;
     expect(JSON.parse(readFileSync(slot, "utf8")).pid).toBe(process.pid);

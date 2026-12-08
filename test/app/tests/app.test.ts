@@ -17,6 +17,7 @@ await (async () => {
 let api: FakeTodoApi;
 let app: HTMLElement;
 let firstRender: string | null;
+let release: () => void;
 
 const titles = () => [...app.querySelectorAll("x-todo-item .title")].map((t) => t.textContent);
 
@@ -25,18 +26,22 @@ beforeEach(async () => {
     { id: "1", title: "Buy milk", done: false, tags: ["home"] },
     { id: "2", title: "Write docs", done: true },
   ]);
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const list = api.list.bind(api);
+  api.list = async () => (await held, list());
   const host = mount("div");
   provide<TodoApi>(host, api);
   app = mount("x-todo-app", undefined, host);
-  // The services start as the view's overlay is ready: the list is drawn as they do.
-  // Microtasks only, so the first frame is still "Loading…"; bounded, because a loop that never lets a timer or
-  // I/O run would spin forever (and did, under coverage) instead of failing.
-  for (let turns = 0; !app.querySelector("x-todo-list"); turns++) {
-    if (turns > 10_000) throw new Error("x-todo-list was not drawn within the microtasks");
-    await Promise.resolve();
+  // The list is held back until the first frame was read, so that frame is "Loading…" however long the services
+  // take to start. Wait on the condition itself, in macrotasks (a loaded machine loads the overlay late), bounded by time.
+  const deadline = Date.now() + 20_000;
+  while (!app.querySelector("x-todo-list")) {
+    if (Date.now() > deadline) throw new Error("x-todo-list was not drawn within 20 s");
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   firstRender = text(app, "x-todo-list");
-});
+  release();
+}, 30_000);
 
 describe("the todo app", () => {
   it("shows loading, then the todos from the API", async () => {

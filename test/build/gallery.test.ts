@@ -33,7 +33,16 @@ afterAll(async () => {
 });
 
 async function openCanvas(title: string, query = "") {
-  await page.goto(gallery(`?canvas=${encodeURIComponent(title)}${query}`));
+  // The dev server reloads the page when a test writes a source file; on a loaded machine that reload can land
+  // after the goto below has begun, which Playwright reports as an interrupted navigation. Go again: nothing else.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(gallery(`?canvas=${encodeURIComponent(title)}${query}`));
+      break;
+    } catch (error) {
+      if (attempt >= 3 || !String(error).includes("interrupted by another navigation")) throw error;
+    }
+  }
   await page.waitForFunction(() => document.documentElement.dataset.earkeepCanvas === "ready");
 }
 

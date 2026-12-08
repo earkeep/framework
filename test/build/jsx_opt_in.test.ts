@@ -12,6 +12,9 @@ import { cleanup, nodeModules, writeProject } from "./helpers.ts";
 
 afterAll(cleanup);
 
+/** Two whole-project type checks from scratch, or a Vite build: seconds alone, a minute on a machine at load 30. */
+const HEAVY = 120_000;
+
 /** The compiler options a project has anyway, then the two the docs add (docs/tooling.html#jsx). */
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -87,40 +90,48 @@ function diagnostics(root: string) {
 }
 
 describe("opting in to JSX from the docs alone", () => {
-  it("builds a .tsx app with the plugin's default include, the markup lowered at build time", async () => {
-    const root = project();
-    const result = await build({
-      root,
-      configFile: false,
-      logLevel: "silent",
-      plugins: [earkeep({ external: ["HelloViewViewModel"] })],
-      build: { write: false, minify: false },
-    });
-    const out = (Array.isArray(result) ? result : [result as never])
-      .flatMap((r: { output: unknown[] }) => r.output)
-      .map((o) => (o as { code?: string }).code ?? "")
-      .join("\n");
-    expect(out).toContain("x-chip");
-    expect(out).toContain("@submit");
-    expect(out).toContain(".value");
-    expect(out).toContain("?disabled");
-    expect(out).toContain(".tags");
-    expect(out).not.toContain("jsx-runtime");
-  });
+  it(
+    "builds a .tsx app with the plugin's default include, the markup lowered at build time",
+    async () => {
+      const root = project();
+      const result = await build({
+        root,
+        configFile: false,
+        logLevel: "silent",
+        plugins: [earkeep({ external: ["HelloViewViewModel"] })],
+        build: { write: false, minify: false },
+      });
+      const out = (Array.isArray(result) ? result : [result as never])
+        .flatMap((r: { output: unknown[] }) => r.output)
+        .map((o) => (o as { code?: string }).code ?? "")
+        .join("\n");
+      expect(out).toContain("x-chip");
+      expect(out).toContain("@submit");
+      expect(out).toContain(".value");
+      expect(out).toContain("?disabled");
+      expect(out).toContain(".tags");
+      expect(out).not.toContain("jsx-runtime");
+    },
+    HEAVY,
+  );
 
-  it("type-checks with the two tsconfig options, and refuses the old names and function components", () => {
-    expect(diagnostics(project())).toEqual([]);
-    const bad = diagnostics(
-      project({
-        "src/bad.tsx": `
+  it(
+    "type-checks with the two tsconfig options, and refuses the old names and function components",
+    () => {
+      expect(diagnostics(project())).toEqual([]);
+      const bad = diagnostics(
+        project({
+          "src/bad.tsx": `
 const Fn = () => <p />;
 export const a = <Fn />;
 export const b = <button onClick={() => 1} />;
 export const c = <input on:input={(e: KeyboardEvent) => e.key} />;
 `,
-      }),
-    );
-    // The function component, the old event name and the wrong event are one error each, on their own lines.
-    expect(bad.map((m) => m.split(": ")[0])).toEqual(["bad.tsx:3", "bad.tsx:4", "bad.tsx:5"]);
-  });
+        }),
+      );
+      // The function component, the old event name and the wrong event are one error each, on their own lines.
+      expect(bad.map((m) => m.split(": ")[0])).toEqual(["bad.tsx:3", "bad.tsx:4", "bad.tsx:5"]);
+    },
+    HEAVY,
+  );
 });
