@@ -10,7 +10,8 @@ import { isJsx, lowerJsx, JsxNodeError, type JsxContext } from "./jsx.ts";
 import { JsxError } from "../jsx_names.ts";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
-import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, serveGraph } from "./graph_server.ts";
+import type { StoryRef } from "./graph_stories.ts";
+import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, graphStories, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
 import { Project, type Analysis, type ClassInfo, type ComponentInfo, type DepSpec } from "./analyze.ts";
 import {
@@ -64,8 +65,18 @@ export interface EarkeepOptions {
   /** The graph page of views, ViewModels and services (default "/__graph", on whenever the gallery is on, which links
    * to it). Set it to serve the page without the gallery, as an app's own gallery does, or to false to switch it off.
    * `stylesheet` is a CSS module the page loads to restyle itself (the custom properties documented in
-   * `graph_style.ts`); `apps` names the apps by their root views, which groups the boxes by the apps that use them. */
-  graph?: false | { route?: string; stylesheet?: string; apps?: { name: string; root: string }[] };
+   * `graph_style.ts`); `apps` names the apps by their root views, which groups the boxes by the apps that use them.
+   * `stories` links each view and element to the stories that draw it: `files` is their glob (default: the stories the gallery
+   * imports) and `url` the address a story opens at (default: the gallery's `?story=<title>/<name>`; a story it
+   * answers null for is not linked). Without a gallery and a `url`, the graph does not link stories. */
+  graph?:
+    | false
+    | {
+        route?: string;
+        stylesheet?: string;
+        apps?: { name: string; root: string }[];
+        stories?: { files?: string; url?: (story: StoryRef) => string | null };
+      };
 }
 
 const REGISTRY = "virtual:earkeep/registry";
@@ -108,6 +119,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           gallery: gallery?.route ?? null,
           stylesheet: options.graph?.stylesheet ?? null,
           apps: options.graph?.apps ?? [],
+          stories: graphStories(options.graph?.stories, gallery?.route ?? null),
         };
   let store: AnnotationStore | null = null;
   const serverRender = options.serverRender ?? true;

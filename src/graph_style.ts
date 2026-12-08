@@ -3,7 +3,7 @@
  * with `:where()` (no specificity) on `.eg-graph`, so a host's stylesheet (the plugin's `graph.stylesheet`) restyles
  * the page by setting any of them on `.eg-graph`, or the rules themselves. A colour set on `.eg-graph` also beats the
  * dark default, so a host that sets one supplies its dark value under `:root[data-theme="dark"] .eg-graph`. The defaults are neutral: a light and a
- * dark set, switched by `data-theme` on `<html>` (the page's own Light, Dark and System pick sets it).
+ * dark set, switched by `data-theme` on `<html>` (the page sets it from `?theme=`, else from the system's setting).
  *
  *   Colours    --eg-ground (the canvas), --eg-dot (its dots), --eg-surface (bars and panels), --eg-field (inputs and
  *              buttons), --eg-hover, --eg-border, --eg-border-field, --eg-text, --eg-text-muted, --eg-accent,
@@ -61,13 +61,7 @@ export const STYLE = `
 .eg-count { padding: 0 var(--eg-space-1); }
 .eg-zoom { display: inline-block; min-width: 44px; text-align: center; }
 .eg-problems { color: var(--eg-danger); cursor: help; }
-
-.eg-seg { display: inline-flex; height: 32px; gap: var(--eg-space-1); padding: var(--eg-space-1); background: var(--eg-field); border: 1px solid var(--eg-border-field); border-radius: var(--eg-radius-sm); }
-.eg-seg button { padding: 0 var(--eg-space-2); font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--eg-text-muted); cursor: pointer;
-  background: transparent; border: 1px solid transparent; border-radius: var(--eg-radius-xs); }
-.eg-seg button:hover { color: var(--eg-text); }
-.eg-seg button[aria-pressed="true"] { color: var(--eg-text); background: var(--eg-surface); border-color: var(--eg-border); }
-.eg-seg button:focus-visible, .eg-zoomer button:focus-visible, .eg-kinds button:focus-visible { outline: 2px solid var(--eg-accent); outline-offset: 1px; }
+.eg-zoomer button:focus-visible, .eg-kinds button:focus-visible { outline: 2px solid var(--eg-accent); outline-offset: 1px; }
 
 .eg-zoomer { position: absolute; right: var(--eg-space-3); bottom: var(--eg-space-3); z-index: 2; display: flex; align-items: center;
   gap: var(--eg-space-1); padding: var(--eg-space-1); background: var(--eg-surface); border: 1px solid var(--eg-border); border-radius: var(--eg-radius-md); }
@@ -135,7 +129,10 @@ export const STYLE = `
 .eg-details ul { list-style: none; margin: 0; padding: 0; } .eg-details li { padding: var(--eg-space-1) 0; }
 .eg-details code { font: 12px var(--eg-font-mono); } .eg-details small { color: var(--eg-text-muted); }
 .eg-meta { margin: var(--eg-space-1) 0; color: var(--eg-text-muted); font: 12px var(--eg-font-mono); word-break: break-all; } .eg-meta a { color: var(--eg-accent); }
-.eg-used { font-family: var(--eg-font); display: flex; flex-wrap: wrap; align-items: center; gap: var(--eg-space-1); }
+.eg-used, .eg-stories { font-family: var(--eg-font); display: flex; flex-wrap: wrap; align-items: center; gap: var(--eg-space-1); }
+.eg-stories a:hover { text-decoration: underline; }
+.eg-no-story { font-style: italic; }
+.eg-stories button { color: var(--eg-accent); cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
 .eg-app-pill { padding: 0 var(--eg-space-2); font-weight: 600; color: var(--eg-on-accent); background: var(--eg-app); border-radius: var(--eg-radius-pill); }
 .eg-note { color: var(--eg-danger); }
 .eg-badge { --eg-kind: var(--eg-boundary); padding: 0 var(--eg-space-2); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;

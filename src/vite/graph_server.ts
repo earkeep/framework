@@ -3,6 +3,7 @@ import { relative, sep } from "node:path";
 import type { ViteDevServer } from "vite";
 import type { Analysis } from "./analyze.ts";
 import { buildGraph } from "./graph.ts";
+import { storyLinks, type StoryRef } from "./graph_stories.ts";
 
 /** Sent to the graph page when a source file changes: it fetches the graph again. */
 export const GRAPH_EVENT = "earkeep:graph";
@@ -17,6 +18,8 @@ export interface GraphRoute {
   stylesheet: string | null;
   /** The apps the page groups the boxes by (each by its root view). */
   apps: { name: string; root: string }[];
+  /** Where the stories are (a glob under the root) and the address each opens at; null when the graph does not link them. */
+  stories?: { files?: string; url: (story: StoryRef) => string | null } | null;
 }
 
 /** What the graph page runs. */
@@ -41,7 +44,33 @@ const page = `<!doctype html>
 </body>
 </html>`;
 
-export function serveGraph(server: ViteDevServer, { route }: GraphRoute, analysis: () => Analysis, root: string) {
+/** How the graph page finds the stories that draw an element and where each opens: what the host set under
+ * `graph.stories`, else the stories the gallery imports and the gallery's `?story=` (which shows only the stories of a
+ * module that names a component). Null (no links) without a gallery or a `url`. */
+export function graphStories(
+  given: { files?: string; url?: (story: StoryRef) => string | null } | undefined,
+  gallery: string | null,
+): GraphRoute["stories"] {
+  const open =
+    given?.url ??
+    (gallery === null ? null : (s: StoryRef) => (s.component ? `${gallery}?story=${encodeURIComponent(`${s.title}/${s.name}`)}` : null));
+  return open && { files: given?.files, url: open };
+}
+
+/** The graph, with the stories that draw each view and element when the host links them. */
+export function graphData(a: Analysis, rel: (file: string) => string, root: string, stories: GraphRoute["stories"] = null) {
+  const links =
+    stories &&
+    storyLinks(
+      root,
+      stories.files ?? a.stories.map((s) => s.file),
+      stories.url,
+      a.components.map((c) => ({ token: c.cls.token, tag: c.tag, name: c.cls.name, file: c.cls.file })),
+    );
+  return buildGraph(a, rel, root, links ?? undefined);
+}
+
+export function serveGraph(server: ViteDevServer, { route, stories }: GraphRoute, analysis: () => Analysis, root: string) {
   server.middlewares.use(async (req, res, next) => {
     // Connect hands every middleware a request with its URL.
     const path = new URL(req.url!, "http://localhost").pathname;
@@ -50,7 +79,7 @@ export function serveGraph(server: ViteDevServer, { route }: GraphRoute, analysi
     try {
       const rel = (file: string) => relative(root, file).split(sep).join("/");
       // Built before anything is sent: a file half way through an edit can make the analysis throw.
-      const body = isPage ? await server.transformIndexHtml(req.url!, page) : JSON.stringify(buildGraph(analysis(), rel, root));
+      const body = isPage ? await server.transformIndexHtml(req.url!, page) : JSON.stringify(graphData(analysis(), rel, root, stories));
       res.setHeader("content-type", isPage ? "text/html; charset=utf-8" : "application/json");
       res.setHeader("cache-control", "no-store");
       res.end(body);

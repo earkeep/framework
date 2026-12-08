@@ -3,12 +3,12 @@
  * on its ViewModel (`Analysis.viewModelUse`). */
 import type { Analysis, DepSpec } from "./analyze.ts";
 import type { ServiceInfo } from "./services.ts";
-import type { GraphData, GraphEdge, GraphMember, GraphNode } from "../graph.ts";
+import type { GraphData, GraphEdge, GraphMember, GraphNode, GraphStory } from "../graph.ts";
 
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 const MODES = { lazy: "lazy", factory: "factory", started: "started" } as const;
 
-export function buildGraph(a: Analysis, rel: (file: string) => string, dir: string): GraphData {
+export function buildGraph(a: Analysis, rel: (file: string) => string, dir: string, stories?: Map<string, GraphStory[]>): GraphData {
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   const lines = new Map(a.classes.map((c) => [c.token, c.node.getSourceFile().getLineAndCharacterOfPosition(c.node.getStart()).line + 1]));
@@ -24,6 +24,7 @@ export function buildGraph(a: Analysis, rel: (file: string) => string, dir: stri
       file: rel(c.cls.file),
       line: lines.get(c.cls.token),
       props: c.props,
+      ...(stories ? { stories: stories.get(c.cls.token) ?? [] } : {}),
     });
     for (const tag of c.templateTags) {
       const child = byTag.get(tag);
@@ -101,6 +102,7 @@ export function buildGraph(a: Analysis, rel: (file: string) => string, dir: stri
     root: a.root?.cls.token ?? null,
     nodes: [...nodes.values()],
     edges: [...edges.values()],
+    ...(stories ? { storiesKnown: true } : {}),
     errors: a.errors,
   };
 }

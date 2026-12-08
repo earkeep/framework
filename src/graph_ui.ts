@@ -15,13 +15,14 @@ import {
   type GraphData,
   type GraphEdge,
   type GraphNode,
+  type GraphStory,
   type NodeKind,
   type ResolvedApp,
 } from "./graph.ts";
 import { mountDotGrid, type DotGrid } from "./graph_grid.ts";
 import { layout, layoutRegions, REGION_TITLE, type Layout, type Region } from "./graph_layout.ts";
 import { STYLE } from "./graph_style.ts";
-import { startTheme, THEME_PICKS, type Theme, type ThemePick } from "./graph_theme.ts";
+import { startTheme, type Theme } from "./graph_theme.ts";
 
 export interface GraphConfig {
   /** Where the graph is fetched from. */
@@ -43,6 +44,10 @@ const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 4;
 /** Below this zoom the names are not legible, and are left out. */
 const FAR = 0.4;
+/** How many stories a box lists before the button that shows the rest. */
+const STORIES_SHOWN = 5;
+/** How long the camera takes to fly to a box. */
+const FLIGHT_MS = 350;
 /** A region title is drawn at least this fraction of its size on screen, up to LABEL_MAX times its size in the graph. */
 const LABEL_FROM = 0.3;
 const LABEL_MAX = 3;
@@ -87,7 +92,6 @@ const SHORTCUTS: [string, string][] = [
   ["+ / -", "Zoom in or out"],
   ["/", "Search"],
   ["Esc", "Clear the search, then the selection"],
-  ["D", "Flip the theme"],
   ["?", "These shortcuts"],
 ];
 
@@ -157,7 +161,6 @@ export class GraphPage {
   problems = el("span", { class: "eg-problems" });
   help: HTMLElement | null = null;
   regionLayer = svg("g", { class: "eg-regions" });
-  themeBar = el("span", { class: "eg-seg", role: "group", "aria-label": "Appearance" });
   theme: Theme;
   grid: DotGrid;
   /** The named apps that are views in the graph, and which of them reach each box (over the whole graph). */
@@ -211,15 +214,7 @@ export class GraphPage {
     );
     this.world.append(this.regionLayer, this.edgeLayer, this.hotLayer, this.nodeLayer);
     this.viewport.append(this.canvas);
-    this.theme = startTheme((pick) => this.paintTheme(pick));
-    this.themeBar.append(
-      ...THEME_PICKS.map((pick) => {
-        const b = el("button", { type: "button", "data-theme-pick": pick }, pick[0].toUpperCase() + pick.slice(1));
-        b.addEventListener("click", () => this.theme.set(pick));
-        return b;
-      }),
-    );
-    this.paintTheme(this.theme.pick);
+    this.theme = startTheme();
     const home = config.gallery ? el("a", { href: config.gallery, class: "eg-home" }, "Gallery") : "";
     const tools = el(
       "div",
@@ -230,7 +225,6 @@ export class GraphPage {
       this.search,
       this.count,
       this.problems,
-      this.themeBar,
     );
     const button = (label: string, title: string, on: () => void) => {
       const b = el("button", { type: "button", title, "aria-label": title }, label);
@@ -255,6 +249,10 @@ export class GraphPage {
   }
 
   pendingSelect: string | null;
+  /** The next write of the address adds a history entry (the selection changed). */
+  pushNext = false;
+  /** The camera's flight to a box, while there is one. */
+  flight = 0;
 
   // Data.
 
@@ -300,8 +298,15 @@ export class GraphPage {
     this.scopeSelect.replaceChildren(...options);
   }
 
+  /** The user picks another scope: the selection is gone, which is a step in the history. */
+  changeScope(scope: string) {
+    this.pushNext = this.selected !== null;
+    this.setScope(scope, true, null);
+  }
+
   /** `scope` is a node id or a class name; what is not a view in the graph means everything. */
   setScope(scope: string, fit: boolean, select: string | null) {
+    this.stopFlight();
     const full = this.full!;
     const root = full.nodes.find((n) => n.kind === "view" && (n.id === scope || n.name === scope));
     this.scope = root?.id ?? "";
@@ -349,7 +354,7 @@ export class GraphPage {
         { type: "button", class: `eg-appbtn eg-app-${i % APP_COLOURS}`, "aria-pressed": String(this.scope === app.id), "data-app": app.id },
         app.name,
       );
-      b.addEventListener("click", () => this.setScope(this.scope === app.id ? "" : app.id, true, null));
+      b.addEventListener("click", () => this.changeScope(this.scope === app.id ? "" : app.id));
       return b;
     });
     this.kindBar.replaceChildren(
@@ -500,8 +505,10 @@ export class GraphPage {
       else params.delete(k);
     }
     const q = params.toString();
+    const push = this.pushNext;
+    this.pushNext = false;
     try {
-      history.replaceState(null, "", location.pathname + (q ? `?${q}` : ""));
+      history[push ? "pushState" : "replaceState"](null, "", location.pathname + (q ? `?${q}` : ""));
     } catch {
       // Safari refuses a hundred changes of the address in half a minute: the address then lags the page.
     }
@@ -525,6 +532,7 @@ export class GraphPage {
         el("p", { class: "eg-meta" }, el("a", { href: `vscode://file/${this.data.dir}/${where}`, title: "Open in the editor" }, where)),
       );
     }
+    if (this.data.storiesKnown && (n.kind === "view" || n.kind === "ui")) parts.push(this.stories(n));
     if (n.escaped) parts.push(el("p", { class: "eg-note" }, `Its use of the view model could not be followed: ${n.escaped}`));
     const props = Object.entries(n.props ?? {});
     if (props.length)
@@ -554,6 +562,21 @@ export class GraphPage {
         );
     }
     this.details.replaceChildren(...parts);
+  }
+
+  /** The stories that draw a box, each a link that opens it in the gallery, or a note that there is none. The first few
+   * show; a button lists the rest. */
+  stories(n: GraphNode) {
+    const list = n.stories ?? [];
+    if (!list.length) return el("p", { class: "eg-meta eg-stories eg-no-story" }, "Stories: none");
+    const link = (s: GraphStory) => el("a", { href: s.url, title: "Open the story in the gallery" }, `${s.title} / ${s.name}`);
+    const p = el("p", { class: "eg-meta eg-stories" }, "Stories:", ...list.slice(0, STORIES_SHOWN).map(link));
+    if (list.length > STORIES_SHOWN) {
+      const more = el("button", { type: "button" }, `${list.length - STORIES_SHOWN} more`);
+      more.addEventListener("click", () => more.replaceWith(...list.slice(STORIES_SHOWN).map(link)));
+      p.append(more);
+    }
+    return p;
   }
 
   /** The apps that reach a box, as `Used by: Desktop, Server`. */
@@ -619,6 +642,9 @@ export class GraphPage {
   // Selection and the camera.
 
   select(id: string | null, center = false) {
+    // A change of the selection is a step in the history (Back and Forward walk the boxes lit); the rest of what the
+    // address holds is rewritten in place.
+    if (id !== this.selected) this.pushNext = true;
     this.selected = id;
     this.paint();
     if (id && center) this.centre(id);
@@ -638,12 +664,9 @@ export class GraphPage {
     this.grid.draw({ x, y, scale: k });
   }
 
-  paintTheme(pick: ThemePick) {
-    for (const b of this.themeBar.children) b.setAttribute("aria-pressed", String(b.getAttribute("data-theme-pick") === pick));
-  }
-
   /** Zoom to `k` keeping the world point under (px, py), in viewport pixels, where it is. */
   zoomAt(k: number, px: number, py: number) {
+    this.stopFlight();
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
     const ratio = next / this.cam.k;
     this.cam = { x: px - (px - this.cam.x) * ratio, y: py - (py - this.cam.y) * ratio, k: next };
@@ -657,6 +680,7 @@ export class GraphPage {
 
   /** Show the given boxes (all of the shown ones when null) with a margin. */
   fit(ids: Set<string> | null) {
+    this.stopFlight();
     const boxes = [...this.lay.placed.values()].filter((p) => (!ids || ids.has(p.id)) && this.shown(p.id));
     if (!boxes.length) return;
     // Everything includes the regions' frames and the titles above them.
@@ -675,14 +699,66 @@ export class GraphPage {
     this.applyCamera();
   }
 
-  /** Bring one box to the middle at a zoom its name can be read at. */
-  centre(id: string) {
+  /** The camera that has one box in the middle at a zoom its name can be read at. */
+  centred(id: string) {
     const p = this.lay.placed.get(id)!;
     const { w, h } = this.size();
     const k = Math.max(this.cam.k, 0.8);
-    this.cam = { k, x: w / 2 - (p.x + p.w / 2) * k, y: h / 2 - (p.y + p.h / 2) * k };
+    return { k, x: w / 2 - (p.x + p.w / 2) * k, y: h / 2 - (p.y + p.h / 2) * k };
+  }
+
+  /** Bring one box to the middle at a zoom its name can be read at. */
+  centre(id: string) {
+    this.stopFlight();
+    this.cam = this.centred(id);
     this.applyCamera();
   }
+
+  /** Fly the camera to a box (a smooth pan and zoom, eased); a touch of the canvas or a key stops it where it is. Without
+   * motion (the system asks for less) the camera is there at once. */
+  flyTo(id: string) {
+    this.stopFlight();
+    const to = this.centred(id);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.cam = to;
+      this.applyCamera();
+      return;
+    }
+    const from = { ...this.cam };
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / FLIGHT_MS);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+      this.cam = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, k: from.k + (to.k - from.k) * e };
+      this.applyCamera();
+      this.flight = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    this.flight = requestAnimationFrame(step);
+  }
+
+  stopFlight() {
+    cancelAnimationFrame(this.flight);
+    this.flight = 0;
+  }
+
+  /** Back or Forward: the entry's search and selection come back, and the camera flies to the box. */
+  onPop = () => {
+    const params = new URLSearchParams(location.search);
+    this.search.value = params.get("q") ?? "";
+    const root = params.get("root") ?? "";
+    const select = params.get("select");
+    if (!this.full) return;
+    const rooted = this.full.nodes.find((n) => n.kind === "view" && (n.id === root || n.name === root))?.id ?? "";
+    if (rooted !== this.scope) {
+      this.setScope(root, false, select);
+      // A different graph is laid out: with no box to fly to, the camera shows all of it.
+      if (!this.selected) this.fit(null);
+    } else {
+      this.selected = select && this.byId.has(select) ? select : null;
+      this.paint();
+    }
+    if (this.selected) this.flyTo(this.selected);
+  };
 
   toggleHelp(open = !this.help) {
     this.help?.remove();
@@ -702,6 +778,7 @@ export class GraphPage {
       "wheel",
       (e) => {
         e.preventDefault();
+        this.stopFlight();
         const r = view.getBoundingClientRect();
         if (e.shiftKey) {
           this.cam.x -= e.deltaX || e.deltaY;
@@ -711,6 +788,7 @@ export class GraphPage {
       { passive: false },
     );
     view.addEventListener("pointerdown", (e) => {
+      this.stopFlight();
       if (e.button !== 0) return;
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pointers.size === 1) {
@@ -766,11 +844,13 @@ export class GraphPage {
       const first = this.data.nodes.find((n) => this.matches(n, query) && this.shown(n.id));
       if (query && first) this.select(first.id, true);
     });
-    this.scopeSelect.addEventListener("change", () => this.setScope(this.scopeSelect.value, true, null));
+    this.scopeSelect.addEventListener("change", () => this.changeScope(this.scopeSelect.value));
     addEventListener("keydown", this.keys);
+    addEventListener("popstate", this.onPop);
   }
 
   onKey(e: KeyboardEvent) {
+    this.stopFlight();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const typing = e.target === this.search || e.target === this.scopeSelect;
     if (e.key === "Escape") {
@@ -794,7 +874,6 @@ export class GraphPage {
       },
       "1": () => this.fit(null),
       f: () => this.fit(this.selected ? neighbourhood(this.data, this.selected) : null),
-      d: () => this.theme.flip(),
       "/": () => this.search.focus(),
       "?": () => this.toggleHelp(),
       ArrowLeft: () => ((this.cam.x += step), this.applyCamera()),
@@ -813,6 +892,8 @@ export class GraphPage {
 
   dispose() {
     removeEventListener("keydown", this.keys);
+    removeEventListener("popstate", this.onPop);
+    this.stopFlight();
     this.grid.dispose();
     this.theme.dispose();
     this.root.remove();

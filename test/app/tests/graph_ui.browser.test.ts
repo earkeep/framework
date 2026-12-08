@@ -124,7 +124,6 @@ describe.runIf(inBrowser)("the graph page", () => {
   afterEach(() => {
     page?.dispose();
     document.getElementById("earkeep-graph-style")?.remove();
-    localStorage.removeItem("earkeep-graph:theme");
     delete document.documentElement.dataset.theme;
     hot.clear();
     vi.unstubAllGlobals();
@@ -774,37 +773,31 @@ describe.runIf(inBrowser)("the graph page", () => {
       };
     };
     const theme = () => document.documentElement.dataset.theme;
-    const pressed = () =>
-      [...page.themeBar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
 
-    it("follows the system by default, live", async () => {
+    it("follows the system by default, live, and has no picker or key of its own", async () => {
       const system = stubQuery(true);
       await start();
-      expect([theme(), pressed()]).toEqual(["dark", ["System"]]);
+      expect(theme()).toBe("dark");
+      expect(page.root.querySelector("[data-theme-pick]")).toBeNull();
+      key("d");
+      expect(theme()).toBe("dark");
       system.flip(false);
       expect(theme()).toBe("light");
       page.dispose();
       expect(system.listeners.size).toBe(0);
     });
 
-    it("is picked in the bar and remembered", async () => {
-      stubQuery(false);
-      await start();
-      page.themeBar.querySelector<HTMLButtonElement>('[data-theme-pick="dark"]')!.click();
-      expect([theme(), pressed(), localStorage.getItem("earkeep-graph:theme")]).toEqual(["dark", ["Dark"], "dark"]);
-      page.dispose();
-      await start();
-      expect([theme(), pressed()]).toEqual(["dark", ["Dark"]]);
-    });
-
-    it("is asked for in the address, ahead of what was remembered, and ignores what is not a palette", async () => {
-      stubQuery(false);
-      localStorage.setItem("earkeep-graph:theme", "dark");
-      await start("?theme=light");
-      expect(theme()).toBe("light");
+    it("is asked for in the address, which the system no longer moves, and ignores what is not a palette", async () => {
+      const system = stubQuery(false);
+      await start("?theme=dark");
+      expect(theme()).toBe("dark");
+      expect(system.listeners.size).toBe(0);
+      system.flip(true);
+      system.flip(false);
+      expect(theme()).toBe("dark");
       page.dispose();
       await start("?theme=sepia");
-      expect(theme()).toBe("dark");
+      expect(theme()).toBe("light");
     });
 
     it("is restyled by a host's stylesheet, in either palette", async () => {
@@ -815,32 +808,231 @@ describe.runIf(inBrowser)("the graph page", () => {
       document.head.append(host);
       const bar = () => getComputedStyle(page.root.querySelector(".eg-toolbar")!).backgroundColor;
       expect(bar()).toBe("rgb(1, 2, 3)");
-      key("d");
+      document.documentElement.dataset.theme = "dark";
       expect(bar()).toBe("rgb(4, 5, 6)");
       host.remove();
     });
+  });
 
-    it("flips with D, whichever is drawn", async () => {
-      stubQuery(false);
+  describe("stories", () => {
+    const withStories: GraphData = {
+      ...graph,
+      storiesKnown: true,
+      nodes: graph.nodes.map((n) =>
+        n.id === "app"
+          ? { ...n, stories: [{ title: "Screens/App", name: "Default", url: "/desktop/?story=Screens%2FApp%2FDefault" }] }
+          : n.id === "badge"
+            ? {
+                ...n,
+                stories: Array.from({ length: 7 }, (_, i) => ({
+                  title: "Components/Parts",
+                  name: `Badge${i}`,
+                  url: `/shared/?story=B${i}`,
+                })),
+              }
+            : n.id === "row"
+              ? { ...n, stories: [] }
+              : n,
+      ),
+    };
+
+    it("lists the stories that draw a box, each a link that opens it", async () => {
+      body = withStories;
       await start();
-      key("d");
-      expect(theme()).toBe("dark");
-      key("d");
-      expect(theme()).toBe("light");
+      page.select("app");
+      const links = [...page.details.querySelectorAll<HTMLAnchorElement>(".eg-stories a")];
+      expect(page.details.querySelector(".eg-stories")!.textContent).toBe("Stories:Screens/App / Default");
+      expect(links.map((a) => a.getAttribute("href"))).toEqual(["/desktop/?story=Screens%2FApp%2FDefault"]);
     });
 
-    it("carries on when storage is refused", async () => {
-      stubQuery(false);
-      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-        throw new Error("refused");
-      });
-      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-        throw new Error("refused");
-      });
+    it("shows the first few of many and a button for the rest", async () => {
+      body = withStories;
       await start();
-      key("d");
-      expect(theme()).toBe("dark");
-      vi.restoreAllMocks();
+      page.select("badge");
+      expect(page.details.querySelectorAll(".eg-stories a")).toHaveLength(5);
+      page.details.querySelector<HTMLButtonElement>(".eg-stories button")!.click();
+      expect(page.details.querySelectorAll(".eg-stories a")).toHaveLength(7);
+      expect(page.details.querySelector(".eg-stories button")).toBeNull();
+    });
+
+    it("says a view or element has none, but not for what is not drawn", async () => {
+      body = withStories;
+      await start();
+      page.select("row");
+      expect(page.details.querySelector(".eg-no-story")!.textContent).toBe("Stories: none");
+      page.select("Impl");
+      expect(page.details.querySelector(".eg-stories")).toBeNull();
+    });
+
+    it("says nothing of stories when the graph does not know them", async () => {
+      await start();
+      page.select("app");
+      expect(page.details.querySelector(".eg-stories")).toBeNull();
+      page.select("lonely");
+      expect(page.details.querySelector(".eg-stories")).toBeNull();
+    });
+
+    it("says none for a view whose data carries no list at all", async () => {
+      body = withStories;
+      await start();
+      page.select("lonely");
+      expect(page.details.querySelector(".eg-no-story")!.textContent).toBe("Stories: none");
+    });
+  });
+
+  describe("history", () => {
+    const selected = () => new URLSearchParams(location.search).get("select");
+    const popped = async (go: () => void) => {
+      const done = new Promise((r) => addEventListener("popstate", r, { once: true }));
+      go();
+      await done;
+    };
+    /** The camera has stopped on a box: its middle is the viewport's. */
+    const settled = (id: string) =>
+      vi.waitFor(
+        () => {
+          const view = page.viewport.getBoundingClientRect();
+          const at = centre(node(id));
+          expect(Math.abs(at.clientX - (view.left + view.width / 2))).toBeLessThan(2);
+          expect(Math.abs(at.clientY - (view.top + view.height / 2))).toBeLessThan(2);
+        },
+        { timeout: 2000 },
+      );
+
+    it("adds an entry for each change of the selection, and none for a repeat or for typing", async () => {
+      await start();
+      const before = history.length;
+      click(node("app"));
+      click(node("app"));
+      page.select("row");
+      page.search.value = "ro";
+      page.search.dispatchEvent(new Event("input"));
+      expect(history.length).toBe(before + 2);
+      expect(selected()).toBe("row");
+    });
+
+    it("walks Back and Forward through the selections in order, clearing included, flying to each box", async () => {
+      await start();
+      click(node("app"));
+      page.details.querySelector<HTMLButtonElement>('.eg-link[data-id="row"]')!.click();
+      page.select("badge", true);
+      key("Escape");
+      expect(selected()).toBeNull();
+      await popped(() => history.back());
+      expect(page.selected).toBe("badge");
+      expect(selected()).toBe("badge");
+      await settled("badge");
+      await popped(() => history.back());
+      expect(page.selected).toBe("row");
+      await settled("row");
+      await popped(() => history.back());
+      expect(page.selected).toBe("app");
+      await settled("app");
+      await popped(() => history.forward());
+      expect(page.selected).toBe("row");
+      await popped(() => history.forward());
+      expect(page.selected).toBe("badge");
+      await settled("badge");
+      await popped(() => history.forward());
+      expect(page.selected).toBeNull();
+      expect(page.details.textContent).toBe("");
+    });
+
+    it("moves the camera by flying, not at once, and a wheel turn stops the flight", async () => {
+      await start();
+      click(node("app"));
+      page.select("badge");
+      const from = { ...page.cam };
+      await popped(() => history.back());
+      expect(page.flight).not.toBe(0);
+      await vi.waitFor(() => expect(page.cam).not.toEqual(from));
+      expect(page.flight).not.toBe(0);
+      wheel({ deltaY: 1 });
+      expect(page.flight).toBe(0);
+      const stopped = { ...page.cam };
+      await new Promise((r) => setTimeout(r, 450));
+      expect(page.cam).toEqual(stopped);
+    });
+
+    it("ends the flight on the box, and ignores a Back that comes before the graph has loaded", async () => {
+      await start();
+      click(node("app"));
+      page.select("badge");
+      await popped(() => history.back());
+      await vi.waitFor(() => expect(page.flight).toBe(0), { timeout: 2000 });
+      await settled("app");
+      page.dispose();
+      body = () => new Promise<Response>(() => {}) as never;
+      page = startGraph({ data: "/graph.json", gallery: null }, { on: () => {} });
+      dispatchEvent(new PopStateEvent("popstate"));
+      expect(page.selected).toBeNull();
+    });
+
+    it("lands at once when the system asks for less motion", async () => {
+      const real = matchMedia;
+      vi.stubGlobal("matchMedia", (q: string) => (q.includes("reduced-motion") ? { matches: true } : real(q)));
+      await start();
+      click(node("app"));
+      page.select("badge");
+      await popped(() => history.back());
+      expect(page.flight).toBe(0);
+      const view = page.viewport.getBoundingClientRect();
+      expect(Math.abs(centre(node("app")).clientX - (view.left + view.width / 2))).toBeLessThan(2);
+    });
+
+    it("restores the search and the scope an entry was made under, and reopens on the entry after a reload", async () => {
+      await start("?root=RowView&select=badge&q=ba");
+      history.pushState(null, "", `${location.pathname}?select=app`);
+      page.setScope("", false, "app");
+      expect(page.scope).toBe("");
+      await popped(() => history.back());
+      expect(page.scope).toBe("row");
+      expect(page.selected).toBe("badge");
+      expect(page.search.value).toBe("ba");
+      page.dispose();
+      await start(location.search);
+      expect(page.selected).toBe("badge");
+      expect(page.scope).toBe("row");
+    });
+
+    it("makes picking another scope a step when a box was selected, so Back brings the box and its scope back", async () => {
+      await start();
+      const pick = (scope: string) => {
+        page.scopeSelect.value = scope;
+        page.scopeSelect.dispatchEvent(new Event("change"));
+      };
+      pick("lonely");
+      pick("");
+      click(node("app"));
+      pick("lonely");
+      expect(page.selected).toBeNull();
+      await popped(() => history.back());
+      expect(page.scope).toBe("");
+      expect(page.selected).toBe("app");
+    });
+
+    it("shows all of the graph when Back lands on another scope with nothing selected", async () => {
+      await start("?root=LonelyView");
+      history.pushState(null, "", `${location.pathname}?select=app`);
+      page.setScope("", false, "app");
+      page.cam = { x: 5000, y: 5000, k: 1 };
+      await popped(() => history.back());
+      expect(page.scope).toBe("lonely");
+      expect(page.selected).toBeNull();
+      expect([...page.nodeEls.keys()]).toEqual(["lonely"]);
+      const view = page.viewport.getBoundingClientRect();
+      const r = node("lonely").getBoundingClientRect();
+      expect(r.left).toBeGreaterThanOrEqual(view.left);
+      expect(r.right).toBeLessThanOrEqual(view.right);
+    });
+
+    it("lets go of the window's popstate when it is disposed", async () => {
+      await start();
+      click(node("app"));
+      page.select("row");
+      page.dispose();
+      await popped(() => history.back());
+      expect(page.flight).toBe(0);
     });
   });
 

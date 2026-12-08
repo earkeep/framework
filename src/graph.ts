@@ -30,6 +30,14 @@ export interface GraphMember {
   passedBy: string[];
 }
 
+/** A story that draws an element, and where the host shows it. */
+export interface GraphStory {
+  /** The story's canvas, as the gallery names it ("Components/Todo list"), and the story's name. */
+  title: string;
+  name: string;
+  url: string;
+}
+
 export interface GraphNode {
   id: string;
   kind: NodeKind;
@@ -48,6 +56,8 @@ export interface GraphNode {
   fn?: boolean;
   /** A service created and started as soon as the view that provides it is ready. */
   eager?: boolean;
+  /** On a view or UI element, when the graph knows the stories: those that draw it (see `src/vite/graph_stories.ts`). */
+  stories?: GraphStory[];
 }
 
 export interface GraphEdge {
@@ -70,6 +80,8 @@ export interface GraphData {
   root: string | null;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** Whether the graph knows the stories: a view or element without any then says it has none. */
+  storiesKnown?: boolean;
   /** The build problems the analysis found (the graph is still drawn from what it could read). */
   errors: string[];
 }
