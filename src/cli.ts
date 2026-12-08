@@ -4,6 +4,8 @@
 const USAGE = `Usage:
   earkeep screenshot <title>/<story> [--out <file.png>] [--<pick> <value>]... [--width <px>] [--root <dir>]
       Render one gallery story headlessly into a PNG.
+      Opens a tab in a shared headless Chrome that keeps running in the background (local port 9341) and exits
+      after 15 minutes without a caller.
   earkeep needs [--root <dir>]
       Print each view's derived Needs as the @container<Provides, Needs>() that matches it, with the reason for each.
   earkeep skill [--dir <dir>]
