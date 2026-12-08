@@ -199,7 +199,7 @@ describe("hot updates", () => {
   it("frames update in place when a component changes", async () => {
     await openCanvas("Components/Todo list");
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
-    editFile(root, "src/todos/TodoItem.ts", (c) => c.replace(">Edit<", ">Rename<"));
+    editFile(root, "src/todos/todo_item.ts", (c) => c.replace(">Edit<", ">Rename<"));
     await page.waitForFunction(
       () => document.querySelector('.ek-frame[data-story="WithItems"] x-todo-item button.edit')?.textContent === "Rename",
     );
@@ -207,7 +207,7 @@ describe("hot updates", () => {
   });
 
   it("the canvas updates when the stories change", async () => {
-    editFile(root, "src/todos/TodoList.stories.ts", (c) => c.replace('"Write docs"', '"Write better docs"'));
+    editFile(root, "src/todos/todo_list.stories.ts", (c) => c.replace('"Write docs"', '"Write better docs"'));
     await page.waitForFunction(() =>
       document.querySelector('.ek-frame[data-story="WithItems"]')?.textContent?.includes("Write better docs"),
     );
@@ -231,7 +231,7 @@ describe("annotations", () => {
     const md = readFileSync(join(root, ".earkeep", files[0]), "utf8");
     expect(md).toMatch(/^<!-- earkeep:annotation\n\{.*"canvas":"Components\/Todo list".*\}\n-->/);
     expect(md).toContain("**Canvas:** Components/Todo list");
-    expect(md).toContain("**Story:** `WithItems` in `src/todos/TodoList.stories.ts`");
+    expect(md).toContain("**Story:** `WithItems` in `src/todos/todo_list.stories.ts`");
     expect(md).toContain("**Shown as:** theme=dark, platform=macos");
     expect(md).toMatch(/\*\*Component:\*\* `x-todo-item` in `x-todo-list`/);
     expect(md).toMatch(/\*\*Path:\*\* `x-todo-list > .*x-todo-item.*label/);

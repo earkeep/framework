@@ -43,7 +43,7 @@
 <h2 id="path">How to read these docs</h2>
 <p>The chapters go from what you write first to what you need once an app grows. Each one builds on the one before, using the same small todo app.</p>
 <div class="path">
-  <a href="first-element.html"><span class="n">1</span><b>Your first element</b>Set up the plugin, write a UI element, give it props and events.</a>
+  <a href="first_element.html"><span class="n">1</span><b>Your first element</b>Set up the plugin, write a UI element, give it props and events.</a>
   <a href="templates.html"><span class="n">2</span><b>Templates</b>Bindings, conditions, lists, refs and the few helpers there are.</a>
   <a href="views.html"><span class="n">3</span><b>Views and ViewModels</b>Split a feature into a view, its ViewModel interface and the class behind it.</a>
   <a href="reactivity.html"><span class="n">4</span><b>Reactivity</b>Why changing a field updates the page, and how to react to changes yourself.</a>
@@ -66,14 +66,14 @@
 </details>
 
 <h2 id="skills">Agent skills</h2>
-<p>The package ships agent skills in <code>skills/</code>, one folder per job (writing elements, reactivity, services, testing, the gallery, server rendering, changing the framework itself) in the open Agent Skills format. They hold what an agent gets wrong without being told: the rules to write correct code first time, the habits from other frameworks that do not apply here, and which page or rule of these docs to read for depth. Start from <code>skills/earkeep-framework</code>. To use them, copy or symlink the folders into the directory your agent reads skills from. Its <code>scripts/doc.sh</code> reads one rule or section of these docs as plain text, and <code>scripts/docs-path.sh</code> prints where they are.</p>
+<p>The package ships agent skills in <code>skills/</code>, one folder per job (writing elements, reactivity, services, testing, the gallery, server rendering, changing the framework itself) in the open Agent Skills format. They hold what an agent gets wrong without being told: the rules to write correct code first time, the habits from other frameworks that do not apply here, and which page or rule of these docs to read for depth. Start from <code>skills/earkeep-framework</code>. To use them, copy or symlink the folders into the directory your agent reads skills from. Its <code>scripts/doc.sh</code> reads one rule or section of these docs as plain text, and <code>scripts/docs_path.sh</code> prints where they are.</p>
 <p>The skills cite pages, sections and rule IDs, and <code>docs/skills_check.ts</code> fails when one of them no longer exists, so a rename here shows up there. The framework's tests run it.</p>
 
 <h2 id="files">The files you write</h2>
 <p>These are all the files you write. The framework generates or handles everything else.</p>
 <table>
   <tr><th>You write</th><th>Uses from the framework</th><th>The framework then</th><th>Chapter</th></tr>
-  <tr><td>UI element</td><td><code>UIElement</code>, <code>html</code>, template helpers</td><td>Names and registers it, maps attributes and properties to props, re-renders when they change</td><td><a href="first-element.html">1</a></td></tr>
+  <tr><td>UI element</td><td><code>UIElement</code>, <code>html</code>, template helpers</td><td>Names and registers it, maps attributes and properties to props, re-renders when they change</td><td><a href="first_element.html">1</a></td></tr>
   <tr><td>View element</td><td><code>ViewElement</code>, <code>html</code>, <code>createRef</code>, <code>@container</code></td><td>Names and registers it, maps attributes and properties to props, injects its ViewModel, updates what changed</td><td><a href="views.html">3</a></td></tr>
   <tr><td>ViewModel interface</td><td>nothing (a plain TypeScript interface)</td><td>Uses it as the injection token</td><td><a href="views.html#interface">3</a></td></tr>
   <tr><td>ViewModel implementation</td><td><code>Props</code>, <code>Factory</code>, <code>Lazy</code></td><td>Makes it observable, builds it once per overlay, or once per view element when it takes <code>Props</code></td><td><a href="views.html#implementation">3</a></td></tr>
@@ -85,19 +85,19 @@
 <p>A typical project layout:</p>
 <pre><code>src/
   main.ts                      <span class="c"># supplies the app's boundaries (the API)</span>
-  TodoApp.ts                   <span class="c"># root view element</span>
-  TodoApp.services.ts          <span class="c"># root services</span>
+  todo_app.ts                   <span class="c"># root view element</span>
+  todo_app.services.ts          <span class="c"># root services</span>
   ui/
-    TagChip.ts                 <span class="c"># UI element</span>
-    TagChip.stories.ts
+    tag_chip.ts                 <span class="c"># UI element</span>
+    tag_chip.stories.ts
   todos/
-    TodoList.ts                <span class="c"># view element + its ViewModel interface</span>
-    TodoListViewModel.ts       <span class="c"># the implementation</span>
-    TodoList.stories.ts        <span class="c"># gallery states</span>
-    TodoModel.ts               <span class="c"># model</span>
-    HttpTodoApi.ts             <span class="c"># model (service)</span>
-    TodoEditor.ts
-    TodoEditor.services.ts     <span class="c"># services of one open editor</span>
+    todo_list.ts                <span class="c"># view element + its ViewModel interface</span>
+    todo_list_view_model.ts       <span class="c"># the implementation</span>
+    todo_list.stories.ts        <span class="c"># gallery states</span>
+    todo_model.ts               <span class="c"># model</span>
+    http_todo_api.ts             <span class="c"># model (service)</span>
+    todo_editor.ts
+    todo_editor.services.ts     <span class="c"># services of one open editor</span>
 .earkeep/                      <span class="c"># open gallery comments, one file each</span>
 index.html                     <span class="c"># holds the root element</span>
 vite.config.ts</code></pre>

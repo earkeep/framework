@@ -18,14 +18,14 @@ Entry point: `earkeep-framework`. Docs: `services.html` and `lifecycle.html`.
 | `@container<Provides, Needs>()` | On every view element (DI-4). |
 
 ```ts
-// TodoApp.services.ts
-export { TodoAppViewModel } from "./TodoAppViewModel";
-export { TodoModel } from "./todos/TodoModel";
-export { TodoListViewModel } from "./todos/TodoListViewModel";
+// todo_app.services.ts
+export { TodoAppViewModel } from "./todo_app_view_model";
+export { TodoModel } from "./todos/todo_model";
+export { TodoListViewModel } from "./todos/todo_list_view_model";
 export const settings = (config: Config): Settings => loadSettings(config);   // function: return type is the token
 
-// TodoApp.ts
-@container<[typeof import("./TodoApp.services.ts")], [TodoApi]>()
+// todo_app.ts
+@container<[typeof import("./todo_app.services.ts")], [TodoApi]>()
 export class TodoApp extends ViewElement<TodoAppViewModel> { … }
 ```
 
@@ -39,7 +39,7 @@ A ViewModel without `Props` is built once per overlay and shared, so a view that
 
 ```ts
 import type { Props } from "@earkeep/framework";
-import type { TodoItemViewModel as ViewModel, TodoItemProps } from "./TodoItem";
+import type { TodoItemViewModel as ViewModel, TodoItemProps } from "./todo_item";
 
 export class TodoItemViewModel implements ViewModel {
   constructor(private props: Props<TodoItemProps>, private todos: TodoModel) {}

@@ -13,13 +13,13 @@ import {
   type Template,
 } from "@earkeep/framework";
 import { flush } from "@earkeep/framework/testing";
-import { TemplateHost } from "../src/templates/TemplateHost";
-import { RenderedHost } from "../src/templates/RenderedHost";
+import { TemplateHost } from "../src/templates/template_host";
+import { RenderedHost } from "../src/templates/rendered_host";
 import { captureErrors, mount, render, settle, text } from "./helpers";
-import { RefConnected, type RefConnectedProps } from "../src/templates/RefConnected";
-import { SvgShapes, type SvgShapesProps } from "../src/templates/SvgShapes";
-import { RefInRendered } from "../src/templates/RefInRendered";
-import { RefParent } from "../src/templates/RefParent";
+import { RefConnected, type RefConnectedProps } from "../src/templates/ref_connected";
+import { SvgShapes, type SvgShapesProps } from "../src/templates/svg_shapes";
+import { RefInRendered } from "../src/templates/ref_in_rendered";
+import { RefParent } from "../src/templates/ref_parent";
 void [RefInRendered, RefParent];
 void SvgShapes;
 void RefConnected;

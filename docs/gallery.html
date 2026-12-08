@@ -21,12 +21,12 @@
 
 <h2 id="stories">A stories file</h2>
 <p>A stories file is a CSF3-shaped module (so a move to Storybook would mostly be renames): the default export is the meta, and every named export is a story.</p>
-<p class="file">src/todos/TodoList.stories.ts</p>
+<p class="file">src/todos/todo_list.stories.ts</p>
 <pre><code>import { nest, type Meta, type Story } from "@earkeep/framework/gallery";
 import { fake, story } from "@earkeep/framework/testing";
-import { TodoList, type TodoListViewModel } from "./TodoList";
-import { TodoItem } from "./TodoItem";
-import * as app from "../TodoApp.services";
+import { TodoList, type TodoListViewModel } from "./todo_list";
+import { TodoItem } from "./todo_item";
+import * as app from "../todo_app.services";
 
 export default {
   title: "Components/Todo list",
@@ -83,13 +83,13 @@ export const FromApi = story(TodoList, {
 <h2 id="annotations">Comments and agents</h2>
 <p>In comment mode (<kbd>C</kbd>), click any element in any frame and write a note. The card also shows the element's text, which you can edit to propose new copy. Each comment is saved at once as its own file, <code>.earkeep/&lt;id&gt;.md</code>:</p>
 <pre><code>&lt;!-- earkeep:annotation
-{"id":"k3f9a2","canvas":"Components/Todo list","story":"WithItems","file":"src/todos/TodoList.stories.ts","target":{…},"shownAs":{"theme":"dark"},…}
+{"id":"k3f9a2","canvas":"Components/Todo list","story":"WithItems","file":"src/todos/todo_list.stories.ts","target":{…},"shownAs":{"theme":"dark"},…}
 --&gt;
 
 ## `x-todo-item` › `label.done`
 
 **Canvas:** Components/Todo list
-**Story:** `WithItems` in `src/todos/TodoList.stories.ts`
+**Story:** `WithItems` in `src/todos/todo_list.stories.ts`
 **Shown as:** theme=dark
 **Component:** `x-todo-item` in `x-todo-list`
 **Element:** `label.done`

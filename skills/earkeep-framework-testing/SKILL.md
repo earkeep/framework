@@ -26,7 +26,7 @@ expect(vm.remaining).toBe(1);
 
 ```ts
 import { container, mount, fake, testServices } from "@earkeep/framework/testing";
-import * as app from "./TodoApp.services";
+import * as app from "./todo_app.services";
 
 const shared = testServices({ real: [app], fakes: [fake<TodoApi>(fakeApi)] });
 

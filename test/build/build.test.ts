@@ -208,10 +208,10 @@ export class EditorViewModel implements ViewModel { text = "x"; }`,
   it("two elements with the same tag", async () => {
     await expect(
       buildProject({
-        "src/a/TodoList.ts": view("TodoList", "ListA"),
-        "src/a/ListAImpl.ts": `import type { ListA } from "./TodoList"; export class ListAImpl implements ListA { text = "a"; }`,
-        "src/b/TodoList.ts": view("TodoList", "ListB"),
-        "src/b/ListBImpl.ts": `import type { ListB } from "./TodoList"; export class ListBImpl implements ListB { text = "b"; }`,
+        "src/a/todo_list.ts": view("TodoList", "ListA"),
+        "src/a/ListAImpl.ts": `import type { ListA } from "./todo_list"; export class ListAImpl implements ListA { text = "a"; }`,
+        "src/b/todo_list.ts": view("TodoList", "ListB"),
+        "src/b/ListBImpl.ts": `import type { ListB } from "./todo_list"; export class ListBImpl implements ListB { text = "b"; }`,
       }),
     ).rejects.toThrow(/x-todo-list[\s\S]*static tag/);
   });

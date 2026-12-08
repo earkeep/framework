@@ -32,11 +32,11 @@
 
 <h2 id="services-file">A services file</h2>
 <p>A services file lists what builds the app's services. It exports classes, and functions whose return type is what they provide. <code>export *</code> composes files.</p>
-<p class="file">src/TodoApp.services.ts</p>
-<pre><code>export { TodoAppViewModel } from "./TodoAppViewModel";
-export { TodoModel } from "./todos/TodoModel";
-export { TodoListViewModel } from "./todos/TodoListViewModel";
-export { TodoItemViewModel } from "./todos/TodoItemViewModel";
+<p class="file">src/todo_app.services.ts</p>
+<pre><code>export { TodoAppViewModel } from "./todo_app_view_model";
+export { TodoModel } from "./todos/todo_model";
+export { TodoListViewModel } from "./todos/todo_list_view_model";
+export { TodoItemViewModel } from "./todos/todo_item_view_model";
 export const settings = (config: Config): Settings =&gt; loadSettings(config);   <span class="c">// a function: its return type is what it provides</span></code></pre>
 <ul class="rules">
   <li class="rule" id="DI-1"><a class="id" href="#DI-1">DI-1</a>A class is built by calling its constructor; each constructor parameter is resolved by its type. A function is called with its parameters resolved the same way; its return type is the token it provides, and a plain object it returns is made observable.</li>
@@ -46,14 +46,14 @@ export const settings = (config: Config): Settings =&gt; loadSettings(config);  
 
 <h2 id="container">Declaring a view's services</h2>
 <p>A view declares what it provides and what it needs, in one line:</p>
-<pre><code>@container&lt;[typeof import("./TodoApp.services.ts")], [TodoApi]&gt;()
+<pre><code>@container&lt;[typeof import("./todo_app.services.ts")], [TodoApi]&gt;()
 export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; { … }</code></pre>
 <ul>
   <li><b>Provides</b>: services files (<code>typeof import("./x.services.ts")</code>), classes (<code>typeof Impl</code>) and functions (<code>typeof settings</code>).</li>
   <li><b>Needs</b>: the classes and interfaces the view takes from above. That is its own ViewModel if nothing it provides builds it, what the services it provides take and nothing it provides builds, and what the views in its template need.</li>
 </ul>
 <p>You do not have to work Needs out by hand. <code>npx earkeep needs</code> prints, for each view, the declaration that matches it and the reason for each need:</p>
-<pre><code>TodoList (src/todos/TodoList.ts)
+<pre><code>TodoList (src/todos/todo_list.ts)
   @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
     TodoListViewModel: its view model
     TodoItemViewModel: its view model &lt; x-todo-item</code></pre>
@@ -67,10 +67,10 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; { … }</code><
 
 <h2 id="overlays">Overlays: where instances live</h2>
 <p>Every view with something in its Provides gets an <b>overlay</b> when it connects: a store of the instances it builds. Overlays nest as their views do. The todo app has two:</p>
-<pre><code>&lt;x-todo-app&gt;              <span class="c">TodoApp.services.ts: TodoModel, the list's ViewModels</span>
+<pre><code>&lt;x-todo-app&gt;              <span class="c">todo_app.services.ts: TodoModel, the list's ViewModels</span>
   &lt;x-todo-list&gt;
     &lt;x-todo-item&gt; …
-  &lt;x-todo-editor&gt;          <span class="c">TodoEditor.services.ts: EditedTodo, and what needs it</span>
+  &lt;x-todo-editor&gt;          <span class="c">todo_editor.services.ts: EditedTodo, and what needs it</span>
     &lt;x-todo-title-field&gt;</code></pre>
 <ul class="rules">
   <li class="rule" id="DI-9"><a class="id" href="#DI-9">DI-9</a>A view that provides something gets an overlay when it connects, and loads its services files then. The overlay is disposed when the view disconnects, a moment later, and is kept if the view is put back in the page in between (moving it keeps its services).</li>
@@ -81,12 +81,12 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; { … }</code><
 
 <h3 id="nested">A nested overlay</h3>
 <p>The editor edits one todo. Everything about that todo lives in the editor's overlay, so two editors never share it, and closing one drops it:</p>
-<p class="file">src/todos/TodoEditor.services.ts</p>
+<p class="file">src/todos/todo_editor.services.ts</p>
 <pre><code>export const editedTodo = (selection: EditorSelection, todos: TodoModel): EditedTodo =&gt;
   new EditedTodo(selection.editing!, todos);
-export { TodoEditorViewModel } from "./TodoEditorViewModel";
-export { TodoTitleFieldViewModel } from "./TodoTitleFieldViewModel";</code></pre>
-<pre><code>@container&lt;[typeof import("./TodoEditor.services.ts")], [TodoModel, EditorSelection]&gt;()
+export { TodoEditorViewModel } from "./todo_editor_view_model";
+export { TodoTitleFieldViewModel } from "./todo_title_field_view_model";</code></pre>
+<pre><code>@container&lt;[typeof import("./todo_editor.services.ts")], [TodoModel, EditorSelection]&gt;()
 export class TodoEditor extends ViewElement&lt;TodoEditorViewModel&gt; { … }</code></pre>
 <p>Its Needs are what its services take from the app's overlay. A view that needs <code>EditedTodo</code> drawn outside any editor is a build error (<a href="#DI-5">DI-5</a>): nothing on its path provides it.</p>
 
@@ -133,27 +133,27 @@ pane.append(view);</code></pre>
   <summary>Under the hood: what the plugin writes for a providing view</summary>
   <p>The plugin reads each services file with the TypeScript compiler (constructor parameter types, function signatures, which interfaces each class implements) and writes what it found as data after the view class. The browser needs no type information:</p>
 <pre><code>const __ekSpec_TodoApp = {
-  imports: [() =&gt; import("/src/TodoApp.services.ts")],   <span class="c">// loaded when the view connects</span>
-  files: ["src/TodoApp.services.ts"],                    <span class="c">// for preloading after a server render</span>
+  imports: [() =&gt; import("/src/todo_app.services.ts")],   <span class="c">// loaded when the view connects</span>
+  files: ["src/todo_app.services.ts"],                    <span class="c">// for preloading after a server render</span>
   members: [
     {
-      token: "…/todos/TodoListViewModel",
-      provides: ["…/todos/TodoListViewModel", "…/todos/TodoList#TodoListViewModel"],   <span class="c">// itself and its interface</span>
+      token: "…/todos/todo_list_view_model",
+      provides: ["…/todos/todo_list_view_model", "…/todos/todo_list#TodoListViewModel"],   <span class="c">// itself and its interface</span>
       kind: "class", module: 0, name: "TodoListViewModel",
-      deps: [{ kind: "token", token: "…/todos/TodoModel" }],
+      deps: [{ kind: "token", token: "…/todos/todo_model" }],
     },
     {
-      token: "…/todos/TodoItemViewModel",
+      token: "…/todos/todo_item_view_model",
       deps: [
-        { kind: "props", token: "…/todos/TodoItem#TodoItemProps" },
-        { kind: "token", token: "…/todos/TodoModel" },
+        { kind: "props", token: "…/todos/todo_item#TodoItemProps" },
+        { kind: "token", token: "…/todos/todo_model" },
       ], …
     },
     …
   ],
 };
 __ekOverlay(TodoApp, __ekSpec_TodoApp);</code></pre>
-  <p>A function in a services file gets its key attached: <code>__ekFn(editedTodo, "…/TodoEditor.services#editedTodo")</code>. In the entry, <code>provide&lt;TodoApi&gt;(document.body, api)</code> becomes <code>provide(document.body, "…/TodoModel#TodoApi", api)</code>: the type argument is written out as its token.</p>
+  <p>A function in a services file gets its key attached: <code>__ekFn(editedTodo, "…/todo_editor.services#editedTodo")</code>. In the entry, <code>provide&lt;TodoApi&gt;(document.body, api)</code> becomes <code>provide(document.body, "…/todo_model#TodoApi", api)</code>: the type argument is written out as its token.</p>
   <p>At runtime, an <code>Overlay</code>:</p>
   <ol>
     <li>finds its parent overlay by dispatching a probe event from its view's parent, and takes a path such as <code>x-todo-app[0]/x-todo-editor[0]</code> (tag and index among same-tag siblings), which keys its server state;</li>

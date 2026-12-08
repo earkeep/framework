@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { watch, effect, selector, batch } from "@earkeep/framework";
-import { Counter, calls } from "../src/reactivity/Counter";
-import { Parity, Range } from "../src/reactivity/Parity";
-import { Board } from "../src/reactivity/Board";
-import { Directory } from "../src/reactivity/Directory";
-import { Loader, type DataSource } from "../src/reactivity/Loader";
-import { Circle, Closed, Either, Flexible, Holder, Temperature } from "../src/reactivity/Shapes";
-import { TodoModel } from "../src/todos/TodoModel";
-import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
+import { Counter, calls } from "../src/reactivity/counter";
+import { Parity, Range } from "../src/reactivity/parity";
+import { Board } from "../src/reactivity/board";
+import { Directory } from "../src/reactivity/directory";
+import { Loader, type DataSource } from "../src/reactivity/loader";
+import { Circle, Closed, Either, Flexible, Holder, Temperature } from "../src/reactivity/shapes";
+import { TodoModel } from "../src/todos/todo_model";
+import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
 import "./helpers";
 
 /** Collect every value `read` produces, starting with the current one. */

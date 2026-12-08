@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { assignedNodes, given } from "@earkeep/framework";
-import { SlotCard, type SlotCardProps } from "../src/slots/SlotCard";
-import { SlotParent, type SlotParentProps } from "../src/slots/SlotParent";
-import { SlotRelay } from "../src/slots/SlotRelay";
-import { SlotSwitch, type SlotSwitchProps } from "../src/slots/SlotSwitch";
+import { SlotCard, type SlotCardProps } from "../src/slots/slot_card";
+import { SlotParent, type SlotParentProps } from "../src/slots/slot_parent";
+import { SlotRelay } from "../src/slots/slot_relay";
+import { SlotSwitch, type SlotSwitchProps } from "../src/slots/slot_switch";
 import { mount, settle } from "./helpers";
 
 // Referenced so the modules load and define their elements.

@@ -13,7 +13,7 @@ import { overlaySpecOf } from "../../../src/overlay";
 import { plan } from "../../../src/fakes";
 import { DetachedElement } from "../../../src/detached";
 import { LoopAView } from "../src/overlays/loop_view";
-import { ListHost } from "../src/templates/ListHost";
+import { ListHost } from "../src/templates/list_host";
 import type { Backend, Greeter, ShelfOptions, ShelfRowViewModel } from "../src/overlays/types";
 
 const backend = (names: string[]): Backend => ({ name: "fake", load: async () => names });

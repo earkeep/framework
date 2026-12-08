@@ -158,7 +158,7 @@ render(vm: TodoListViewModel) {
   ],
   0,                                         <span class="c">// 1 when the markup is one root element</span>
   [0, 1, 1, 0, 1, 1, 1],                     <span class="c">// which values are thunks</span>
-  { "x-todo-item": () =&gt; import("/src/todos/TodoItem.ts") },   <span class="c">// lazy element loaders</span>
+  { "x-todo-item": () =&gt; import("/src/todos/todo_item.ts") },   <span class="c">// lazy element loaders</span>
 );
 
 render(vm) {

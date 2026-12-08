@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { InjectEvent } from "@earkeep/framework/di";
 import { flush } from "@earkeep/framework/testing";
-import { TodoList } from "../src/todos/TodoList";
-import { TodoListCompact } from "../src/todos/TodoList.variants";
-import { TagChip } from "../src/ui/TagChip";
-import { Button } from "../src/ui/Button";
-import { CustomTagged } from "../src/components/CustomTagged";
-import { ProfileCard, profileCardRenders } from "../src/components/ProfileCard";
-import { LatePicker } from "../src/components/LatePicker";
-import { CounterPanel, counterPanelRenders } from "../src/components/CounterPanel";
-import { presenceLog } from "../src/components/PresenceBadgeViewModel";
+import { TodoList } from "../src/todos/todo_list";
+import { TodoListCompact } from "../src/todos/todo_list.variants";
+import { TagChip } from "../src/ui/tag_chip";
+import { Button } from "../src/ui/button";
+import { CustomTagged } from "../src/components/custom_tagged";
+import { ProfileCard, profileCardRenders } from "../src/components/profile_card";
+import { LatePicker } from "../src/components/late_picker";
+import { CounterPanel, counterPanelRenders } from "../src/components/counter_panel";
+import { presenceLog } from "../src/components/presence_badge_view_model";
 import { captureErrors, mount, mountRoot, render, settle, text } from "./helpers";
 
 beforeEach(() => {
@@ -332,7 +332,7 @@ describe("InjectEvent", () => {
     const root = mountRoot();
     const probe = mount("div", undefined, root);
     const event = new InjectEvent<{ count: number }>(
-      "@earkeep/framework/test/app/src/components/CounterPanel#CounterPanelViewModel" as never,
+      "@earkeep/framework/test/app/src/components/counter_panel#CounterPanelViewModel" as never,
       probe,
     );
     expect(InjectEvent.type).toBe("earkeep:inject");
@@ -344,7 +344,7 @@ describe("InjectEvent", () => {
 
   it("is not answered outside any container", () => {
     const probe = mount("div");
-    const event = new InjectEvent("@earkeep/framework/test/app/src/components/CounterPanel#CounterPanelViewModel" as never, probe);
+    const event = new InjectEvent("@earkeep/framework/test/app/src/components/counter_panel#CounterPanelViewModel" as never, probe);
     probe.dispatchEvent(event);
     expect(event.instance).toBeUndefined();
   });

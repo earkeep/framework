@@ -1,7 +1,7 @@
 import type { OnStart, OnStop } from "@earkeep/framework";
 import { effect, watch } from "@earkeep/framework";
 import { log, gate } from "./log";
-import { Counter } from "../reactivity/Counter";
+import { Counter } from "../reactivity/counter";
 
 export class AlphaModel implements OnStart, OnStop {
   ready = false;

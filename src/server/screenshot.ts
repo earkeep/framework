@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { dirname, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { storyState } from "./story-state.ts";
+import { storyState } from "./story_state.ts";
 
 export interface ScreenshotOptions {
   /** "<title>/<story>", e.g. "Components/Todo list/WithItems". */

@@ -6,7 +6,7 @@
       "Start",
       [
         ["index.html", "Introduction"],
-        ["first-element.html", "1. Your first element"],
+        ["first_element.html", "1. Your first element"],
       ],
     ],
     [
@@ -55,8 +55,8 @@
       impl: "views.html#implementation",
       together: "views.html#together",
       factories: "views.html#per-element",
-      "ui-elements": "first-element.html#ui-element",
-      "tag-names": "first-element.html#tag-names",
+      "ui-elements": "first_element.html#ui-element",
+      "tag-names": "first_element.html#tag-names",
       lifecycle: "lifecycle.html",
       "lifecycle-hooks": "lifecycle.html#start",
       templates: "templates.html",

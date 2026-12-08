@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const pages = [
   "index.html",
-  "first-element.html",
+  "first_element.html",
   "templates.html",
   "views.html",
   "reactivity.html",

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { GlobalKeys, type GlobalKeysProps } from "../src/events/GlobalKeys";
+import { GlobalKeys, type GlobalKeysProps } from "../src/events/global_keys";
 import { mount, settle } from "./helpers";
 
 void GlobalKeys;

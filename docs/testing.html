@@ -33,7 +33,7 @@ expect(vm.draft).toBe("");</code></pre>
 <h2 id="fake-by-default">Real services, fake by default</h2>
 <p>To test the wiring, build what a view reaches. A test builds <b>only what it lists</b>: <code>real</code> names services to run (a class, a function, or a whole services module); <code>fakes</code> take the place of the rest.</p>
 <pre><code>import { container, mount, fake, testServices } from "@earkeep/framework/testing";
-import * as app from "./TodoApp.services";
+import * as app from "./todo_app.services";
 
 const shared = testServices({ real: [app], fakes: [fake&lt;TodoApi&gt;(fakeApi)] });
 
@@ -62,7 +62,7 @@ it("lists the todos", async () =&gt; {
 
 <h2 id="stories">Stories in tests</h2>
 <pre><code>import { composeStories, flush } from "@earkeep/framework/testing";
-import * as stories from "./TodoList.stories";
+import * as stories from "./todo_list.stories";
 
 const { WithItems, FromApi } = composeStories(stories);
 

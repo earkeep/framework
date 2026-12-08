@@ -18,7 +18,7 @@ describe("screenshots", () => {
       join(root, "src/ui/Noisy.stories.ts"),
       `
 import type { Meta, UIStory } from "@earkeep/framework/gallery";
-import { TagChip, type TagChipProps } from "./TagChip";
+import { TagChip, type TagChipProps } from "./tag_chip";
 export default { title: "UI/Noisy", component: TagChip } satisfies Meta<typeof TagChip>;
 export const Loud: UIStory<TagChipProps> = { props: { label: "loud" }, play: () => void setTimeout(() => { throw new Error("late failure"); }) };
 export const Fails: UIStory<TagChipProps> = {

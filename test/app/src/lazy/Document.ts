@@ -1,5 +1,5 @@
 import type { Lazy } from "@earkeep/framework/di";
-import { UndoStack } from "./UndoStack";
+import { UndoStack } from "./undo_stack";
 
 export const lazyLog: string[] = [];
 

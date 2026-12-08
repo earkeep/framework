@@ -1,6 +1,6 @@
 import type { Props } from "@earkeep/framework";
 import type { Factory } from "@earkeep/framework/di";
-import { Counter } from "../reactivity/Counter";
+import { Counter } from "../reactivity/counter";
 
 export interface TabStateProps {
   title: string;

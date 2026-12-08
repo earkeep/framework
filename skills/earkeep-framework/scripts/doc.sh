@@ -3,7 +3,7 @@
 #   doc.sh TPL-3            one rule, with the page it lives on
 #   doc.sh templates.html   the page's outline: its section ids and titles
 #   doc.sh templates.html#lists   one section, up to the next heading
-docs="$("$(dirname "$0")/docs-path.sh")"
+docs="$("$(dirname "$0")/docs_path.sh")"
 strip() { sed -e 's/<a class="id"[^>]*>[^<]*<\/a>//' -e 's/<[^>]*>//g' -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e 's/&amp;/\&/g' | grep -v '^[[:space:]]*$'; }
 case "$1" in
   *#*)

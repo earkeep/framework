@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { provide } from "@earkeep/framework";
 import { flush } from "@earkeep/framework/testing";
-import type { TodoApi } from "../src/todos/TodoModel";
-import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
-import type { CounterPanelViewModel } from "../src/components/CounterPanel";
+import type { TodoApi } from "../src/todos/todo_model";
+import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
+import type { CounterPanelViewModel } from "../src/components/counter_panel";
 import { mount, settle, text } from "./helpers";
 
 describe("ViewModel factories", () => {

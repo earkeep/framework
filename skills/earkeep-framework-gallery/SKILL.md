@@ -12,9 +12,9 @@ A view knows only its ViewModel interface, so any state is a plain object. A sto
 ```ts
 import { nest, type Meta, type Story } from "@earkeep/framework/gallery";
 import { fake, story } from "@earkeep/framework/testing";
-import { TodoList, type TodoListViewModel } from "./TodoList";
-import { TodoItem } from "./TodoItem";
-import * as app from "../TodoApp.services";
+import { TodoList, type TodoListViewModel } from "./todo_list";
+import { TodoItem } from "./todo_item";
+import * as app from "../todo_app.services";
 
 export default {
   title: "Components/Todo list",

@@ -126,7 +126,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           "import.meta.env.EARKEEP_SERVER_RENDER": JSON.stringify(serverRender),
           "import.meta.env.EARKEEP_HOT": JSON.stringify(env.command === "serve"),
         },
-        test: { setupFiles: [fileURLToPath(new URL("../testing-setup.ts", import.meta.url))] },
+        test: { setupFiles: [fileURLToPath(new URL("../testing_setup.ts", import.meta.url))] },
       } as Record<string, unknown>;
     },
 
@@ -240,7 +240,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           `import "${REGISTRY}";`,
           `import "${ELEMENTS}";`,
           `import "${STORIES}";`,
-          `import { startGallery } from "@earkeep/framework/gallery-ui";`,
+          `import { startGallery } from "@earkeep/framework/gallery_ui";`,
           `startGallery(${JSON.stringify({ route: gallery.route, picks: gallery.picks, annotations: true })});`,
         ].join("\n");
       }

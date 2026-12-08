@@ -12,13 +12,13 @@ A small TypeScript frontend framework: components are custom elements, state liv
 The docs ship inside the package, matched to the installed version. They are HTML, so read one section at a time with the scripts next to this file instead of opening a page:
 
 ```sh
-scripts/docs-path.sh               # absolute path of the docs folder
+scripts/docs_path.sh               # absolute path of the docs folder
 scripts/doc.sh TPL-3               # one rule by its ID
 scripts/doc.sh templates.html      # a page's outline: section ids and titles
 scripts/doc.sh templates.html#lists   # one section
 ```
 
-Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule ID is a guarantee the framework tests: when a skill and a rule disagree, the rule wins. `reference.html#api-<name>` has the signature of every public function and type. Search all rules with `grep -i <word> "$(scripts/docs-path.sh)/spec.html"`.
+Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule ID is a guarantee the framework tests: when a skill and a rule disagree, the rule wins. `reference.html#api-<name>` has the signature of every public function and type. Search all rules with `grep -i <word> "$(scripts/docs_path.sh)/spec.html"`.
 
 ## Mental model
 

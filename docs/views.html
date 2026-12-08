@@ -22,16 +22,16 @@
 <h2 id="three-parts">One feature, three parts</h2>
 <table>
   <tr><th>Part</th><th>Knows about</th><th>Lives in</th></tr>
-  <tr><td>View element</td><td>the ViewModel interface, UI elements, other views</td><td><code>TodoList.ts</code></td></tr>
-  <tr><td>ViewModel interface</td><td>nothing: display-ready data and commands</td><td><code>TodoList.ts</code>, next to the view</td></tr>
-  <tr><td>ViewModel implementation</td><td>the interface, the models</td><td><code>TodoListViewModel.ts</code></td></tr>
+  <tr><td>View element</td><td>the ViewModel interface, UI elements, other views</td><td><code>todo_list.ts</code></td></tr>
+  <tr><td>ViewModel interface</td><td>nothing: display-ready data and commands</td><td><code>todo_list.ts</code>, next to the view</td></tr>
+  <tr><td>ViewModel implementation</td><td>the interface, the models</td><td><code>todo_list_view_model.ts</code></td></tr>
 </table>
 <p>The split is what lets the gallery show any state with a plain object, and lets you test the logic without a DOM.</p>
 
 <h2 id="interface">The ViewModel interface</h2>
 <p>Start from what the view needs to draw and what the user can do. Nothing about where the data comes from:</p>
-<p class="file">src/todos/TodoList.ts</p>
-<pre><code>import type { Todo } from "./TodoModel";
+<p class="file">src/todos/todo_list.ts</p>
+<pre><code>import type { Todo } from "./todo_model";
 
 export interface TodoListViewModel {
   readonly items: readonly Todo[];
@@ -44,7 +44,7 @@ export interface TodoListViewModel {
 <h2 id="view">The view element</h2>
 <p>A view element extends <code>ViewElement&lt;VM&gt;</code> and implements <code>render(vm, props)</code>. It does not know which class implements the interface.</p>
 <pre><code>import { ViewElement, container, html, repeat } from "@earkeep/framework";
-import type { TodoItemViewModel } from "./TodoItem";
+import type { TodoItemViewModel } from "./todo_item";
 
 @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
 export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
@@ -64,14 +64,14 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
 <ul class="rules">
   <li class="rule" id="VW-1"><a class="id" href="#VW-1">VW-1</a>When a view element connects, it gets its ViewModel from the container, through the DOM above it (<a href="services.html#injection">Injection</a>). Its first render happens once it has it.</li>
   <li class="rule" id="VW-2"><a class="id" href="#VW-2">VW-2</a>A view element with no provider for its ViewModel on its path throws when it connects, naming the token and, if some view provides it elsewhere, that view's tag. The build reports the same mistake earlier (<a href="services.html#DI-5">DI-5</a>).</li>
-  <li class="rule" id="VW-3"><a class="id" href="#VW-3">VW-3</a>Props work as for UI elements (<a href="first-element.html#EL-1">EL-1</a>, <a href="first-element.html#EL-2">EL-2</a>), declared as the second type argument: <code>ViewElement&lt;VM, P&gt;</code>. <code>render</code> receives them as its second argument.</li>
+  <li class="rule" id="VW-3"><a class="id" href="#VW-3">VW-3</a>Props work as for UI elements (<a href="first_element.html#EL-1">EL-1</a>, <a href="first_element.html#EL-2">EL-2</a>), declared as the second type argument: <code>ViewElement&lt;VM, P&gt;</code>. <code>render</code> receives them as its second argument.</li>
 </ul>
 
 <h2 id="implementation">The implementation</h2>
 <p>The implementation is a class that <code>implements</code> the interface, in its own file. There is one implementation, so file and class take the interface's name; the interface is imported under another name. It gets its dependencies through its constructor and adapts the model to what the view needs.</p>
-<p class="file">src/todos/TodoListViewModel.ts</p>
-<pre><code>import type { TodoListViewModel as ViewModel } from "./TodoList";
-import { TodoModel } from "./TodoModel";
+<p class="file">src/todos/todo_list_view_model.ts</p>
+<pre><code>import type { TodoListViewModel as ViewModel } from "./todo_list";
+import { TodoModel } from "./todo_model";
 
 export class TodoListViewModel implements ViewModel {
   draft = "";
@@ -96,7 +96,7 @@ export class TodoListViewModel implements ViewModel {
 
 <h2 id="model">The model</h2>
 <p>The ViewModel adapts a <b>model</b>: any class holding the app's state and the ways to change it. A model talks to the outside world through what it is given (here an API) and does its first work in <code>start()</code>, which <a href="lifecycle.html">chapter 6</a> covers.</p>
-<p class="file">src/todos/TodoModel.ts</p>
+<p class="file">src/todos/todo_model.ts</p>
 <pre><code>import type { OnStart } from "@earkeep/framework";
 
 export interface Todo { id: string; title: string; done: boolean }
@@ -123,7 +123,7 @@ export class TodoModel implements OnStart {
 
 <h2 id="per-element">A ViewModel per element</h2>
 <p>A shared ViewModel is right for a list. A row, drawn once per todo, needs its own. Declare the view's props, and take <code>Props&lt;P&gt;</code> in the implementation's constructor next to its other dependencies. Nothing else is needed.</p>
-<p class="file">src/todos/TodoItem.ts</p>
+<p class="file">src/todos/todo_item.ts</p>
 <pre><code>export interface TodoItemProps { todo: Todo }
 
 export interface TodoItemViewModel {
@@ -142,7 +142,7 @@ export class TodoItem extends ViewElement&lt;TodoItemViewModel, TodoItemProps&gt
     `;
   }
 }</code></pre>
-<p class="file">src/todos/TodoItemViewModel.ts</p>
+<p class="file">src/todos/todo_item_view_model.ts</p>
 <pre><code>import type { Props } from "@earkeep/framework";
 
 export class TodoItemViewModel implements ViewModel {
@@ -174,8 +174,8 @@ export class TodoItemViewModel implements ViewModel {
 
 <h2 id="together">Putting it together</h2>
 <p>The root view draws the list and, when a todo is being edited, the editor:</p>
-<p class="file">src/TodoApp.ts</p>
-<pre><code>@container&lt;[typeof import("./TodoApp.services.ts")], [TodoApi]&gt;()
+<p class="file">src/todo_app.ts</p>
+<pre><code>@container&lt;[typeof import("./todo_app.services.ts")], [TodoApi]&gt;()
 export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
   render(vm: TodoAppViewModel) {
     return html`
@@ -187,7 +187,7 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; {
 <p>Only the app's entry knows the real API, so it supplies it, then puts the root element in the page:</p>
 <p class="file">src/main.ts</p>
 <pre><code>import { provide } from "@earkeep/framework";
-import type { TodoApi } from "./todos/TodoModel";
+import type { TodoApi } from "./todos/todo_model";
 
 provide&lt;TodoApi&gt;(document.body, new HttpTodoApi());
 document.body.append(document.createElement("x-todo-app"));</code></pre>
@@ -197,7 +197,7 @@ document.body.append(document.createElement("x-todo-app"));</code></pre>
 <ol>
   <li><b>Build.</b> The plugin scans the sources, checks each view's declaration, writes the tag and the ViewModel token into each component class, makes the classes observable and compiles the templates.</li>
   <li><b>Upgrade.</b> The generated registry defines the elements, and the browser upgrades <code>&lt;x-todo-app&gt;</code>, whether it is empty or was rendered by the server.</li>
-  <li><b>Overlay.</b> <code>&lt;x-todo-app&gt;</code> connects and creates its overlay, which loads <code>TodoApp.services.ts</code>.</li>
+  <li><b>Overlay.</b> <code>&lt;x-todo-app&gt;</code> connects and creates its overlay, which loads <code>todo_app.services.ts</code>.</li>
   <li><b>Inject.</b> The element asks for <code>TodoAppViewModel</code> with an <code>InjectEvent</code>; its overlay builds it, and the models it needs, starting them as they are built.</li>
   <li><b>Render.</b> <code>render(vm)</code> runs, and <code>&lt;x-todo-list&gt;</code> appears. Its own <code>InjectEvent</code> bubbles up to the app's overlay, which builds <code>TodoListViewModel</code> on first use.</li>
   <li><b>Rows.</b> When the todos arrive, each <code>&lt;x-todo-item&gt;</code> connects and gets a ViewModel built for its props.</li>
@@ -211,7 +211,7 @@ document.body.append(document.createElement("x-todo-app"));</code></pre>
 <pre><code>TodoList = __ekComponent(TodoList, {
   "kind": "view",
   "tag": "x-todo-list",
-  "token": "@earkeep/framework/test/app/src/todos/TodoList#TodoListViewModel",
+  "token": "@earkeep/framework/test/app/src/todos/todo_list#TodoListViewModel",
   "props": {}
 });</code></pre>
   <p>Connecting, simplified:</p>

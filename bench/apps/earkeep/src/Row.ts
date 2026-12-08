@@ -1,4 +1,4 @@
-import type { RowData } from "./BenchApp";
+import type { RowData } from "./bench_app";
 
 export class Row implements RowData {
   constructor(

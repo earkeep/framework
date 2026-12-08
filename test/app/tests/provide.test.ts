@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { provide } from "@earkeep/framework";
-import { CounterPanel, type CounterPanelViewModel } from "../src/components/CounterPanel";
+import { CounterPanel, type CounterPanelViewModel } from "../src/components/counter_panel";
 import type { Backend } from "../src/overlays/types";
 import { mount, settle, text } from "./helpers";
 

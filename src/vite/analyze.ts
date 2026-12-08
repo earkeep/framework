@@ -84,6 +84,9 @@ const posix = (p: string) => p.split(sep).join("/");
 const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.ts$/.test(file) && !/[\\/]testing[\\/]/.test(file);
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
+/** `TodoListViewModel` as `todo_list_view_model`: the file name the app convention gives a class. */
+const snakeCase = (name: string) => name.replace(/(?<=[a-z0-9])([A-Z])/g, "_$1").toLowerCase();
+
 export class Project {
   // Plain fields, not parameter properties: Vite loads this plugin with
   // Node's type stripping, which takes only erasable syntax.
@@ -226,7 +229,7 @@ export class Project {
 
   tokenFor(file: string, name: string): string {
     const key = this.fileKey(file);
-    return key === "global" ? `global#${name}` : basename(key) === name ? key : `${key}#${name}`;
+    return key === "global" ? `global#${name}` : [name, snakeCase(name)].includes(basename(key)) ? key : `${key}#${name}`;
   }
 
   // Symbols and types.

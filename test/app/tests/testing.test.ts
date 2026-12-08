@@ -1,14 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { composeStories, container, fake, flush } from "@earkeep/framework/testing";
-import * as stories from "../src/todos/TodoList.stories";
-import * as chipStories from "../src/ui/TagChip.stories";
-import { TodoApp } from "../src/TodoApp";
-import { TodoModel, type TodoApi } from "../src/todos/TodoModel";
-import { TodoListViewModel } from "../src/todos/TodoListViewModel";
-import { TodoItem } from "../src/todos/TodoItem";
-import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
-import * as app from "../src/TodoApp.services";
-import * as editor from "../src/todos/TodoEditor.services";
+import * as stories from "../src/todos/todo_list.stories";
+import * as chipStories from "../src/ui/tag_chip.stories";
+import { TodoApp } from "../src/todo_app";
+import { TodoModel, type TodoApi } from "../src/todos/todo_model";
+import { TodoListViewModel } from "../src/todos/todo_list_view_model";
+import { TodoItem } from "../src/todos/todo_item";
+import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
+import * as app from "../src/todo_app.services";
+import * as editor from "../src/todos/todo_editor.services";
 import { render, text } from "./helpers";
 
 const fakeApi = new FakeTodoApi([{ id: "1", title: "Buy milk", done: false }]);

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { provide } from "@earkeep/framework";
 import { flush } from "@earkeep/framework/testing";
-import type { TodoApi } from "../src/todos/TodoModel";
-import { FakeTodoApi } from "../src/todos/testing/FakeTodoApi";
+import type { TodoApi } from "../src/todos/todo_model";
+import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
 import { mount, settle, text } from "./helpers";
 
 // The first overlay of a view loads its services: draw the app once so each test starts with them in hand.
