@@ -38,7 +38,7 @@ export class MainView extends ${base} {
   });
   const analysis = new Project(root, options).analysis();
   const use = analysis.viewModelUse.find((u) => u.view.cls.name === "MainView")!;
-  return { analysis, use, errors: analysis.errors.filter((e) => /MainViewModel\./.test(e)) };
+  return { analysis, use, errors: analysis.errors.filter((e) => /MainViewModel\.|whole MainViewModel/.test(e)) };
 }
 
 describe("a view that uses its whole interface", () => {
@@ -60,7 +60,7 @@ describe("a view that uses its whole interface", () => {
     expect(use.passed).toEqual([]);
     expect(use.unused).toEqual([]);
     expect(use.mutableButOnlyRead).toEqual([]);
-    expect(use.skipped).toBeUndefined();
+    expect(use.escaped).toBeUndefined();
     expect(use.members.title).toEqual({ kind: "property", readonly: true });
     expect(use.members.draft).toEqual({ kind: "property", readonly: false });
     expect(use.members.save).toEqual({ kind: "method", readonly: false });
@@ -251,7 +251,7 @@ describe("a view that keeps the ViewModel", () => {
     });
     expect(errors).toEqual([]);
     expect(use.read).toEqual(["a", "b"]);
-    expect(use.skipped).toBeUndefined();
+    expect(use.escaped).toBeUndefined();
   });
 
   it("is not made to use a member by binding a method to it", () => {
@@ -261,7 +261,7 @@ describe("a view that keeps the ViewModel", () => {
     });
     expect(errors).toEqual([]);
     expect(use.read).toEqual(["a", "save"]);
-    expect(use.skipped).toBeUndefined();
+    expect(use.escaped).toBeUndefined();
   });
 });
 
@@ -274,7 +274,7 @@ describe("what cannot be followed", () => {
     });
     expect(errors).toEqual([]);
     expect(use.passed).toEqual(["a", "b"]);
-    expect(use.skipped).toBeUndefined();
+    expect(use.escaped).toBeUndefined();
   });
 
   it("does not ask a passed property to be readonly", () => {
@@ -287,53 +287,132 @@ describe("what cannot be followed", () => {
     expect(use.passed).toEqual(["a"]);
   });
 
-  it("skips the checks when the whole interface goes to a function it cannot read", () => {
+  it("fails the build when the whole interface goes to a function it cannot read", () => {
     const { use, errors } = run({
       vm: `readonly a: string; readonly b: string`,
       head: `declare function show(m: MainViewModel): string;`,
       body: `render(vm: MainViewModel) { return html\`\${show(vm)}\`; }`,
     });
-    expect(errors).toEqual([]);
-    expect(use.skipped).toMatch(/handed whole to show/);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/gets away from MainView \(src\/main.ts\).*handed whole to show.*src\/main.ts:\d+/);
+    expect(errors[0]).toMatch(/hands on only the members it means to/);
+    expect(use.escaped).toMatch(/handed whole to show/);
     expect(use.unused).toEqual([]);
   });
 
-  it("skips the checks for a call it cannot resolve, a rest parameter and a call past the parameters", () => {
+  it("fails the build for a call it cannot resolve, a rest parameter and a call past the parameters", () => {
     for (const call of [`(loose as any)(vm)`, `rest(vm)`, `rest(1, vm)`]) {
       const { use, errors } = run({
         vm: `readonly a: string; readonly b: string`,
         head: `declare const loose: unknown; declare function rest(...args: unknown[]): string;`,
         body: `render(vm: MainViewModel) { void ${call}; return html\`\${vm.a}\`; }`,
       });
-      expect(errors).toEqual([]);
-      expect(use.skipped).toMatch(/handed whole to/);
+      expect(errors).toHaveLength(1);
+      expect(use.escaped).toMatch(/handed whole to/);
     }
   });
 
-  it("skips the checks when vm is used as a value", () => {
+  it("fails the build when vm is used as a value", () => {
     for (const use of [`{ vm }`, `[vm]`, `(() => vm)`, `(vm as unknown as () => void)()`]) {
       const { use: found, errors } = run({
         vm: `readonly a: string; readonly b: string`,
         body: `render(vm: MainViewModel) { void ${use}; return html\`\${vm.a}\`; }`,
       });
-      expect(errors).toEqual([]);
-      expect(found.skipped).toMatch(/used as a value/);
+      expect(errors).toHaveLength(1);
+      expect(found.escaped).toMatch(/used as a value/);
     }
   });
 
-  it("skips the checks when a member is chosen at run time, or the interface is spread", () => {
+  it("fails the build when a member is chosen at run time, or the interface is spread", () => {
     const dynamic = run({
       vm: `readonly a: string; readonly b: string`,
       body: `render(vm: MainViewModel) { const key = "b" as keyof MainViewModel; return html\`\${vm.a}\${vm[key]}\`; }`,
     });
-    expect(dynamic.errors).toEqual([]);
-    expect(dynamic.use.skipped).toMatch(/at run time/);
+    expect(dynamic.errors).toHaveLength(1);
+    expect(dynamic.use.escaped).toMatch(/at run time/);
     const rest = run({
       vm: `readonly a: string; readonly b: string`,
       body: `render({ a, ...others }: MainViewModel) { return html\`\${a}\${others.b}\`; }`,
     });
-    expect(rest.errors).toEqual([]);
-    expect(rest.use.skipped).toMatch(/spread/);
+    expect(rest.errors).toHaveLength(1);
+    expect(rest.use.escaped).toMatch(/spread/);
+  });
+});
+
+describe("a ViewModel held by an object", () => {
+  const vm = `readonly a: string; readonly b: string; readonly c: string`;
+
+  it("is followed through a function that takes the object, its property, a destructuring and an alias", () => {
+    const { use, errors } = run({
+      vm,
+      head: `
+        interface Ctx { vm: MainViewModel; n: number }
+        function viaProperty(w: Ctx) { return w.vm.a + w["vm"].a + w["n"] + w.n; }
+        function viaDestructure({ vm, n }: Ctx) { return vm.b + n; }
+        function viaLocal(w: Ctx) { const { vm: m, n } = w; const alias = w; return m.c + n + viaProperty(alias); }
+        function viaParen(w: Ctx) { return (w).vm.a; }`,
+      body: `render(vm: MainViewModel) {
+        const ctx = { vm, n: 1 };
+        return html\`\${viaProperty({ vm, n: 1 })}\${viaDestructure({ vm: vm, n: 1 })}\${viaLocal(ctx)}\${viaParen({ "vm": vm, n: 1 } as Ctx)}\`;
+      }`,
+    });
+    expect(errors).toEqual([]);
+    expect(use.escaped).toBeUndefined();
+    expect(use.read).toEqual(["a", "b", "c"]);
+  });
+
+  it("reports an unused member when the object it is held by is followed", () => {
+    const { errors } = run({
+      vm,
+      head: `function one(w: { vm: MainViewModel }) { return w.vm.a; }`,
+      body: `render(vm: MainViewModel) { return html\`\${one({ vm })}\${vm.b}\`; }`,
+    });
+    expect(errors).toEqual([expect.stringMatching(/MainViewModel\.c is never used/)]);
+  });
+
+  it("fails the build when the object is used as a value, spread, or its members are chosen at run time", () => {
+    const cases: [string, RegExp][] = [
+      [`function f(w: Ctx) { return [w]; }`, /holds it is used as a value/],
+      [`function f(w: Ctx) { return (w as unknown as () => string)(); }`, /holds it is used as a value/],
+      [`function f(w: Ctx) { const { n, ...rest } = w; return rest; }`, /spread or destructured/],
+      [`function f(w: Ctx) { const { ["vm"]: x } = w; return x.a; }`, /spread or destructured/],
+      [`function f(w: Ctx) { const k = "vm" as keyof Ctx; return w[k]; }`, /chosen at run time/],
+      [`function f(w: Ctx) { return loose(w); }`, /holds it is handed to loose/],
+    ];
+    for (const [fn, reason] of cases) {
+      const { errors, use } = run({
+        vm,
+        head: `interface Ctx { vm: MainViewModel; n: number } declare function loose(x: unknown): string; ${fn}`,
+        body: `render(vm: MainViewModel) { return html\`\${f({ vm, n: 1 })}\${vm.a}\`; }`,
+      });
+      expect(errors).toHaveLength(1);
+      expect(use.escaped).toMatch(reason);
+    }
+  });
+
+  it("fails the build when the object goes anywhere but an argument or a local", () => {
+    for (const code of [
+      `const kept = [{ vm }]; void kept;`,
+      `void ({ vm }).n;`,
+      `void { ["a" + "b"]: vm };`,
+      `(({ vm }) as unknown as () => void)();`,
+    ]) {
+      const { errors, use } = run({
+        vm,
+        body: `render(vm: MainViewModel) { ${code} return html\`\${vm.a}\`; }`,
+      });
+      expect({ code, errors }).toEqual({ code, errors: [expect.anything()] });
+      expect(use.escaped).toMatch(/used as a value/);
+    }
+  });
+
+  it("is followed through a constructor with a body", () => {
+    const { errors } = run({
+      vm: `readonly a: string`,
+      head: `class Holder { constructor(w: { vm: MainViewModel }) { void w.vm.a; } }`,
+      body: `render(vm: MainViewModel) { new Holder({ vm }); return html\`\`; }`,
+    });
+    expect(errors).toEqual([]);
   });
 });
 

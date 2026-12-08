@@ -85,7 +85,7 @@ Rules that save a debugging session:
 
 ## The ViewModel interface is minimal
 
-- A ViewModel interface holds exactly what its view uses, and the build fails otherwise (VW-13, `views.html#minimal`): a member the view never touches is an error, remove it; a property the view only reads must be `readonly`; a property the view assigns (`vm.draft = …`) stays mutable; a method must be called or passed as a handler.
+- A ViewModel interface holds exactly what its view uses, and the build fails otherwise (VW-13, `views.html#minimal`): a member the view never touches is an error, remove it; a property the view only reads must be `readonly`; a property the view assigns (`vm.draft = …`) stays mutable; a method must be called or passed as a handler. Handing the whole ViewModel on where the build cannot follow it (a field read back as a value, `() => vm`, `{ vm }` into a function with no body, a spread, `vm[key]`) is an error too: pass the members the callee needs, or a narrower interface it declares. An object literal holding it (`walk({ vm, out })`) into a function with a body is followed.
 - The view reaches the ViewModel through the first argument of `render` and `rendered`. Aliases, destructuring and helper functions that are handed `vm` are followed; handing the whole `vm` to a template binding, a field or a function with no body switches the check off for that view. Prefer passing what a helper needs (`vm.items`) over `vm`.
 - Take a member out of the implementation too when nothing else uses it; keep it when the model or another view does.
 

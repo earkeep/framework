@@ -29,11 +29,12 @@ export interface ViewModelUse {
   /** Properties the view only reads that the interface does not declare `readonly`. Each is a build error. */
   mutableButOnlyRead: string[];
   /**
-   * Why the view could not be followed, when it hands the whole ViewModel to something unreadable (a template
-   * binding, a field, a function with no body and no narrower parameter type). The checks are then not made, and
-   * `read`, `written` and `called` hold only what was seen.
+   * How the whole ViewModel got away from the view, when it did (a template binding, a field, a function with no
+   * body and no narrower parameter type): nothing more can be said about what the view uses, so the build fails
+   * with it and no member is reported `unused` or `mutableButOnlyRead`. `read`, `written` and `called` hold only
+   * what was seen.
    */
-  skipped?: string;
+  escaped?: string;
 }
 
 interface Context {
@@ -58,10 +59,10 @@ class Follower {
   readonly written = new Set<string>();
   readonly called = new Set<string>();
   readonly passed = new Set<string>();
-  skipped: string | undefined;
+  escaped: string | undefined;
   private checker: ts.TypeChecker;
   private members: Set<string>;
-  private seen = new Set<object>();
+  private seen = new Map<object, Set<string>>();
 
   private rel: (file: string) => string;
 
@@ -77,23 +78,79 @@ class Follower {
     return `${this.rel(source.fileName)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
   }
 
-  /** `vm` is a parameter, or a local: follow every use of it inside `scope`. */
-  parameter(param: ts.ParameterDeclaration | ts.VariableDeclaration, scope: ts.Node) {
-    if (this.seen.has(param)) return;
-    this.seen.add(param);
-    if (ts.isObjectBindingPattern(param.name)) return this.destructure(param.name);
+  /** Whether `owner` is new to the walk for `key`, and now taken. */
+  private first(owner: object, key: string) {
+    const keys = this.seen.get(owner) ?? new Set<string>();
+    this.seen.set(owner, keys);
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  }
+
+  /**
+   * `vm` is a parameter, or a local: follow every use of it inside `scope`. With a `key` it is an object that
+   * holds the ViewModel as that property (`walk({ vm, out })`): follow `w.vm`, `const { vm } = w`, and `w` itself
+   * as it goes on to other functions.
+   */
+  parameter(param: ts.ParameterDeclaration | ts.VariableDeclaration | ts.BindingElement, scope: ts.Node, key?: string) {
+    if (!this.first(param, key ?? "")) return;
+    if (ts.isObjectBindingPattern(param.name))
+      return key === undefined ? this.destructure(param.name) : this.unpack(param.name, key, scope);
     const symbol = this.checker.getSymbolAtLocation(param.name);
     const name = param.name.getText();
-    this.walk(scope, (node) =>
-      ts.isIdentifier(node) && node.text === name && node !== param.name && this.symbolOf(node) === symbol ? node : undefined,
+    this.walk(
+      scope,
+      (node) => (ts.isIdentifier(node) && node.text === name && node !== param.name && this.symbolOf(node) === symbol ? node : undefined),
+      key,
     );
+  }
+
+  /** `const { vm, other } = holder`: the element that takes the property the ViewModel is held as. */
+  private unpack(pattern: ts.ObjectBindingPattern, key: string, scope: ts.Node) {
+    for (const element of pattern.elements) {
+      const name = element.propertyName ?? element.name;
+      if (element.dotDotDotToken || !ts.isIdentifier(name))
+        this.skip(`an object that holds it is spread or destructured by a computed name (${this.where(element)})`);
+      else if (name.text === key) this.parameter(element, scope);
+    }
+  }
+
+  /** `holder`, an object that holds the ViewModel as `key`, is used here. */
+  private holder(expression: ts.Expression, key: string) {
+    let node = expression;
+    while (ts.isParenthesizedExpression(node.parent) || ts.isAsExpression(node.parent) || ts.isNonNullExpression(node.parent)) {
+      node = node.parent;
+    }
+    const parent = node.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+      if (parent.name.text === key) this.reference(parent);
+      return;
+    }
+    if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+      const at = parent.argumentExpression;
+      if (!ts.isStringLiteralLike(at))
+        return this.skip(`a member of an object that holds it is chosen at run time (${this.where(parent)})`);
+      if (at.text === key) this.reference(parent);
+      return;
+    }
+    if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
+      const index = parent.arguments!.indexOf(node);
+      if (index >= 0) return this.handOver(parent, index, key);
+    }
+    if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
+      return this.parameter(
+        parent,
+        ts.findAncestor(parent, (n) => ts.isBlock(n) || ts.isSourceFile(n) || ts.isFunctionLike(n))!,
+        key,
+      );
+    }
+    this.skip(`an object that holds it is used as a value (${this.where(parent)}: ${parent.getText().slice(0, 40)})`);
   }
 
   /** The view keeps vm in a field (`this.#vm = vm`) to use it from its handlers: follow every use of the field. */
   private field(access: ts.PropertyAccessExpression) {
     const symbol = this.checker.getSymbolAtLocation(access.name)!;
-    if (this.seen.has(symbol)) return;
-    this.seen.add(symbol);
+    if (!this.first(symbol, "")) return;
     const name = access.name.text;
     this.walk(ts.findAncestor(access, ts.isClassLike)!, (node) =>
       ts.isPropertyAccessExpression(node) &&
@@ -106,10 +163,10 @@ class Follower {
   }
 
   /** Every node under `scope` that `refers` says is the ViewModel. */
-  private walk(scope: ts.Node, refers: (node: ts.Node) => ts.Expression | undefined) {
+  private walk(scope: ts.Node, refers: (node: ts.Node) => ts.Expression | undefined, key?: string) {
     const visit = (node: ts.Node) => {
       const found = refers(node);
-      if (found) this.reference(found);
+      if (found) key === undefined ? this.reference(found) : this.holder(found, key);
       ts.forEachChild(node, visit);
     };
     visit(scope);
@@ -132,7 +189,7 @@ class Follower {
   }
 
   private skip(reason: string) {
-    this.skipped ??= reason;
+    this.escaped ??= reason;
   }
 
   private reference(expression: ts.Expression) {
@@ -189,6 +246,34 @@ class Follower {
         ? parent.left
         : undefined;
     if (left && ts.isPropertyAccessExpression(left) && left.expression.kind === ts.SyntaxKind.ThisKeyword) return this.field(left);
+    if (ts.isShorthandPropertyAssignment(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === node)) {
+      return this.enclosed(parent);
+    }
+    this.skip(`it is used as a value (${this.where(parent)}: ${parent.getText().slice(0, 40)})`);
+  }
+
+  /** `{ vm }` or `{ key: vm }`: the object goes on as an argument or into a local, and the ViewModel is its property. */
+  private enclosed(property: ts.ShorthandPropertyAssignment | ts.PropertyAssignment) {
+    const key = property.name;
+    const literal = property.parent;
+    let node: ts.Expression = literal;
+    while (ts.isParenthesizedExpression(node.parent) || ts.isAsExpression(node.parent) || ts.isSatisfiesExpression(node.parent)) {
+      node = node.parent;
+    }
+    const parent = node.parent;
+    if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) {
+      if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
+        const index = parent.arguments!.indexOf(node);
+        if (index >= 0) return this.handOver(parent, index, key.text);
+      }
+      if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
+        return this.parameter(
+          parent,
+          ts.findAncestor(parent, (n) => ts.isBlock(n) || ts.isSourceFile(n) || ts.isFunctionLike(n))!,
+          key.text,
+        );
+      }
+    }
     this.skip(`it is used as a value (${this.where(parent)}: ${parent.getText().slice(0, 40)})`);
   }
 
@@ -208,11 +293,16 @@ class Follower {
   }
 
   /** `f(vm)`: read what `f` does with its parameter, or take the type it declares for it. */
-  private handOver(call: ts.CallExpression | ts.NewExpression, index: number) {
+  private handOver(call: ts.CallExpression | ts.NewExpression, index: number, key?: string) {
     const signature = this.checker.getResolvedSignature(call)!;
     const declaration = signature.declaration as ts.FunctionLikeDeclaration | undefined;
     const param = declaration?.parameters[index];
-    if (param && !param.dotDotDotToken && declaration!.body) return this.parameter(param, declaration!.body);
+    if (param && !param.dotDotDotToken && declaration!.body) return this.parameter(param, declaration!.body, key);
+    if (key !== undefined) {
+      return this.skip(
+        `an object that holds it is handed to ${call.expression.getText()}, whose body cannot be read (${this.where(call)})`,
+      );
+    }
     const symbol = signature.parameters[index];
     const type = symbol && this.checker.getTypeOfSymbolAtLocation(symbol, call);
     const names = type ? this.checker.getPropertiesOfType(type).map((p) => p.name) : [];
@@ -268,8 +358,8 @@ export function analyzeViewModelUse(
 
     const names = Object.keys(members);
     const used = (name: string) => [follower.read, follower.written, follower.called, follower.passed].some((s) => s.has(name));
-    const unused = follower.skipped ? [] : names.filter((n) => !used(n));
-    const mutableButOnlyRead = follower.skipped
+    const unused = follower.escaped ? [] : names.filter((n) => !used(n));
+    const mutableButOnlyRead = follower.escaped
       ? []
       : names.filter(
           (n) =>
@@ -281,6 +371,11 @@ export function analyzeViewModelUse(
         );
     const viewModel = typeNode.getText();
     const where = `${view.cls.name} (${rel(view.cls.file)})`;
+    if (follower.escaped) {
+      errors.push(
+        `The whole ${viewModel} gets away from ${where}: ${follower.escaped}. A view hands on only the members it means to (a value, a function, a narrower interface the callee declares, or a child element with its own props), so that the build can check what it uses (VW-13).`,
+      );
+    }
     for (const n of unused)
       errors.push(`${viewModel}.${n} is never used by ${where}. A ViewModel interface holds only what its view uses: remove it.`);
     for (const n of mutableButOnlyRead) {
@@ -296,7 +391,7 @@ export function analyzeViewModelUse(
       passed: sorted(follower.passed),
       unused,
       mutableButOnlyRead,
-      ...(follower.skipped ? { skipped: follower.skipped } : {}),
+      ...(follower.escaped ? { escaped: follower.escaped } : {}),
     });
   }
   return { uses, errors };
