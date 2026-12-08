@@ -213,7 +213,11 @@ export class Overlay {
       event.answer(
         this.ready
           ? asking(requester, () => this.own(event.token))
-          : this.loading!.then(() => asking(requester, () => this.own(event.token))),
+          : this.loading!.then(() => {
+              // The view went away while this loaded (LC-9): nothing is built, and whoever still waits is told.
+              if (this.disposed) throw new Error(`<${this.host.localName}> was removed before its services finished loading.`);
+              return asking(requester, () => this.own(event.token));
+            }),
       );
     } catch (error) {
       event.error = error;

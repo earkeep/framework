@@ -323,6 +323,72 @@ describe("an overlay of a hand-written spec", () => {
     await overlay.whenStarted();
   });
 
+  it("builds and starts nothing for an injection asked while loading when the view was removed first (LC-9)", async () => {
+    const built: string[] = [];
+    class Late {
+      constructor() {
+        built.push("built");
+      }
+      start() {
+        built.push("started");
+      }
+    }
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const spec: OverlaySpec = { imports: [() => gate.then(() => ({ Late }))], files: [], members: [member("Late")] };
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const host = document.createElement("x-spec");
+    parent.append(host);
+    const overlay = new Overlay(host, spec);
+    const child = document.createElement("div");
+    host.append(child);
+    const event = new InjectEvent("spec#Late" as Token, child as HTMLElement);
+    child.dispatchEvent(event);
+    const stopped = overlay.dispose();
+    release();
+    await expect(event.pending).rejects.toThrow("<x-spec> was removed before its services finished loading.");
+    await stopped;
+    await settle();
+    expect(built).toEqual([]);
+  });
+
+  it("builds nothing for an injection answered after a service it made while installing removed the view", async () => {
+    const built: string[] = [];
+    let overlay!: Overlay;
+    class Quitter {
+      constructor() {
+        built.push("quitter");
+        void overlay.dispose();
+      }
+    }
+    class Late {
+      constructor() {
+        built.push("late");
+      }
+    }
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const spec: OverlaySpec = {
+      imports: [() => gate.then(() => ({ Quitter, Late }))],
+      files: [],
+      members: [member("Quitter", [], { eager: true }), member("Late")],
+    };
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const host = document.createElement("x-spec");
+    parent.append(host);
+    overlay = new Overlay(host, spec);
+    const child = document.createElement("div");
+    host.append(child);
+    const event = new InjectEvent("spec#Late" as Token, child as HTMLElement);
+    child.dispatchEvent(event);
+    release();
+    await expect(event.pending).rejects.toThrow("was removed before");
+    await settle();
+    expect(built).toEqual(["quitter"]);
+  });
+
   it("ends what a service began in start(), a watch of its own, when it stops", async () => {
     let runs = 0;
     class Watcher {
