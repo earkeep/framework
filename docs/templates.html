@@ -22,15 +22,16 @@
 <h2 id="syntax">Bindings</h2>
 <p>A template is a tagged template literal, or the same markup written as JSX in a <code>.tsx</code> file (<a href="tooling.html#jsx">setup</a>); the switch on an example changes every example in these docs between the two. The plugin prepares both into the same plan, so everything on this page holds for both. Each <span class="ts"><code>${…}</code></span><span class="jsx"><code>{…}</code></span> is a <b>part</b>: a hole in the markup that the renderer fills, and later updates on its own. Where the hole sits decides what it does:</p>
 <table>
-  <tr><th>Syntax</th><th>Meaning</th></tr>
-  <tr><td><span class="ts"><code>${value}</code></span><span class="jsx"><code>{value}</code></span></td><td>Child content: text (always escaped), a nested template, an array of templates, or nothing</td></tr>
-  <tr><td><span class="ts"><code>attr=${v}</code></span><span class="jsx"><code>attr={v}</code></span></td><td>Sets an attribute; <span class="ts"><code>class="a ${b}"</code> interpolates into it. </span><code>class</code> also takes an array or an object, <code>style</code> an object (see <a href="#class-style">Class and style</a>)</td></tr>
-  <tr><td><span class="ts"><code>.prop=${v}</code></span><span class="jsx"><code>prop:prop={v}</code></span></td><td>Sets a property: use it to pass objects, and to set props of a component</td></tr>
-  <tr><td><span class="ts"><code>?attr=${bool}</code></span><span class="jsx"><code>bool:attr={bool}</code></span></td><td>Adds or removes a boolean attribute</td></tr>
-  <tr><td><span class="ts"><code>@event=${fn}</code></span><span class="jsx"><code>on:event={fn}</code></span></td><td>Handles an event on the element</td></tr>
-  <tr><td><span class="ts"><code>@document:event=${fn}</code>, <code>@window:event=${fn}</code></span><span class="jsx"><code>document:event={fn}</code>, <code>window:event={fn}</code></span></td><td>Handles an event on the element's document or window while the element is drawn</td></tr>
-  <tr><td><span class="ts"><code>&lt;li ${spread(record)}&gt;</code></span><span class="jsx"><code>&lt;li {...record}&gt;</code></span></td><td>A record in attribute position: sets attributes, props, properties and listeners by name (see <a href="#spread">Spread</a>)</td></tr>
-  <tr><td><span class="ts"><code>ref=${r}</code></span><span class="jsx"><code>ref={r}</code></span></td><td>Gives code the element (see <a href="#refs">Refs</a>)</td></tr>
+  <tr><th>Binding</th><th>Template strings</th><th>JSX</th><th>What it does</th></tr>
+  <tr><td>Child content</td><td><code>${value}</code></td><td><code>{value}</code></td><td>Text (always escaped), a nested template, an array of templates, or nothing</td></tr>
+  <tr><td>Attribute</td><td><code>attr=${v}</code></td><td><code>attr={v}</code></td><td>Sets an attribute. A template string can also interpolate into a quoted value (<code>class="a ${b}"</code>); in JSX the value is one expression, <code>class={["a", b]}</code>. <code>class</code> also takes an array or an object, <code>style</code> an object (see <a href="#class-style">Class and style</a>)</td></tr>
+  <tr><td>Literal attribute</td><td><code>attr="a"</code></td><td><code>attr="a"</code></td><td>A fixed attribute, part of the markup</td></tr>
+  <tr><td>Property</td><td><code>.prop=${v}</code></td><td><code>prop:prop={v}</code></td><td>Sets a property: use it to pass objects, and to set props of a component</td></tr>
+  <tr><td>Boolean attribute</td><td><code>?attr=${bool}</code></td><td><code>bool:attr={bool}</code></td><td>Adds or removes a boolean attribute</td></tr>
+  <tr><td>Event</td><td><code>@event=${fn}</code></td><td><code>on:event={fn}</code></td><td>Handles an event on the element</td></tr>
+  <tr><td>Document and window listeners</td><td><code>@document:event=${fn}</code>, <code>@window:event=${fn}</code></td><td><code>document:event={fn}</code>, <code>window:event={fn}</code></td><td>Handles an event on the element's document or window while the element is drawn</td></tr>
+  <tr><td>Spread</td><td><code>&lt;li ${spread(record)}&gt;</code></td><td><code>&lt;li {...record}&gt;</code></td><td>A record in attribute position: sets attributes, props, properties and listeners by name (see <a href="#spread">Spread</a>)</td></tr>
+  <tr><td>Ref</td><td><code>ref=${r}</code></td><td><code>ref={r}</code></td><td>Gives code the element (see <a href="#refs">Refs</a>)</td></tr>
 </table>
 <p class="jsx">In JSX the namespaces are the sigils, one to one, and a plain name is always an attribute, as it is in a template string: <code>value</code>, <code>checked</code> and <code>disabled</code> on an element are attributes, so the live value of a field is <code>prop:value</code> and a boolean attribute is <code>bool:disabled</code>. A JSX name takes one colon, so the target of a document or window listener is its namespace, the way <code>@document:</code> is its prefix in a template. <a href="#TPL-25">TPL-25</a> has the rule.</p>
 <div class="syntax"><pre class="ts"><code>render(vm: TodoListViewModel) {
