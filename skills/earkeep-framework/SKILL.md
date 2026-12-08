@@ -41,7 +41,7 @@ Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule I
 - **No side effects in constructors.** Fetch and subscribe in `start(signal)` of a model (`lifecycle.html#hooks`).
 - **Do not hand-write `@container` lists.** Run `npx earkeep needs` and paste the line it prints for the view (DI-5).
 - **Data read from an observable field is a proxy.** `structuredClone` and `postMessage` fail on it; `JSON.stringify` works (`reactivity.html#observable-classes`).
-- **A one-word view name is a build error** (`List`, `Editor`; BLD-4), and so are two classes with one tag (BLD-3).
+- **A one-word view name is a build error** (`List`, `Editor`; BLD-4), and so are two classes with one tag (BLD-3), except in different apps of one scan (`appFolders`).
 - **Styles are plain CSS scoped with the tag name** (`x-tag-chip .tag { … }`), because components render into light DOM unless `static shadow` is set (EL-8).
 
 ## The skills

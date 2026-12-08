@@ -18,7 +18,6 @@ export function buildGraph(
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   const lines = new Map(a.classes.map((c) => [c.token, c.node.getSourceFile().getLineAndCharacterOfPosition(c.node.getStart()).line + 1]));
-  const byTag = new Map(a.components.map((c) => [c.tag, c]));
   const edge = (e: GraphEdge) => edges.set(`${e.kind} ${e.from} ${e.to} ${e.mode ?? ""}`, e);
 
   for (const c of a.components) {
@@ -33,7 +32,7 @@ export function buildGraph(
       ...(stories ? { stories: stories.get(c.cls.token) ?? [] } : {}),
     });
     for (const tag of c.templateTags) {
-      const child = byTag.get(tag);
+      const child = a.componentForTag(tag, c.cls.file);
       if (child && child !== c) edge({ from: c.cls.token, to: child.cls.token, kind: "renders" });
     }
   }

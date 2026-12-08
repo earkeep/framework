@@ -75,7 +75,18 @@ function drawn(imports: Map<string, { spec: string; name: string }>, file: strin
 function parse(file: string, text: string, drawables: Drawable[]): Parsed | null {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const byName = new Map<string, Drawable[]>();
-  const byTag = new Map(drawables.map((d) => [d.tag, d]));
+  // A tag two apps define is the one nearest the story (the longest shared path).
+  const near = (a: string, b: string) => {
+    const x = a.split("/");
+    const y = b.split("/");
+    let i = 0;
+    while (i < x.length && x[i] === y[i]) i++;
+    return i;
+  };
+  const byTag = {
+    get: (tag: string): Drawable | undefined =>
+      drawables.filter((d) => d.tag === tag).sort((p, q) => near(q.file, file) - near(p.file, file))[0],
+  };
   for (const d of drawables) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
 
   const imports = new Map<string, { spec: string; name: string }>();

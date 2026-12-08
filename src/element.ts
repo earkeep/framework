@@ -14,6 +14,8 @@ export type PropKind = "string" | "number" | "boolean" | "other";
 export interface ComponentMeta {
   kind: "view" | "ui";
   tag: string;
+  /** The key of the element in the manifest, when it is not the tag (apps that define the same tag). */
+  view?: string;
   token?: string;
   props: Record<string, PropKind>;
 }

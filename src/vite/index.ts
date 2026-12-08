@@ -52,6 +52,11 @@ export interface EarkeepOptions {
   boundaries?: string[];
   /** The root view's class name, when index.html does not hold its element because the entry appends it. */
   root?: string;
+  /** Folders of the apps this scan holds, when it holds several (a gallery or a test run over every app). Two apps may
+   * each define an element with the same tag, because an app is only ever built with the packages it uses; any other
+   * two elements with one tag (in a package, or an app and a package) stay a build error (BLD-3). Resolved against the
+   * Vite root. Default: none, and every element is in one scope. */
+  appFolders?: string[];
   /** Where to write the generated declarations that type `mount()` and `story()` against each view's declared
    * Needs (a `.d.ts` the project's tsconfig includes), relative to the root. Not written when unset. */
   declarations?: string;
@@ -141,6 +146,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       external: options.external,
       boundaries: options.boundaries,
       root: options.root,
+      apps: options.appFolders?.map((f) => filePath(config.root, f)),
     }));
 
   return {
@@ -270,7 +276,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (id === RESOLVED_MANIFEST) return manifestModule(get().analysis(), (f) => get().fileKey(f));
       if (id === RESOLVED_ELEMENTS) {
         const a = get().analysis();
-        const files = new Set([...a.components.map((c) => c.cls.file), ...[...a.recipes.values()].map((r) => r.cls.file)]);
+        // An element whose tag another app defines too is left out: one document holds one element to a tag, so a test or story
+        // that draws it imports its class, which defines it.
+        const files = new Set([
+          ...a.components.filter((c) => a.viewKey(c) === c.tag).map((c) => c.cls.file),
+          ...[...a.recipes.values()].map((r) => r.cls.file),
+        ]);
         return [...files].map((f) => `import ${JSON.stringify(f)};`).join("\n");
       }
       if (id === RESOLVED_STORIES) return storiesModule(get().analysis(), config.command === "serve");
@@ -371,10 +382,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
 /** With lazy elements: which module defines each element, and which modules its overlay loads. */
 interface LazyPlan {
-  /** Component files by tag. */
-  tagFiles: Map<string, string>;
   /** The modules each element's overlay loads, which its loader starts together with the element. */
-  tagServices: Map<string, string[]>;
+  services: Map<ComponentInfo, string[]>;
+  /** The element a template in a file draws with a tag. */
+  of: (tag: string, fromFile: string) => ComponentInfo | undefined;
 }
 
 const lazyPlans = new WeakMap<Analysis, LazyPlan>();
@@ -383,8 +394,8 @@ function lazyPlan(a: Analysis): LazyPlan {
   let plan = lazyPlans.get(a);
   if (plan) return plan;
   plan = {
-    tagFiles: new Map(a.components.map((c) => [c.tag, c.cls.file])),
-    tagServices: new Map(a.components.map((c) => [c.tag, overlayModules(c)])),
+    services: new Map(a.components.map((c) => [c, overlayModules(c)])),
+    of: (tag, fromFile) => a.componentForTag(tag, fromFile),
   };
   lazyPlans.set(a, plan);
   return plan;
@@ -608,7 +619,6 @@ function importedHere(source: ts.SourceFile, file: string, options: ts.CompilerO
 
 /** The components JSX tags name, found by the type checker: the class a tag expression is, whatever it was imported as. */
 function jsxContext(p: Project, a: Analysis, typed: ts.SourceFile, code: string): JsxContext {
-  const byTag = new Map(a.components.map((c) => [c.tag, c]));
   const propsOf = (c: ComponentInfo) => new Set(Object.keys(c.props));
   /** The node of the checker's tree that is at the same place as `node` of the plugin's own parse. */
   const typedAt = (node: ts.Node): ts.Node | undefined => {
@@ -625,7 +635,7 @@ function jsxContext(p: Project, a: Analysis, typed: ts.SourceFile, code: string)
   return {
     used,
     declared: (tag) => {
-      const c = byTag.get(tag);
+      const c = a.componentForTag(tag, typed.fileName);
       return c ? propsOf(c) : null;
     },
     component: (name) => {
@@ -701,14 +711,15 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
           // loader would split nothing off.
           .filter(
             (tag) =>
-              lazy.tagFiles.has(tag) &&
-              filePath(lazy.tagFiles.get(tag)!) !== filePath(file) &&
-              !imported.has(filePath(lazy.tagFiles.get(tag)!)),
+              !!lazy.of(tag, file) &&
+              filePath(lazy.of(tag, file)!.cls.file) !== filePath(file) &&
+              !imported.has(filePath(lazy.of(tag, file)!.cls.file)),
           )
           .map((tag) => {
-            const load = `import(${JSON.stringify(lazy.tagFiles.get(tag))})`;
+            const target = lazy.of(tag, file)!;
+            const load = `import(${JSON.stringify(target.cls.file)})`;
             // The element's services start loading with it; a failure is the overlay's to report, not this loader's.
-            const services = lazy.tagServices.get(tag)!.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
+            const services = lazy.services.get(target)!.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
             return `${JSON.stringify(tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load}`;
           })
       : [];
@@ -835,7 +846,14 @@ function transformSource(
       }
       if (component) {
         helpers.add("__ekComponent");
-        const meta = { kind: component.kind, tag: component.tag, token: component.vmToken, props: component.props };
+        const view = p.analysis().viewKey(component);
+        const meta = {
+          kind: component.kind,
+          tag: component.tag,
+          ...(view === component.tag ? {} : { view }),
+          token: component.vmToken,
+          props: component.props,
+        };
         edits.push({ pos: node.end, text: `\n${name} = __ekComponent(${name}, ${JSON.stringify(meta)}${readonlyArg});` });
         if (overlay) edits.push({ pos: node.end, text: overlay.before });
       } else if (!isComponent) {

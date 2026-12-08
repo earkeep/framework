@@ -62,6 +62,14 @@ export interface Analysis {
   services: ServicesAnalysis;
   /** A view model an ancestor provides at runtime (`external`), which no overlay builds. */
   isExternal(token: string): boolean;
+  /** The app a source file belongs to (a folder of the `apps` option), or "" for a file no app owns (a package's). */
+  scopeOf(file: string): string;
+  /** The element a template in `fromFile` draws with `tag`. Where apps define the same tag, that of the file's own app
+   * (a package's file: a package's); where one element has the tag, that one. */
+  componentForTag(tag: string, fromFile: string): ComponentInfo | undefined;
+  /** What the manifest and a component's meta call the element: its tag, or, where apps define the same tag, the tag
+   * and the class token. */
+  viewKey(c: ComponentInfo): string;
 }
 
 export interface ProjectOptions {
@@ -75,6 +83,9 @@ export interface ProjectOptions {
   boundaries?: string[];
   /** The root view's class, when index.html does not hold its element (an entry that appends it). */
   root?: string;
+  /** Folders (absolute) that are apps. Two apps may each define an element with the same tag, since each is built with
+   * the packages it uses and never with the other; any other pair of same-tag elements is BLD-3. */
+  apps?: string[];
 }
 
 const FRAMEWORK = "@earkeep/framework";
@@ -189,6 +200,12 @@ export class Project {
     const analysis = new Analyzer(this, program).run();
     this.cached = { program, analysis };
     return analysis;
+  }
+
+  /** The app folder (the `apps` option) a file is under, or "" when no app owns it. */
+  scopeOf(file: string): string {
+    const f = filePath(file);
+    return this.config.apps?.find((app) => f.startsWith(`${app}/`)) ?? "";
   }
 
   fileKey(file: string): string {
@@ -363,6 +380,8 @@ class Analyzer {
       .filter((s) => /\.stories\.tsx?$/.test(s.fileName))
       .map((s) => ({ file: filePath(s.fileName), order: this.exportOrder(s) }));
 
+    const byTag = new Map<string, ComponentInfo[]>();
+    for (const c of components) byTag.set(c.tag, [...(byTag.get(c.tag) ?? []), c]);
     const analysis: Analysis = {
       classes: this.classes,
       byFileAndName: new Map(this.classes.map((c) => [`${c.file}#${c.name}`, c])),
@@ -375,6 +394,14 @@ class Analyzer {
       viewModelUse: [],
       services: undefined as never,
       isExternal: (token) => this.isExternal(token),
+      scopeOf: (file) => this.project.scopeOf(file),
+      viewKey: (c) => (byTag.get(c.tag)!.length > 1 ? `${c.tag}#${c.cls.token}` : c.tag),
+      componentForTag: (tag, fromFile) => {
+        const list = byTag.get(tag) ?? [];
+        if (list.length < 2) return list[0];
+        const scope = this.project.scopeOf(fromFile);
+        return list.find((c) => this.project.scopeOf(c.cls.file) === scope) ?? list.find((c) => !this.project.scopeOf(c.cls.file));
+      },
     };
     services.analysis = analysis;
     analysis.services = analyzeServices(services, catalog);
@@ -611,15 +638,20 @@ class Analyzer {
   // Build errors.
 
   private check(a: Analysis) {
-    // Tag collisions.
+    // Tag collisions. Two apps' elements never meet (an app is built with the packages it uses, not with another app),
+    // so they may share a tag; a package's element meets its own package's and every app's, so it may not.
     const tags = new Map<string, ComponentInfo[]>();
     for (const c of a.components) tags.set(c.tag, [...(tags.get(c.tag) ?? []), c]);
     for (const [tag, list] of tags) {
-      if (list.length > 1) {
-        this.errors.push(
-          `Two elements are named <${tag}>: ${list.map((c) => `${c.cls.name} in ${this.rel(c.cls.file)}`).join(" and ")}. Set static tag on one of them.`,
-        );
+      const scopes = list.map((c) => a.scopeOf(c.cls.file));
+      const apps = new Set(scopes.filter(Boolean));
+      const clashes = new Set<string>();
+      // Each app with the shared elements, and the shared elements alone (when no app defines the tag).
+      for (const scope of apps.size ? apps : [""]) {
+        const group = list.filter((_, i) => !scopes[i] || scopes[i] === scope);
+        if (group.length > 1) clashes.add(group.map((c) => `${c.cls.name} in ${this.rel(c.cls.file)}`).join(" and "));
       }
+      for (const clash of clashes) this.errors.push(`Two elements are named <${tag}>: ${clash}. Set static tag on one of them.`);
     }
     for (const c of a.components) {
       if (!c.cls.exported) this.errors.push(`${c.cls.name} (${this.rel(c.cls.file)}) must be exported, so the element can be defined.`);

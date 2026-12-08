@@ -136,7 +136,8 @@ const memberOf = (key: string, module = 0, name = ""): OverlayMember => {
 
 /** `views` is false for a container with no DOM: no view of the tree provides anything, so everything is the test's own. */
 export function plan(view: ComponentClass, entries: Entries, views = true): Plan {
-  const tag = metaOf(view)?.tag;
+  const meta = metaOf(view);
+  const tag = meta && (meta.view ?? meta.tag);
   const viewName = (view as { name: string }).name;
   if (!tag || !manifest.views[tag]) throw new Error(`${viewName} was not processed by the Earkeep Vite plugin`);
   const shared = entries.services ?? [];

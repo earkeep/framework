@@ -47,6 +47,7 @@
   <tr><td><code>compileTemplates</code></td><td><code>true</code></td><td>Prepare <code>html</code> templates and JSX at build time</td></tr>
   <tr><td><code>boundaries</code></td><td>none</td><td>What the entry supplies to the root, by name, token, or a token prefix ending in <code>*</code> (<a href="services.html#DI-17">DI-17</a>)</td></tr>
   <tr><td><code>external</code></td><td>none</td><td>ViewModels an ancestor provides as the page runs (<a href="services.html#DI-18">DI-18</a>)</td></tr>
+  <tr><td><code>appFolders</code></td><td>none</td><td>The folders of the apps, for a scan that holds several (a gallery, a test run over every app): their elements may share a tag with another app's, while any other same-tag pair stays a build error (<a href="first_element.html#BLD-3">BLD-3</a>). Relative to the Vite root</td></tr>
   <tr><td><code>root</code></td><td>the element in <code>index.html</code></td><td>The root view's class name, for an entry that appends the root itself</td></tr>
   <tr><td><code>declarations</code></td><td>not written</td><td>A <code>.d.ts</code> mapping each view to its Provides and Needs, which types <code>mount()</code> and <code>story()</code></td></tr>
   <tr><td><code>gallery</code></td><td><code>{ route: "/__gallery", picks: { theme: ["light", "dark"] }, annotations: ".earkeep" }</code></td><td><code>false</code> turns the gallery off (<a href="gallery.html">chapter 8</a>)</td></tr>

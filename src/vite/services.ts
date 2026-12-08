@@ -181,7 +181,7 @@ class Catalog {
 
   /** One entry of `Provides`. */
   provided(node: ts.TypeNode, by: ComponentInfo): { members: Member[]; file?: string; ref?: Ref } {
-    const { project, checker, program } = this.ctx;
+    const { project, program } = this.ctx;
     const label = `${by.cls.name} (${this.ctx.rel(by.cls.file)})`;
     if (ts.isTypeReferenceNode(node) || ts.isTypeQueryNode(node)) {
       const name = ts.isTypeReferenceNode(node) ? node.typeName : node.exprName;
@@ -278,7 +278,6 @@ const depTokens = (deps: DepSpec[]) => deps.flatMap((d) => (d.kind === "props" |
  * innermost first. With `all`, an element without a declaration counts as one that provides nothing: the
  * Needs it would have to declare. */
 export function deriveNeeds(a: Analysis, all: boolean) {
-  const byTag = new Map(a.components.map((c) => [c.tag, c]));
   const needs = new Map<ComponentInfo, Map<string, string>>();
   /** What each element asks for in all, before its Provides takes its part: for the two-services check. */
   const gross = new Map<ComponentInfo, Map<string, string>>();
@@ -297,7 +296,7 @@ export function deriveNeeds(a: Analysis, all: boolean) {
     if ((c.declared || all) && c.vmToken && (c.declared || !a.isExternal(c.vmToken))) add(c.vmToken, "its view model");
     for (const m of c.declared?.members ?? []) for (const t of depTokens(m.service.deps)) add(t, `${m.service.name} needs it`);
     for (const tag of c.templateTags) {
-      const child = byTag.get(tag);
+      const child = a.componentForTag(tag, c.cls.file);
       if (!child || child === c) continue;
       for (const [t, why] of compute(child)) if (!a.isExternal(t)) add(t, `${why} < ${tag}`);
     }

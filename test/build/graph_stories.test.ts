@@ -2,6 +2,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { Project } from "../../src/vite/analyze.ts";
 import { graphData, graphStories } from "../../src/vite/graph_server.ts";
+import { storyLinks } from "../../src/vite/graph_stories.ts";
 import { cleanup, writeProject, type Files } from "./helpers.ts";
 
 afterAll(cleanup);
@@ -196,5 +197,18 @@ describe("odd story files", () => {
     expect(stories(g, "Chip")).not.toContain("Screens/Odd/Dynamic");
     expect(stories(g, "Chip")).not.toContain("Screens/Odd/Unknown");
     expect(stories(g, "Chip")).not.toContain("Screens/Odd/Ambiguous");
+  });
+});
+
+describe("a tag two apps define", () => {
+  it("is the one nearest the story that names it by tag", () => {
+    const root = writeProject({
+      "a/b.stories.ts": `import { html } from "@earkeep/framework"; export default { title: "A/B" }; export const One = { render: () => html\`<x-chip></x-chip>\` };`,
+      "z/b.stories.ts": `import { html } from "@earkeep/framework"; export default { title: "Z/B" }; export const One = { render: () => html\`<x-chip></x-chip>\` };`,
+    });
+    const drawable = (dir: string) => ({ token: `${dir}#Chip`, tag: "x-chip", name: "Chip", file: `${root}/${dir}/chip.ts` });
+    const links = storyLinks(root, `${root}/{a,z}/b.stories.ts`.replace(`${root}/`, ""), (s) => s.title, [drawable("a"), drawable("z")]);
+    expect(links.get("a#Chip")?.map((s) => s.title)).toEqual(["A/B"]);
+    expect(links.get("z#Chip")?.map((s) => s.title)).toEqual(["Z/B"]);
   });
 });
