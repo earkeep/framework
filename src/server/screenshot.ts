@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { dirname, resolve } from "node:path";
-import { chromium } from "playwright-core";
+import { chrome } from "./chrome.ts";
 import { storyState } from "./story_state.ts";
 
 export interface ScreenshotOptions {
@@ -21,7 +21,8 @@ export interface ScreenshotOptions {
 export async function screenshot(options: ScreenshotOptions): Promise<string> {
   const { createServer } = await import("vite");
   const server = await createServer({ root: options.root, logLevel: "error", server: { port: 0, host: "127.0.0.1", hmr: false } });
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  // The machine's shared Chrome: a screenshot opens a tab in it instead of starting a browser.
+  const browser = await chrome();
   try {
     await server.listen();
     const plugin = server.config.plugins.find((p) => p.name === "earkeep") as { api?: { gallery: { route: string } | null } } | undefined;

@@ -10,6 +10,7 @@
     "./elements": "./src/elements.ts",
     "./gallery": "./src/gallery.ts",
     "./testing": "./src/testing.ts",
+    "./chrome": "./src/server/chrome.ts",
     "./internal": "./src/internal.ts",
     "./vite": "./src/vite/index.ts",
     "./gallery_ui": "./src/gallery_ui.ts"

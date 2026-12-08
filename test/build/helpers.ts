@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type InlineConfig, type ViteDevServer } from "vite";
-import { chromium, type Browser } from "playwright-core";
+import type { Browser } from "playwright-core";
+import { chrome as sharedChrome } from "../../src/server/chrome.ts";
 import earkeep, { type EarkeepOptions } from "../../src/vite/index.ts";
 
 export const framework = fileURLToPath(new URL("../../src/", import.meta.url));
@@ -72,7 +73,8 @@ export async function startDev(
 
 let browser: Promise<Browser> | null = null;
 export function chrome(): Promise<Browser> {
-  return (browser ??= chromium.launch({ channel: "chrome", headless: true }));
+  // The machine's one Chrome (src/server/chrome.ts): closing disconnects, the browser stays for the next run.
+  return (browser ??= sharedChrome());
 }
 export async function closeChrome() {
   if (browser) await (await browser).close();

@@ -1,8 +1,14 @@
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
+import { ensureChrome } from "./src/server/chrome.ts";
+
+// The machine's one headless Chrome (src/server/chrome.ts), shared with every other run.
+const wsEndpoint = await ensureChrome();
 
 export default defineConfig({
   test: {
+    // One suite run on the machine at a time, so parallel runs do not fail each other on timing (test/run_slot.ts).
+    globalSetup: ["test/run_slot.ts"],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
@@ -26,7 +32,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({ launchOptions: { channel: "chrome" } }),
+            provider: playwright({ connectOptions: { wsEndpoint } }),
             instances: [{ browser: "chromium" }],
             screenshotFailures: false,
           },
