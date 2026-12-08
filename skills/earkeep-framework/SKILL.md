@@ -57,7 +57,7 @@ Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule I
 
 ## Where code goes
 
-Per feature: `X.ts` (view element and its ViewModel interface), `XViewModel.ts` (implementation), `X.stories.ts`, models beside them, and one `*.services.ts` per view that provides services (`index.html#files` has the table and a project layout). The names are the project's to choose. Check the project's own conventions before adding a file.
+Per feature: `x_view.ts` (view element and its ViewModel interface), `x_view_model.ts` (implementation), `x_view.stories.ts`, models beside them, and one `*.services.ts` per view that provides services (`index.html#files` has the table and a project layout). The names are the project's to choose. Check the project's own conventions before adding a file.
 
 ## Build errors
 

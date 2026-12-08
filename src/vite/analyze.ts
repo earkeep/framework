@@ -2,7 +2,7 @@ import ts from "typescript";
 import { existsSync, readFileSync, globSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
-import { analyzeViewModelUse, type ViewModelUse } from "./view_model_use.ts";
+import { analyzeViewModelUse, baseTypeArgument, type ViewModelUse } from "./view_model_use.ts";
 import { analyzeServices, declareComponents, type Declared, type ServicesAnalysis, type ServicesContext } from "./services.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
@@ -477,8 +477,10 @@ class Analyzer {
         `View element ${cls.name} (${this.rel(cls.file)}) has a one word name. A view element stands for a feature: name it after one, such as ${cls.name}Panel, or set static tag.`,
       );
     }
-    const vmNode = fb.kind === "view" ? fb.typeArgs[0] : undefined;
-    const propsNode = fb.kind === "view" ? fb.typeArgs[1] : fb.typeArgs[0];
+    // Through generic bases too: `class MainView extends Base<MainViewModel>` over `class Base<V> extends ViewElement<V>`.
+    const chain = this.chain(cls);
+    const vmNode = fb.kind === "view" ? baseTypeArgument(chain, 0) : undefined;
+    const propsNode = baseTypeArgument(chain, fb.kind === "view" ? 1 : 0);
     const vm = vmNode ? this.project.typeSpec(vmNode) : null;
     if (fb.kind === "view" && vm?.kind !== "token") {
       this.errors.push(

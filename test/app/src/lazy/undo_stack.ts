@@ -1,4 +1,4 @@
-import { TextDocument, lazyLog } from "./document";
+import { TextDocument, lazyLog } from "./text_document";
 
 export class UndoStack {
   entries: { index: number; line: string }[] = [];

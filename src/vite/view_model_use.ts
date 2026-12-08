@@ -50,7 +50,14 @@ const EQUALITY = [
 ];
 const THIS_ARG = ["bind", "call", "apply"];
 const sorted = (set: Set<string>) => [...set].sort();
+/** `CheckFlags.Readonly`, which the compiler does not export. */
+const READONLY_CHECK_FLAG = 8;
+/** `CheckFlags.Mapped`. */
+const MAPPED_CHECK_FLAG = 262144;
 const ASSIGNMENT = (kind: ts.SyntaxKind) => kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+
+/** Where `node` stands among the arguments of a call; `new vm` has none. */
+const argumentIndex = (call: ts.CallExpression | ts.NewExpression, node: ts.Node) => call.arguments?.indexOf(node as ts.Expression) ?? -1;
 
 /** Reads the way the code of one view reaches its ViewModel: `render(vm)` and `rendered(vm)` of the class and of the
  * views it extends, and from there every function that is given `vm`, or something made from it. */
@@ -94,6 +101,9 @@ class Follower {
    */
   parameter(param: ts.ParameterDeclaration | ts.VariableDeclaration | ts.BindingElement, scope: ts.Node, key?: string) {
     if (!this.first(param, key ?? "")) return;
+    const owner = param.parent as ts.FunctionLikeDeclaration;
+    if (ts.isParameter(param) && owner.body && !ts.isArrowFunction(owner) && this.usesArguments(owner.body))
+      return this.skip(`its function reads \`arguments\`, which holds it (${this.where(owner)})`);
     if (ts.isObjectBindingPattern(param.name))
       return key === undefined ? this.destructure(param.name) : this.unpack(param.name, key, scope);
     const symbol = this.checker.getSymbolAtLocation(param.name);
@@ -103,6 +113,25 @@ class Follower {
       (node) => (ts.isIdentifier(node) && node.text === name && node !== param.name && this.symbolOf(node) === symbol ? node : undefined),
       key,
     );
+  }
+
+  /** Whether `arguments` is read in `body`, outside the functions nested in it that have their own. */
+  private usesArguments(body: ts.Node): boolean {
+    const visit = (node: ts.Node): boolean => {
+      // A name (`o.arguments`, `{ arguments: 1 }`, `{ arguments: x } = o`, `arguments() {}`) is not the array-like; types hold none.
+      if (ts.isTypeNode(node)) return false;
+      if (ts.isIdentifier(node)) {
+        const parent = node.parent;
+        const name =
+          (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+          (ts.isBindingElement(parent) && parent.propertyName === node) ||
+          ((ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.name === node);
+        return node.text === "arguments" && !name;
+      }
+      if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) return false;
+      return ts.forEachChild(node, visit) === true;
+    };
+    return visit(body);
   }
 
   /** `const { vm, other } = holder`: the element that takes the property the ViewModel is held as. */
@@ -134,7 +163,7 @@ class Follower {
       return;
     }
     if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
-      const index = parent.arguments!.indexOf(node);
+      const index = argumentIndex(parent, node);
       if (index >= 0) return this.handOver(parent, index, key);
     }
     if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
@@ -149,22 +178,58 @@ class Follower {
 
   /** The view keeps vm in a field (`this.#vm = vm`) to use it from its handlers: follow every use of the field. */
   private field(access: ts.PropertyAccessExpression) {
-    const symbol = this.checker.getSymbolAtLocation(access.name)!;
+    this.followField(this.checker.getSymbolAtLocation(access.name)!, access.name.text, ts.findAncestor(access, ts.isClassLike)!);
+  }
+
+  /** Every use of the property `symbol` of the class `cls` through `this`: `this.vm`, `(this as X).vm`, `const { vm } = this`. */
+  private followField(symbol: ts.Symbol, name: string, cls: ts.ClassLikeDeclaration) {
     if (!this.first(symbol, "")) return;
-    const name = access.name.text;
-    this.walk(ts.findAncestor(access, ts.isClassLike)!, (node) =>
-      ts.isPropertyAccessExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ThisKeyword &&
-      node.name.text === name &&
-      this.checker.getSymbolAtLocation(node.name) === symbol
-        ? node
-        : undefined,
+    this.walk(
+      cls,
+      (node) => {
+        if (ts.isVariableDeclaration(node) && node.initializer && ts.isObjectBindingPattern(node.name) && this.isThis(node.initializer)) {
+          const scope = ts.findAncestor(node, (n) => ts.isBlock(n) || ts.isSourceFile(n) || ts.isFunctionLike(n))!;
+          for (const element of node.name.elements) {
+            const key = element.propertyName ?? element.name;
+            if (!element.dotDotDotToken && ts.isIdentifier(key) && key.text === name) this.parameter(element, scope);
+          }
+          return undefined;
+        }
+        return ts.isPropertyAccessExpression(node) &&
+          this.isThis(node.expression) &&
+          node.name.text === name &&
+          this.checker.getSymbolAtLocation(node.name) === symbol
+          ? node
+          : undefined;
+      },
+      undefined,
+      (node) =>
+        node !== cls &&
+        (ts.isClassLike(node) ||
+          ts.isFunctionExpression(node) ||
+          ts.isFunctionDeclaration(node) ||
+          ((ts.isMethodDeclaration(node) || ts.isAccessor(node)) && ts.isObjectLiteralExpression(node.parent))),
+    );
+  }
+
+  /** `this`, possibly cast or parenthesised. */
+  private isThis(expression: ts.Expression): boolean {
+    return (
+      expression.kind === ts.SyntaxKind.ThisKeyword ||
+      ((ts.isParenthesizedExpression(expression) ||
+        ts.isAsExpression(expression) ||
+        ts.isNonNullExpression(expression) ||
+        ts.isSatisfiesExpression(expression)) &&
+        this.isThis(expression.expression))
     );
   }
 
   /** Every node under `scope` that `refers` says is the ViewModel. */
-  private walk(scope: ts.Node, refers: (node: ts.Node) => ts.Expression | undefined, key?: string) {
+  private walk(scope: ts.Node, refers: (node: ts.Node) => ts.Expression | undefined, key?: string, stop?: (node: ts.Node) => boolean) {
     const visit = (node: ts.Node) => {
+      if (stop?.(node)) return;
+      // A type position (`typeof vm.a`) holds no value use.
+      if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
       const found = refers(node);
       if (found) key === undefined ? this.reference(found) : this.holder(found, key);
       ts.forEachChild(node, visit);
@@ -218,7 +283,7 @@ class Follower {
     )
       return;
     if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
-      const index = parent.arguments!.indexOf(node);
+      const index = argumentIndex(parent, node);
       if (index >= 0) return this.handOver(parent, index);
     }
     if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
@@ -233,6 +298,11 @@ class Follower {
     ) {
       return;
     }
+    // `"a" in vm` reads `a`; `key in vm` chooses a member at run time.
+    if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InKeyword && parent.right === node) {
+      if (ts.isStringLiteralLike(parent.left)) return void this.read.add(parent.left.text);
+      return this.skip(`a member is chosen at run time (${this.where(parent)})`);
+    }
     // Compared, or the field itself (re)assigned: no member of it is reached.
     if (
       ts.isBinaryExpression(parent) &&
@@ -245,7 +315,7 @@ class Follower {
       ts.isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
         ? parent.left
         : undefined;
-    if (left && ts.isPropertyAccessExpression(left) && left.expression.kind === ts.SyntaxKind.ThisKeyword) return this.field(left);
+    if (left && ts.isPropertyAccessExpression(left) && this.isThis(left.expression)) return this.field(left);
     if (ts.isShorthandPropertyAssignment(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === node)) {
       return this.enclosed(parent);
     }
@@ -263,7 +333,7 @@ class Follower {
     const parent = node.parent;
     if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) {
       if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
-        const index = parent.arguments!.indexOf(node);
+        const index = argumentIndex(parent, node);
         if (index >= 0) return this.handOver(parent, index, key.text);
       }
       if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
@@ -280,6 +350,7 @@ class Follower {
   /** `vm.member`, or `vm["member"]`: a read, a write, or a call. */
   private access(access: ts.PropertyAccessExpression | ts.ElementAccessExpression, member: string) {
     const parent = access.parent;
+    if (ts.isDeleteExpression(parent)) return void this.written.add(member);
     const written =
       (ts.isBinaryExpression(parent) && parent.left === access && ASSIGNMENT(parent.operatorToken.kind)) ||
       ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) &&
@@ -295,22 +366,54 @@ class Follower {
   /** `f(vm)`: read what `f` does with its parameter, or take the type it declares for it. */
   private handOver(call: ts.CallExpression | ts.NewExpression, index: number, key?: string) {
     const signature = this.checker.getResolvedSignature(call)!;
-    const declaration = signature.declaration as ts.FunctionLikeDeclaration | undefined;
+    const declaration = this.implementation(signature.declaration as ts.FunctionLikeDeclaration | undefined);
     const param = declaration?.parameters[index];
-    if (param && !param.dotDotDotToken && declaration!.body) return this.parameter(param, declaration!.body, key);
+    if (param && !param.dotDotDotToken && declaration!.body) {
+      this.parameter(param, declaration!.body, key);
+      // `constructor(private readonly vm: VM) {}`: the class keeps it, and its other members use it.
+      if (key === undefined && ts.isConstructorDeclaration(declaration!) && ts.isParameterPropertyDeclaration(param, declaration)) {
+        const property = this.checker.getSymbolsOfParameterPropertyDeclaration(param, (param.name as ts.Identifier).text)[1];
+        this.followField(property, (param.name as ts.Identifier).text, declaration.parent);
+      }
+      return;
+    }
+    if (declaration?.body) {
+      return this.skip(
+        `it is handed to ${call.expression.getText()} through a rest parameter, or past its parameters (${this.where(call)})`,
+      );
+    }
     if (key !== undefined) {
       return this.skip(
         `an object that holds it is handed to ${call.expression.getText()}, whose body cannot be read (${this.where(call)})`,
       );
     }
     const symbol = signature.parameters[index];
-    const type = symbol && this.checker.getTypeOfSymbolAtLocation(symbol, call);
+    const declared = symbol && this.checker.getTypeOfSymbolAtLocation(symbol, call);
+    const type = declared && this.checker.getNonNullableType(declared);
     const names = type ? this.checker.getPropertiesOfType(type).map((p) => p.name) : [];
-    const known = names.filter((name) => this.members.has(name));
-    if (known.length === 0 || known.length === this.members.size) {
+    // Only a parameter type made of members of the interface (the interface itself, one it extends, a Pick, a subset)
+    // says what the callee uses; `Array<string>` or `unknown` that merely shares a name or two does not.
+    if (
+      names.length === 0 ||
+      names.length === this.members.size ||
+      (type && this.checker.getIndexInfosOfType(type).length > 0) ||
+      !names.every((name) => this.members.has(name))
+    ) {
       return this.skip(`it is handed whole to ${call.expression.getText()}, whose body cannot be read (${this.where(call)})`);
     }
-    for (const name of known) this.passed.add(name);
+    for (const name of names) this.passed.add(name);
+  }
+
+  /** The declaration with the body for an overload signature (`function f(a: A): void;`), or the declaration itself. */
+  private implementation(declaration: ts.FunctionLikeDeclaration | undefined) {
+    if (!declaration || declaration.body) return declaration;
+    const candidates: readonly ts.Node[] | undefined = ts.isConstructorDeclaration(declaration)
+      ? declaration.parent.members
+      : declaration.name && this.checker.getSymbolAtLocation(declaration.name)?.declarations;
+    return (
+      (candidates?.find((d) => d.kind === declaration.kind && !!(d as ts.FunctionLikeDeclaration).body) as ts.FunctionLikeDeclaration) ??
+      declaration
+    );
   }
 }
 
@@ -323,12 +426,44 @@ function entries(chain: ClassInfo[]) {
   );
 }
 
-const isReadonly = (declarations: readonly ts.Declaration[]) =>
-  declarations.some(
+/**
+ * The type argument of the framework base a view extends, through the generic bases it may have
+ * (`class Base<V> extends ViewElement<V>`, `class MainView extends Base<MainViewModel>`): a type parameter of a class in
+ * the chain is replaced by what the next class down gives it, or by its default. `undefined` when none does (the view
+ * is itself generic); a type parameter of an enclosing scope stays as written.
+ */
+export function baseTypeArgument(chain: ClassInfo[], index: number): ts.TypeNode | undefined {
+  let at = chain.findIndex((cls) => cls.frameworkBase);
+  let node: ts.TypeNode | undefined = chain[at]?.frameworkBase!.typeArgs[index];
+  while (node) {
+    const params = chain[at].node.typeParameters;
+    const slot: number | undefined =
+      ts.isTypeReferenceNode(node) && !node.typeArguments ? params?.findIndex((p) => p.name.text === node!.getText()) : undefined;
+    if (slot === undefined || slot < 0) return node;
+    const sub = chain[at - 1]?.node.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+    // No class below (the view is itself generic), or one that gives nothing and no default: the parameter stays as written.
+    if (!sub) return node;
+    const given: ts.TypeNode | undefined = sub.typeArguments?.[slot];
+    const next: ts.TypeNode | undefined = given ?? params![slot].default;
+    if (!next) return node;
+    node = next;
+    // A default is written in the scope of the class that has it; an argument, in the scope of the one below.
+    if (given) at--;
+  }
+  return undefined;
+}
+
+/** Members a mapped type makes (`Readonly<Record<"a", string>>`) have no declarations: the checker's flags say. */
+const isReadonly = (symbol: ts.Symbol, declarations: readonly ts.Declaration[]) => {
+  const flags = (ts as unknown as { getCheckFlags(s: ts.Symbol): number }).getCheckFlags(symbol);
+  // A mapped member says so itself (`-readonly` over a readonly one); anything else is as it was declared.
+  if (flags & MAPPED_CHECK_FLAG) return !!(flags & READONLY_CHECK_FLAG);
+  return declarations.some(
     (d) =>
       !!(ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Readonly) ||
       (ts.isGetAccessorDeclaration(d) && !declarations.some(ts.isSetAccessorDeclaration)),
   );
+};
 
 /** What each view does with its ViewModel, and the build errors for an interface that holds more than that. */
 export function analyzeViewModelUse(
@@ -340,15 +475,20 @@ export function analyzeViewModelUse(
   const uses: ViewModelUse[] = [];
   const errors: string[] = [];
   for (const view of components) {
-    if (view.kind !== "view" || !view.vmToken) continue;
+    if (view.kind !== "view") continue;
     const chain = chainOf(view);
-    const typeNode = chain.find((cls) => cls.frameworkBase)!.frameworkBase!.typeArgs[0];
+    // Resolved through the generic bases a view may have. Skipped, without a note, only where the analysis already fails the
+    // build ("must name its ViewModel interface": an inline type) or there is nothing to check (`any`, a type parameter of
+    // an enclosing function); a type alias or intersection is checked like an interface.
+    const typeNode = baseTypeArgument(chain, 0);
+    if (!typeNode || !ts.isTypeReferenceNode(typeNode)) continue;
     const type = checker.getTypeFromTypeNode(typeNode);
+    if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.TypeParameter)) continue;
     const members: ViewModelUse["members"] = {};
     for (const prop of checker.getPropertiesOfType(type)) {
-      const declarations = prop.declarations!;
+      const declarations = prop.declarations ?? [];
       const method = declarations.some((d) => ts.isMethodSignature(d) || ts.isMethodDeclaration(d));
-      members[prop.name] = { kind: method ? "method" : "property", readonly: isReadonly(declarations) };
+      members[prop.name] = { kind: method ? "method" : "property", readonly: isReadonly(prop, declarations) };
     }
     const follower = new Follower(checker, new Set(Object.keys(members)), rel);
     for (const entry of entries(chain)) {
