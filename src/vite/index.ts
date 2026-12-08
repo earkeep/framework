@@ -60,8 +60,10 @@ export interface EarkeepOptions {
         annotations?: string;
       };
   /** The graph page of views, ViewModels and services (default "/__graph", on whenever the gallery is on, which links
-   * to it). Set it to serve the page without the gallery, as an app's own gallery does, or to false to switch it off. */
-  graph?: false | { route?: string };
+   * to it). Set it to serve the page without the gallery, as an app's own gallery does, or to false to switch it off.
+   * `stylesheet` is a CSS module the page loads to restyle itself (the custom properties documented in
+   * `graph_style.ts`); `apps` names the apps by their root views, which groups the boxes by the apps that use them. */
+  graph?: false | { route?: string; stylesheet?: string; apps?: { name: string; root: string }[] };
 }
 
 const REGISTRY = "virtual:earkeep/registry";
@@ -99,7 +101,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   const graphRoute =
     options.graph === false || (options.graph === undefined && !gallery)
       ? null
-      : { route: options.graph?.route ?? "/__graph", gallery: gallery?.route ?? null };
+      : {
+          route: options.graph?.route ?? "/__graph",
+          gallery: gallery?.route ?? null,
+          stylesheet: options.graph?.stylesheet ?? null,
+          apps: options.graph?.apps ?? [],
+        };
   let store: AnnotationStore | null = null;
   const serverRender = options.serverRender ?? true;
   /** The generated declarations, written when they change. */

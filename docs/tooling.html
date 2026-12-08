@@ -49,7 +49,7 @@
   <tr><td><code>root</code></td><td>the element in <code>index.html</code></td><td>The root view's class name, for an entry that appends the root itself</td></tr>
   <tr><td><code>declarations</code></td><td>not written</td><td>A <code>.d.ts</code> mapping each view to its Provides and Needs, which types <code>mount()</code> and <code>story()</code></td></tr>
   <tr><td><code>gallery</code></td><td><code>{ route: "/__gallery", picks: { theme: ["light", "dark"] }, annotations: ".earkeep" }</code></td><td><code>false</code> turns the gallery off (<a href="gallery.html">chapter 8</a>)</td></tr>
-  <tr><td><code>graph</code></td><td><code>{ route: "/__graph" }</code> while the gallery is on</td><td><code>{}</code> serves the graph page without the gallery, <code>false</code> turns it off (<a href="gallery.html#graph">the graph</a>)</td></tr>
+  <tr><td><code>graph</code></td><td><code>{ route: "/__graph" }</code> while the gallery is on</td><td><code>{}</code> serves the graph page without the gallery, <code>false</code> turns it off; <code>stylesheet</code> is a CSS module that restyles it and <code>apps</code> (<code>{ name, root }</code>) groups it by app (<a href="gallery.html#graph">the graph</a>)</td></tr>
 </table>
 
 <h2 id="hmr">Hot module replacement</h2>

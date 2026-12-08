@@ -173,3 +173,48 @@ export function layout(data: GraphData): Layout {
     height: all.length ? top[depth] + (rows[depth] - 1) * ROW_PITCH + NODE_HEIGHT : 0,
   };
 }
+
+/** A named group of nodes laid out as one block (an app's region), with the frame drawn around it. */
+export interface Region {
+  key: string;
+  label: string;
+  /** The frame, in graph units. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface RegionLayout extends Layout {
+  regions: Region[];
+}
+
+export const REGION_PAD = 32;
+export const REGION_GAP = 160;
+/** The room above a region's frame for its title, and the space between one region and the next. */
+export const REGION_TITLE = 96;
+
+/** Each group laid out on its own (`layout`, over the edges inside it) and the blocks stacked in the order given, each
+ * under a row for its title (a graph this size is far wider than tall, so side by side would be a thin strip). An edge
+ * between two groups is drawn between their places like any other. A group with no node in `data` leaves no region. */
+export function layoutRegions(data: GraphData, groups: { key: string; label: string }[], groupOf: (id: string) => string): RegionLayout {
+  const placed = new Map<string, Placed>();
+  const regions: Region[] = [];
+  let top = 0;
+  let width = 0;
+  for (const g of groups) {
+    const nodes = data.nodes.filter((n) => groupOf(n.id) === g.key);
+    if (!nodes.length) continue;
+    const ids = new Set(nodes.map((n) => n.id));
+    const inner = layout({ ...data, nodes, edges: data.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) });
+    const dx = REGION_PAD;
+    const dy = top + REGION_TITLE + REGION_PAD;
+    for (const p of inner.placed.values()) placed.set(p.id, { ...p, x: p.x + dx, y: p.y + dy });
+    const w = inner.width + REGION_PAD * 2;
+    const h = inner.height + REGION_PAD * 2;
+    regions.push({ key: g.key, label: g.label, x: 0, y: top + REGION_TITLE, w, h });
+    top += REGION_TITLE + h + REGION_GAP;
+    width = Math.max(width, w);
+  }
+  return { placed, regions, width, height: Math.max(0, top - REGION_GAP) };
+}

@@ -5,14 +5,32 @@
  * reads, writes and needs. Served by the Vite plugin in development, from the graph it builds out of its analysis
  * (`vite/graph.ts`); the layout is `graph_layout.ts`.
  */
-import { neighbourhood, reachable, roots, type EdgeKind, type GraphData, type GraphEdge, type GraphNode, type NodeKind } from "./graph.ts";
-import { layout, type Layout } from "./graph_layout.ts";
+import {
+  appMembership,
+  neighbourhood,
+  reachable,
+  roots,
+  type EdgeKind,
+  type GraphApp,
+  type GraphData,
+  type GraphEdge,
+  type GraphNode,
+  type NodeKind,
+  type ResolvedApp,
+} from "./graph.ts";
+import { mountDotGrid, type DotGrid } from "./graph_grid.ts";
+import { layout, layoutRegions, REGION_TITLE, type Layout, type Region } from "./graph_layout.ts";
+import { STYLE } from "./graph_style.ts";
+import { startTheme, THEME_PICKS, type Theme, type ThemePick } from "./graph_theme.ts";
 
 export interface GraphConfig {
   /** Where the graph is fetched from. */
   data: string;
   /** The gallery's route, when there is one to go back to. */
   gallery: string | null;
+  /** The apps the host names, each by the root view its tree hangs off. The graph then groups the boxes by which of
+   * them reach each one (a region per app, one for what several share) and marks each box with its apps. */
+  apps?: GraphApp[];
 }
 
 /** The part of Vite's HMR client the page listens on. */
@@ -25,6 +43,9 @@ const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 4;
 /** Below this zoom the names are not legible, and are left out. */
 const FAR = 0.4;
+/** A region title is drawn at least this fraction of its size on screen, up to LABEL_MAX times its size in the graph. */
+const LABEL_FROM = 0.3;
+const LABEL_MAX = 3;
 const KINDS: NodeKind[] = ["view", "ui", "viewmodel", "interface", "service", "boundary"];
 const KIND_LABEL: Record<NodeKind, string> = {
   view: "Views",
@@ -49,6 +70,8 @@ const IN_LABEL: Record<EdgeKind, string> = {
   depends: "Needed by",
 };
 /** The drawn groups of edges: a `uses` that writes and a `depends` that is lazy look their own way. */
+/** How many app colours the stylesheet names; the n-th app beyond them starts over. */
+const APP_COLOURS = 6;
 const GROUPS = ["renders", "uses", "uses-write", "provides", "implements", "depends", "depends-late"] as const;
 type Group = (typeof GROUPS)[number];
 export const groupOf = (e: GraphEdge): Group =>
@@ -64,6 +87,7 @@ const SHORTCUTS: [string, string][] = [
   ["+ / -", "Zoom in or out"],
   ["/", "Search"],
   ["Esc", "Clear the search, then the selection"],
+  ["D", "Flip the theme"],
   ["?", "These shortcuts"],
 ];
 
@@ -106,7 +130,8 @@ export function edgePath(from: { x: number; y: number; w: number; h: number }, t
 }
 
 export function startGraph(config: GraphConfig, hot: GraphHot | undefined = (import.meta as unknown as { hot?: GraphHot }).hot) {
-  if (!document.getElementById("earkeep-graph-style")) document.head.append(el("style", { id: "earkeep-graph-style" }, STYLE));
+  // First in the head, so a host's stylesheet (loaded before this runs, or after) wins a tie.
+  if (!document.getElementById("earkeep-graph-style")) document.head.prepend(el("style", { id: "earkeep-graph-style" }, STYLE));
   const page = new GraphPage(config);
   void page.load(true);
   // The Vite plugin sends this when a source file changes.
@@ -131,9 +156,18 @@ export class GraphPage {
   kindBar = el("span", { class: "eg-kinds" });
   problems = el("span", { class: "eg-problems" });
   help: HTMLElement | null = null;
+  regionLayer = svg("g", { class: "eg-regions" });
+  themeBar = el("span", { class: "eg-seg", role: "group", "aria-label": "Appearance" });
+  theme: Theme;
+  grid: DotGrid;
+  /** The named apps that are views in the graph, and which of them reach each box (over the whole graph). */
+  apps: ResolvedApp[] = [];
+  appsOf = new Map<string, number[]>();
+  /** The region titles, drawn at a size the zoom keeps legible. */
+  labels: { g: SVGGElement; x: number; y: number }[] = [];
   full: GraphData | null = null;
   data: GraphData = { dir: "", root: null, nodes: [], edges: [], errors: [] };
-  lay: Layout = { placed: new Map(), width: 0, height: 0 };
+  lay: Layout & { regions?: Region[] } = { placed: new Map(), width: 0, height: 0 };
   cam = { x: 0, y: 0, k: 1 };
   scope = "";
   hidden = new Set<NodeKind>();
@@ -175,8 +209,17 @@ export class GraphPage {
       ),
       this.world,
     );
-    this.world.append(this.edgeLayer, this.hotLayer, this.nodeLayer);
+    this.world.append(this.regionLayer, this.edgeLayer, this.hotLayer, this.nodeLayer);
     this.viewport.append(this.canvas);
+    this.theme = startTheme((pick) => this.paintTheme(pick));
+    this.themeBar.append(
+      ...THEME_PICKS.map((pick) => {
+        const b = el("button", { type: "button", "data-theme-pick": pick }, pick[0].toUpperCase() + pick.slice(1));
+        b.addEventListener("click", () => this.theme.set(pick));
+        return b;
+      }),
+    );
+    this.paintTheme(this.theme.pick);
     const home = config.gallery ? el("a", { href: config.gallery, class: "eg-home" }, "Gallery") : "";
     const tools = el(
       "div",
@@ -187,25 +230,26 @@ export class GraphPage {
       this.search,
       this.count,
       this.problems,
+      this.themeBar,
     );
     const button = (label: string, title: string, on: () => void) => {
       const b = el("button", { type: "button", title, "aria-label": title }, label);
       b.addEventListener("click", on);
       return b;
     };
-    tools.append(
-      el(
-        "span",
-        { class: "eg-zoomer" },
-        button("−", "Zoom out", () => this.zoomBy(1 / 1.4)),
-        this.zoomLabel,
-        button("+", "Zoom in", () => this.zoomBy(1.4)),
-        button("Fit", "Zoom to fit", () => this.fit(null)),
-        button("?", "Shortcuts", () => this.toggleHelp()),
-      ),
+    const zoomer = el(
+      "span",
+      { class: "eg-zoomer" },
+      button("−", "Zoom out", () => this.zoomBy(1 / 1.4)),
+      this.zoomLabel,
+      button("+", "Zoom in", () => this.zoomBy(1.4)),
+      button("Fit", "Zoom to fit", () => this.fit(null)),
+      button("?", "Shortcuts", () => this.toggleHelp()),
     );
-    this.root.append(tools, this.viewport, this.details, this.kindBar);
+    this.root.append(tools, this.viewport, this.details, this.kindBar, zoomer);
     document.body.append(this.root);
+    // The grid reads its colour from the page, so it is mounted once the page is in the document.
+    this.grid = mountDotGrid(this.viewport, () => getComputedStyle(this.root).getPropertyValue("--eg-dot").trim());
     this.listen();
     this.applyCamera();
   }
@@ -233,6 +277,7 @@ export class GraphPage {
     if (mine !== this.requests) return;
     this.viewport.querySelector(".eg-empty")?.remove();
     this.full = loaded;
+    ({ apps: this.apps, of: this.appsOf } = appMembership(loaded, this.config.apps ?? []));
     this.problems.textContent = this.full.errors.length
       ? `${this.full.errors.length} build problem${this.full.errors.length > 1 ? "s" : ""}`
       : "";
@@ -245,9 +290,11 @@ export class GraphPage {
   fillScopes() {
     const full = this.full!;
     const options = [el("option", { value: "" }, `Everything (${full.nodes.length} nodes)`)];
-    const starts = roots(full);
+    // Each app first, under its name.
+    for (const app of this.apps) options.push(el("option", { value: app.id }, `${app.name} (${reachable(full, app.id).nodes.length})`));
+    const starts = roots(full).filter((n) => !this.apps.some((a) => a.id === n.id));
     const asked = full.nodes.find((n) => n.kind === "view" && (n.id === this.scope || n.name === this.scope));
-    if (asked && !starts.includes(asked)) starts.push(asked);
+    if (asked && !starts.includes(asked) && !this.apps.some((a) => a.id === asked.id)) starts.push(asked);
     const sizes = starts.map((n) => ({ n, size: reachable(full, n.id).nodes.length }));
     for (const { n, size } of sizes.sort((a, b) => b.size - a.size)) options.push(el("option", { value: n.id }, `${n.name} (${size})`));
     this.scopeSelect.replaceChildren(...options);
@@ -267,7 +314,7 @@ export class GraphPage {
       this.out.set(e.from, [...(this.out.get(e.from) ?? []), e]);
       this.into.set(e.to, [...(this.into.get(e.to) ?? []), e]);
     }
-    this.lay = layout(this.data);
+    this.lay = this.apps.length ? this.regionLayout() : layout(this.data);
     this.selected = select && this.byId.has(select) ? select : null;
     this.fillKinds();
     this.draw();
@@ -277,10 +324,37 @@ export class GraphPage {
     }
   }
 
+  /** The key of the region a box sits in: the app that alone reaches it, what several apps share, or neither. */
+  regionOf(id: string) {
+    const of = this.appsOf.get(id)!;
+    return of.length === 0 ? "none" : of.length === 1 ? String(of[0]) : "shared";
+  }
+
+  regionLayout() {
+    const groups = [
+      ...this.apps.map((a, i) => ({ key: String(i), label: a.name })),
+      { key: "shared", label: "Shared" },
+      { key: "none", label: "Not in an app" },
+    ];
+    return layoutRegions(this.data, groups, (id) => this.regionOf(id));
+  }
+
+  /** The apps (above) and the kinds of box, as buttons: an app narrows the graph to its tree, a kind hides its boxes. */
   fillKinds() {
     const counts = new Map<NodeKind, number>();
     for (const n of this.data.nodes) counts.set(n.kind, (counts.get(n.kind) ?? 0) + 1);
+    const apps = this.apps.map((app, i) => {
+      const b = el(
+        "button",
+        { type: "button", class: `eg-appbtn eg-app-${i % APP_COLOURS}`, "aria-pressed": String(this.scope === app.id), "data-app": app.id },
+        app.name,
+      );
+      b.addEventListener("click", () => this.setScope(this.scope === app.id ? "" : app.id, true, null));
+      return b;
+    });
     this.kindBar.replaceChildren(
+      ...apps,
+      ...(apps.length ? [el("hr")] : []),
       ...KINDS.filter((k) => counts.has(k)).map((k) => {
         const b = el(
           "button",
@@ -303,6 +377,7 @@ export class GraphPage {
 
   draw() {
     this.nodeEls.clear();
+    this.drawRegions();
     const boxes: SVGGElement[] = [];
     for (const n of this.data.nodes) {
       const p = this.lay.placed.get(n.id)!;
@@ -311,6 +386,7 @@ export class GraphPage {
         { class: `eg-node eg-${n.kind}`, transform: `translate(${p.x} ${p.y})`, "data-id": n.id, "data-kind": n.kind },
         svg("rect", { width: p.w, height: p.h, rx: 6 }),
         svg("text", { x: 8, y: p.h / 2 + 4 }, document.createTextNode(n.name)),
+        ...this.chips(n.id, p.w),
       );
       this.nodeEls.set(n.id, box);
       boxes.push(box);
@@ -318,6 +394,48 @@ export class GraphPage {
     this.nodeLayer.replaceChildren(...boxes);
     this.drawEdges();
     this.paint();
+  }
+
+  /** One small chip with its initial for each app that reaches the box, along its top edge. */
+  chips(id: string, width: number) {
+    const of = this.appsOf.get(id)!;
+    return of.map((a, i) => {
+      const app = this.apps[a];
+      const x = width - 8 - 16 - i * 18;
+      return svg(
+        "g",
+        { class: `eg-chip eg-app-${a % APP_COLOURS}`, transform: `translate(${x} -8)` },
+        svg("title", {}, document.createTextNode(app.name)),
+        svg("rect", { width: 16, height: 16 }),
+        svg("text", { x: 8, y: 12 }, document.createTextNode(app.name[0].toUpperCase())),
+      );
+    });
+  }
+
+  /** The frame and the title of each region, the titles drawn by `applyCamera`. */
+  drawRegions() {
+    const regions = this.lay.regions ?? [];
+    this.labels = [];
+    this.regionLayer.replaceChildren(
+      ...regions.flatMap((r) => {
+        const count = [...this.lay.placed.keys()].filter((id) => this.regionOf(id) === r.key).length;
+        const g = svg(
+          "g",
+          { class: "eg-region-label", "data-region": r.key },
+          svg("text", { class: "eg-region-title", y: -32 }, document.createTextNode(r.label)),
+          svg("text", { class: "eg-region-count", y: -4 }, document.createTextNode(`${count} ${count === 1 ? "node" : "nodes"}`)),
+        );
+        this.labels.push({ g, x: r.x, y: r.y });
+        return [svg("rect", { class: "eg-region", x: r.x, y: r.y, width: r.w, height: r.h }), g];
+      }),
+    );
+    this.setLabels();
+  }
+
+  /** Titles keep to a legible size on screen: they grow as the graph is zoomed out, up to a limit. */
+  setLabels() {
+    const s = Math.min(LABEL_MAX, Math.max(1, LABEL_FROM / this.cam.k));
+    for (const { g, x, y } of this.labels) g.setAttribute("transform", `translate(${x} ${y}) scale(${s})`);
   }
 
   shown(id: string) {
@@ -399,6 +517,7 @@ export class GraphPage {
     }
     const head = el("header", {}, el("span", { class: `eg-badge eg-${n.kind}` }, n.kind), el("h2", {}, n.name));
     const parts: Node[] = [head];
+    if (this.apps.length) parts.push(this.usedBy(n.id));
     if (n.tag) parts.push(el("p", { class: "eg-meta" }, `<${n.tag}>`));
     if (n.file) {
       const where = n.line ? `${n.file}:${n.line}` : n.file;
@@ -435,6 +554,13 @@ export class GraphPage {
         );
     }
     this.details.replaceChildren(...parts);
+  }
+
+  /** The apps that reach a box, as `Used by: Desktop, Server`. */
+  usedBy(id: string) {
+    const of = this.appsOf.get(id)!;
+    const pills = of.map((a) => el("span", { class: `eg-app-pill eg-app-${a % APP_COLOURS}` }, this.apps[a].name));
+    return el("p", { class: "eg-meta eg-used" }, "Used by:", ...(pills.length ? pills : ["no app"]));
   }
 
   /** What a view does to its view model, on the edge: `reads a, b · writes c · calls d`. */
@@ -508,6 +634,12 @@ export class GraphPage {
     this.world.setAttribute("transform", `translate(${x} ${y}) scale(${k})`);
     this.canvas.classList.toggle("eg-far", k < FAR);
     this.zoomLabel.textContent = `${Math.round(k * 100)}%`;
+    this.setLabels();
+    this.grid.draw({ x, y, scale: k });
+  }
+
+  paintTheme(pick: ThemePick) {
+    for (const b of this.themeBar.children) b.setAttribute("aria-pressed", String(b.getAttribute("data-theme-pick") === pick));
   }
 
   /** Zoom to `k` keeping the world point under (px, py), in viewport pixels, where it is. */
@@ -527,14 +659,19 @@ export class GraphPage {
   fit(ids: Set<string> | null) {
     const boxes = [...this.lay.placed.values()].filter((p) => (!ids || ids.has(p.id)) && this.shown(p.id));
     if (!boxes.length) return;
-    const left = Math.min(...boxes.map((p) => p.x));
-    const top = Math.min(...boxes.map((p) => p.y));
-    const width = Math.max(...boxes.map((p) => p.x + p.w)) - left;
-    const height = Math.max(...boxes.map((p) => p.y + p.h)) - top;
+    // Everything includes the regions' frames and the titles above them.
+    const frames = ids ? [] : (this.lay.regions ?? []).map((r) => ({ x: r.x, y: r.y - REGION_TITLE, w: r.w, h: r.h + REGION_TITLE }));
+    const all = [...boxes, ...frames];
+    const left = Math.min(...all.map((p) => p.x));
+    const top = Math.min(...all.map((p) => p.y));
+    const width = Math.max(...all.map((p) => p.x + p.w)) - left;
+    const height = Math.max(...all.map((p) => p.y + p.h)) - top;
     const { w, h } = this.size();
     const margin = 48;
-    const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min((w - margin * 2) / width, (h - margin * 2) / height, 1.2)));
-    this.cam = { k, x: (w - width * k) / 2 - left * k, y: (h - height * k) / 2 - top * k };
+    // The bar floats over the top of the canvas: what is fitted starts below it.
+    const bar = 96;
+    const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min((w - margin * 2) / width, (h - bar - margin) / height, 1.2)));
+    this.cam = { k, x: (w - width * k) / 2 - left * k, y: bar + (h - bar - margin - height * k) / 2 - top * k };
     this.applyCamera();
   }
 
@@ -657,6 +794,7 @@ export class GraphPage {
       },
       "1": () => this.fit(null),
       f: () => this.fit(this.selected ? neighbourhood(this.data, this.selected) : null),
+      d: () => this.theme.flip(),
       "/": () => this.search.focus(),
       "?": () => this.toggleHelp(),
       ArrowLeft: () => ((this.cam.x += step), this.applyCamera()),
@@ -675,81 +813,8 @@ export class GraphPage {
 
   dispose() {
     removeEventListener("keydown", this.keys);
+    this.grid.dispose();
+    this.theme.dispose();
     this.root.remove();
   }
 }
-
-const STYLE = `
-.eg-graph, .eg-graph * { box-sizing: border-box; }
-.eg-graph { --eg-bg: #f4f4f2; --eg-fg: #1d1d1b; --eg-muted: #6d6d68; --eg-line: #dcdcd6; --eg-panel: #fff; --eg-accent: #3b5bdb;
-  --eg-view: #dbe4ff; --eg-view-line: #4c6ef5; --eg-ui: #d3f9d8; --eg-ui-line: #37b24d; --eg-viewmodel: #e5dbff; --eg-viewmodel-line: #7048e8;
-  --eg-interface: #f3f0ff; --eg-interface-line: #9775fa; --eg-service: #fff3bf; --eg-service-line: #f08c00; --eg-boundary: #f1f3f5; --eg-boundary-line: #868e96;
-  --eg-write: #e03131; --eg-read: #1971c2; --eg-call: #2f9e44;
-  position: fixed; inset: 0; background: var(--eg-bg); color: var(--eg-fg); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-@media (prefers-color-scheme: dark) {
-  .eg-graph { --eg-bg: #1b1b1d; --eg-fg: #ececea; --eg-muted: #9a9a94; --eg-line: #34343a; --eg-panel: #252528; --eg-accent: #7c94ff;
-    --eg-view: #243066; --eg-view-line: #748ffc; --eg-ui: #1b4332; --eg-ui-line: #51cf66; --eg-viewmodel: #3b2a73; --eg-viewmodel-line: #9775fa;
-    --eg-interface: #2a2347; --eg-interface-line: #7950f2; --eg-service: #4a3a0c; --eg-service-line: #fcc419; --eg-boundary: #2c2c30; --eg-boundary-line: #868e96; }
-}
-.eg-toolbar { position: absolute; top: 0; left: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--eg-panel); border-bottom: 1px solid var(--eg-line); z-index: 2; }
-.eg-toolbar a { color: var(--eg-accent); text-decoration: none; }
-.eg-title { margin-right: 8px; }
-.eg-toolbar select, .eg-toolbar input, .eg-toolbar button { font: inherit; color: inherit; background: var(--eg-bg); border: 1px solid var(--eg-line); border-radius: 6px; padding: 3px 8px; }
-.eg-toolbar button { cursor: pointer; }
-.eg-toolbar input { width: 220px; }
-.eg-toolbar select { max-width: 220px; }
-.eg-count, .eg-zoom { color: var(--eg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.eg-zoom { display: inline-block; min-width: 44px; text-align: center; }
-.eg-problems { color: var(--eg-write); cursor: help; }
-.eg-kinds { position: absolute; left: 16px; bottom: 16px; z-index: 1; display: grid; gap: 4px; padding: 8px; background: var(--eg-panel); border: 1px solid var(--eg-line); border-radius: 8px; }
-.eg-kinds button { font: inherit; color: inherit; background: var(--eg-bg); border: 1px solid var(--eg-line); border-radius: 6px; padding: 3px 8px; cursor: pointer; text-align: left; }
-.eg-kind[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
-.eg-kind { border-left-width: 4px !important; white-space: nowrap; }
-.eg-kinds .eg-view { border-left-color: var(--eg-view-line) !important; } .eg-kinds .eg-ui { border-left-color: var(--eg-ui-line) !important; }
-.eg-kinds .eg-viewmodel { border-left-color: var(--eg-viewmodel-line) !important; } .eg-kinds .eg-interface { border-left-color: var(--eg-interface-line) !important; }
-.eg-kinds .eg-service { border-left-color: var(--eg-service-line) !important; } .eg-kinds .eg-boundary { border-left-color: var(--eg-boundary-line) !important; }
-.eg-zoomer { display: flex; gap: 4px; align-items: center; }
-.eg-viewport { position: absolute; inset: 44px 0 0 0; overflow: hidden; touch-action: none; cursor: grab; outline: none;
-  background-image: radial-gradient(var(--eg-line) 1px, transparent 1px); background-size: 24px 24px; }
-.eg-viewport:active { cursor: grabbing; }
-.eg-canvas { width: 100%; height: 100%; display: block; }
-.eg-empty { position: absolute; top: 0; left: 0; margin: 0; padding: 24px; color: var(--eg-muted); }
-.eg-edge { fill: none; stroke-width: 1.25; vector-effect: non-scaling-stroke; opacity: .55; }
-.eg-e-renders { stroke: var(--eg-muted); }
-.eg-e-uses { stroke: var(--eg-read); } .eg-e-uses-write { stroke: var(--eg-write); }
-.eg-e-provides { stroke: var(--eg-call); stroke-dasharray: 6 3; }
-.eg-e-implements { stroke: var(--eg-viewmodel-line); stroke-dasharray: 2 3; }
-.eg-e-depends { stroke: var(--eg-service-line); } .eg-e-depends-late { stroke: var(--eg-service-line); stroke-dasharray: 5 3; }
-.eg-faded { opacity: .12; }
-.eg-hot-edge { opacity: 1; stroke-width: 2; marker-end: url(#eg-arrow); }
-.eg-node rect { fill: var(--eg-boundary); stroke: var(--eg-boundary-line); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
-.eg-node text { fill: var(--eg-fg); font-size: 12px; pointer-events: none; user-select: none; }
-.eg-node { cursor: pointer; }
-.eg-node.eg-view rect { fill: var(--eg-view); stroke: var(--eg-view-line); } .eg-node.eg-ui rect { fill: var(--eg-ui); stroke: var(--eg-ui-line); }
-.eg-node.eg-viewmodel rect { fill: var(--eg-viewmodel); stroke: var(--eg-viewmodel-line); } .eg-node.eg-interface rect { fill: var(--eg-interface); stroke: var(--eg-interface-line); stroke-dasharray: 4 2; }
-.eg-node.eg-service rect { fill: var(--eg-service); stroke: var(--eg-service-line); } .eg-node.eg-boundary rect { stroke-dasharray: 2 2; }
-.eg-node.eg-dim { opacity: .18; } .eg-node.eg-hidden { display: none; }
-.eg-node.eg-near rect { stroke-width: 2.5; } .eg-node.eg-selected rect { stroke: var(--eg-accent); stroke-width: 3; }
-.eg-node.eg-match rect { stroke: var(--eg-write); stroke-width: 3; }
-.eg-far .eg-node text { display: none; }
-.eg-details { position: absolute; top: 44px; right: 0; bottom: 0; width: 320px; overflow: auto; padding: 16px; background: var(--eg-panel); border-left: 1px solid var(--eg-line); z-index: 1; display: none; }
-.eg-has-details .eg-details { display: block; }
-.eg-details header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.eg-details h2 { margin: 0; font-size: 16px; word-break: break-all; }
-.eg-details h3 { margin: 16px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--eg-muted); }
-.eg-details ul { list-style: none; margin: 0; padding: 0; } .eg-details li { padding: 2px 0; }
-.eg-details code { font: 12px ui-monospace, monospace; } .eg-details small { color: var(--eg-muted); }
-.eg-meta { margin: 4px 0; color: var(--eg-muted); font: 12px ui-monospace, monospace; word-break: break-all; } .eg-meta a { color: var(--eg-accent); }
-.eg-note { color: var(--eg-write); }
-.eg-badge { font-size: 10px; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: var(--eg-boundary); border: 1px solid var(--eg-boundary-line); }
-.eg-badge.eg-view { background: var(--eg-view); } .eg-badge.eg-ui { background: var(--eg-ui); } .eg-badge.eg-viewmodel { background: var(--eg-viewmodel); }
-.eg-badge.eg-interface { background: var(--eg-interface); } .eg-badge.eg-service { background: var(--eg-service); }
-.eg-link { font: inherit; color: var(--eg-accent); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
-.eg-link:hover { text-decoration: underline; }
-.eg-marks { margin-left: 8px; } .eg-mark { display: inline-block; min-width: 16px; text-align: center; margin-right: 2px; border-radius: 4px; font: 700 10px/16px ui-monospace, monospace; text-decoration: none; color: #fff; cursor: help; }
-.eg-mark-R { background: var(--eg-read); } .eg-mark-W { background: var(--eg-write); } .eg-mark-C { background: var(--eg-call); } .eg-mark-p { background: var(--eg-muted); }
-.eg-help { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(0,0,0,.35); }
-.eg-help > div { background: var(--eg-panel); border-radius: 12px; padding: 20px 24px; min-width: 320px; }
-.eg-help h2 { margin: 0 0 8px; font-size: 16px; } .eg-help td { padding: 4px 12px 4px 0; }
-.eg-help kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--eg-line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
-`;

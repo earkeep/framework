@@ -13,13 +13,18 @@ export interface GraphRoute {
   route: string;
   /** The gallery's route, when the gallery is on: the graph page links to it, and it to the graph. */
   gallery: string | null;
+  /** A CSS module the page loads after its own style: the host's way to restyle it. */
+  stylesheet: string | null;
+  /** The apps the page groups the boxes by (each by its root view). */
+  apps: { name: string; root: string }[];
 }
 
 /** What the graph page runs. */
-export function graphModule({ route, gallery }: GraphRoute): string {
+export function graphModule({ route, gallery, stylesheet, apps }: GraphRoute): string {
   return [
     `import { startGraph } from "@earkeep/framework/graph_ui";`,
-    `startGraph(${JSON.stringify({ data: `${route}/data.json`, gallery })});`,
+    ...(stylesheet ? [`import ${JSON.stringify(stylesheet)};`] : []),
+    `startGraph(${JSON.stringify({ data: `${route}/data.json`, gallery, apps })});`,
   ].join("\n");
 }
 

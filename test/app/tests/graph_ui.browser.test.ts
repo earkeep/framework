@@ -5,7 +5,7 @@
  * through the Vite plugin.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import type { GraphData } from "../../../src/graph.ts";
+import type { GraphApp, GraphData } from "../../../src/graph.ts";
 import { edgePath, groupOf, startGraph, type GraphPage } from "../../../src/graph_ui.ts";
 
 const inBrowser = !navigator.userAgent.includes("HappyDOM");
@@ -90,7 +90,7 @@ describe.runIf(inBrowser)("the graph page", () => {
   const hot = new Map<string, () => void>();
   let body: GraphData | (() => Response) = graph;
 
-  const start = async (query = "", config: { gallery: string | null } = { gallery: "/__gallery" }) => {
+  const start = async (query = "", config: { gallery: string | null; apps?: GraphApp[] } = { gallery: "/__gallery" }) => {
     history.replaceState(null, "", `${location.pathname}${query}`);
     page = startGraph({ data: "/graph.json", ...config }, { on: (event, cb) => void hot.set(event, cb) });
     await vi.waitFor(() => expect(page.nodeEls.size || page.viewport.querySelector(".eg-empty")).toBeTruthy());
@@ -124,6 +124,8 @@ describe.runIf(inBrowser)("the graph page", () => {
   afterEach(() => {
     page?.dispose();
     document.getElementById("earkeep-graph-style")?.remove();
+    localStorage.removeItem("earkeep-graph:theme");
+    delete document.documentElement.dataset.theme;
     hot.clear();
     vi.unstubAllGlobals();
     history.replaceState(null, "", url);
@@ -657,6 +659,266 @@ describe.runIf(inBrowser)("the graph page", () => {
       hot.get("earkeep:graph")!();
       await vi.waitFor(() => expect(page.nodeEls.has("badge")).toBe(false));
       expect(page.selected).toBeNull();
+    });
+  });
+
+  describe("apps", () => {
+    // The app graph with a second root that shares a box with the first, and a box no app reaches.
+    const withApps: GraphData = {
+      ...graph,
+      nodes: [...graph.nodes, { id: "stray", kind: "ui", name: "Stray" }],
+      edges: [...graph.edges, { from: "lonely", to: "badge", kind: "renders" }],
+    };
+    const apps: GraphApp[] = [
+      { name: "Desktop", root: "AppView" },
+      { name: "Phone", root: "lonely" },
+      { name: "Gone", root: "NoSuchView" },
+    ];
+    const startApps = (query = "") => start(query, { gallery: null, apps });
+    beforeEach(() => (body = withApps));
+
+    it("sets one region per app, one for what they share and one for the rest, each titled", async () => {
+      await startApps();
+      const titles = [...page.root.querySelectorAll(".eg-region-title")].map((t) => t.textContent);
+      expect(titles).toEqual(["Desktop", "Phone", "Shared", "Not in an app"]);
+      expect(page.root.querySelectorAll("rect.eg-region")).toHaveLength(4);
+      const top = (id: string) => page.lay.placed.get(id)!.y;
+      const [d, p, sh, none] = page.lay.regions!;
+      expect([d.y < p.y, p.y < sh.y, sh.y < none.y]).toEqual([true, true, true]);
+      expect(top("badge")).toBeGreaterThanOrEqual(sh.y);
+      expect(top("lonely")).toBeGreaterThanOrEqual(p.y);
+      expect(top("stray")).toBeGreaterThanOrEqual(none.y);
+      expect(page.root.querySelector('[data-region="shared"] .eg-region-count')!.textContent).toBe("1 node");
+    });
+
+    it("marks each box with the apps that reach it", async () => {
+      await startApps();
+      const chips = (id: string) => [...node(id).querySelectorAll(".eg-chip")].map((c) => c.textContent);
+      expect(chips("badge")).toEqual(["DesktopD", "PhoneP"]);
+      expect(chips("lonely")).toEqual(["PhoneP"]);
+      expect(chips("stray")).toEqual([]);
+    });
+
+    it("lists the apps in the details, or says no app uses the box", async () => {
+      await startApps();
+      page.select("badge");
+      expect(details()).toContain("Used by:DesktopPhone");
+      page.select("stray");
+      expect(details()).toContain("Used by:no app");
+    });
+
+    it("offers each app in the scope picker and as a button, and narrows to its tree", async () => {
+      await startApps();
+      const options = [...page.scopeSelect.options].map((o) => o.textContent!);
+      expect(options[0]).toMatch(/^Everything/);
+      expect(options.slice(1, 3)).toEqual([expect.stringMatching(/^Desktop \(\d+\)$/), "Phone (2)"]);
+      expect(options.filter((o) => o.startsWith("LonelyView") || o.startsWith("AppView"))).toEqual([]);
+      page.scopeSelect.value = "lonely";
+      page.scopeSelect.dispatchEvent(new Event("change"));
+      expect([...page.nodeEls.keys()].sort()).toEqual(["badge", "lonely"]);
+      // What an app shares with the others stays in the shared region.
+      expect(page.root.querySelectorAll(".eg-region-title")).toHaveLength(2);
+      page.kindBar.querySelector<HTMLButtonElement>('[data-app="app"]')!.click();
+      expect(page.scope).toBe("app");
+      expect(page.kindBar.querySelector('[data-app="app"]')!.getAttribute("aria-pressed")).toBe("true");
+      page.kindBar.querySelector<HTMLButtonElement>('[data-app="app"]')!.click();
+      expect(page.scope).toBe("");
+    });
+
+    it("does not list a root twice when the address asks for it", async () => {
+      await startApps("?root=AppView");
+      expect([...page.scopeSelect.options].filter((o) => o.value === "app")).toHaveLength(1);
+      expect(page.scope).toBe("app");
+    });
+
+    it("fits the regions and their titles", async () => {
+      await startApps();
+      expect(page.cam.y).toBeGreaterThanOrEqual(0);
+    });
+
+    it("keeps the titles legible when zoomed out and at their size when zoomed in", async () => {
+      await startApps();
+      const scale = () => Number(/scale\(([\d.]+)\)/.exec(page.root.querySelector(".eg-region-label")!.getAttribute("transform")!)![1]);
+      page.zoomAt(0.2, 0, 0);
+      expect(scale()).toBeCloseTo(1.5);
+      page.zoomAt(2, 0, 0);
+      expect(scale()).toBe(1);
+      page.zoomAt(0.02, 0, 0);
+      expect(scale()).toBe(3);
+    });
+
+    it("draws no region and no chip when none of the apps is a view", async () => {
+      await start("", { gallery: null, apps: [{ name: "Gone", root: "NoSuchView" }] });
+      expect(page.root.querySelector(".eg-region")).toBeNull();
+      expect(page.root.querySelector(".eg-chip")).toBeNull();
+      page.select("badge");
+      expect(details()).not.toContain("Used by");
+    });
+  });
+
+  describe("the palette", () => {
+    const stubQuery = (matches: boolean) => {
+      const listeners = new Set<() => void>();
+      const query = {
+        matches,
+        addEventListener: (_: string, cb: () => void) => listeners.add(cb),
+        removeEventListener: (_: string, cb: () => void) => listeners.delete(cb),
+      };
+      vi.stubGlobal("matchMedia", () => query);
+      return {
+        listeners,
+        flip: (to: boolean) => {
+          query.matches = to;
+          listeners.forEach((cb) => cb());
+        },
+      };
+    };
+    const theme = () => document.documentElement.dataset.theme;
+    const pressed = () =>
+      [...page.themeBar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+
+    it("follows the system by default, live", async () => {
+      const system = stubQuery(true);
+      await start();
+      expect([theme(), pressed()]).toEqual(["dark", ["System"]]);
+      system.flip(false);
+      expect(theme()).toBe("light");
+      page.dispose();
+      expect(system.listeners.size).toBe(0);
+    });
+
+    it("is picked in the bar and remembered", async () => {
+      stubQuery(false);
+      await start();
+      page.themeBar.querySelector<HTMLButtonElement>('[data-theme-pick="dark"]')!.click();
+      expect([theme(), pressed(), localStorage.getItem("earkeep-graph:theme")]).toEqual(["dark", ["Dark"], "dark"]);
+      page.dispose();
+      await start();
+      expect([theme(), pressed()]).toEqual(["dark", ["Dark"]]);
+    });
+
+    it("is asked for in the address, ahead of what was remembered, and ignores what is not a palette", async () => {
+      stubQuery(false);
+      localStorage.setItem("earkeep-graph:theme", "dark");
+      await start("?theme=light");
+      expect(theme()).toBe("light");
+      page.dispose();
+      await start("?theme=sepia");
+      expect(theme()).toBe("dark");
+    });
+
+    it("is restyled by a host's stylesheet, in either palette", async () => {
+      stubQuery(false);
+      await start();
+      const host = document.createElement("style");
+      host.textContent = `.eg-graph { --eg-surface: rgb(1, 2, 3); } :root[data-theme="dark"] .eg-graph { --eg-surface: rgb(4, 5, 6); }`;
+      document.head.append(host);
+      const bar = () => getComputedStyle(page.root.querySelector(".eg-toolbar")!).backgroundColor;
+      expect(bar()).toBe("rgb(1, 2, 3)");
+      key("d");
+      expect(bar()).toBe("rgb(4, 5, 6)");
+      host.remove();
+    });
+
+    it("flips with D, whichever is drawn", async () => {
+      stubQuery(false);
+      await start();
+      key("d");
+      expect(theme()).toBe("dark");
+      key("d");
+      expect(theme()).toBe("light");
+    });
+
+    it("carries on when storage is refused", async () => {
+      stubQuery(false);
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("refused");
+      });
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("refused");
+      });
+      await start();
+      key("d");
+      expect(theme()).toBe("dark");
+      vi.restoreAllMocks();
+    });
+  });
+
+  describe("the dot grid", () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const grid = () => page.viewport.querySelector<HTMLCanvasElement>("canvas.eg-grid")!;
+    const pixels = () => {
+      const c = grid();
+      return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    };
+    /** The colours of the pixels drawn on the grid. */
+    const inked = () => {
+      const data = pixels();
+      const found = new Set<string>();
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200) found.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
+      return found;
+    };
+    const dots = async () => {
+      await frame();
+      const data = pixels();
+      let n = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) n++;
+      return n;
+    };
+
+    it("is drawn behind the world in the dot colour", async () => {
+      await start();
+      page.root.style.setProperty("--eg-dot", "rgb(255, 0, 0)");
+      // The palette flips: the grid reads its colour again at once.
+      document.documentElement.dataset.theme = "dark";
+      await vi.waitFor(() => expect(inked()).toContain("255,0,0"));
+      expect(page.viewport.firstElementChild).toBe(grid());
+    });
+
+    it("moves with a pan and spreads with a zoom", async () => {
+      await start();
+      expect(await dots()).toBeGreaterThan(0);
+      page.cam.x += 5;
+      page.applyCamera();
+      expect(await dots()).toBeGreaterThan(0);
+      page.zoomAt(2, 100, 100);
+      expect(await dots()).toBeGreaterThan(0);
+      // Zoomed to where the coarsest level has too few dots for a tile: those are drawn one by one.
+      page.zoomAt(1.5, 100, 100);
+      expect(await dots()).toBeGreaterThan(0);
+    });
+
+    it("keeps its one-dot tiles in check over a long zoom", async () => {
+      await start();
+      for (let i = 0; i < 120; i++) {
+        page.zoomBy(i % 2 ? 1.013 : 1.017);
+        await frame();
+      }
+      expect(await dots()).toBeGreaterThan(0);
+    });
+
+    it("draws again when the window is resized, and skips a flip that changes nothing", async () => {
+      await start();
+      await frame();
+      grid().getContext("2d")!.clearRect(0, 0, grid().width, grid().height);
+      dispatchEvent(new Event("resize"));
+      await vi.waitFor(async () => expect(await dots()).toBeGreaterThan(0));
+      document.documentElement.setAttribute("data-other", "1");
+      await frame();
+      document.documentElement.removeAttribute("data-other");
+    });
+
+    it("takes a flip of the palette while a frame is waiting, and goes when the page does", async () => {
+      await start();
+      page.zoomBy(1.1);
+      page.root.style.setProperty("--eg-dot", "rgb(1, 2, 3)");
+      document.documentElement.dataset.theme = "dark";
+      // The observer takes it at once, with a frame still waiting.
+      await Promise.resolve();
+      expect(page.root.style.getPropertyValue("--eg-dot")).toBe("rgb(1, 2, 3)");
+      page.zoomBy(1.1);
+      page.dispose();
+      expect(page.viewport.querySelector("canvas.eg-grid")).toBeNull();
     });
   });
 

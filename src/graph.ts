@@ -107,6 +107,30 @@ export function roots(data: GraphData): GraphNode[] {
   return data.nodes.filter((n) => n.kind === "view" && !rendered.has(n.id));
 }
 
+/** An app the host names: a label, and the root view (a class name or an id) its tree hangs off. */
+export interface GraphApp {
+  name: string;
+  root: string;
+}
+
+export type ResolvedApp = GraphApp & { id: string };
+
+/** Which of the named apps reach each node. `apps` are those whose root is a view in the graph (the others are
+ * dropped, with their root's id added); `of` lists, for every node, the indexes into `apps` that reach it, in order.
+ * A node no app reaches has an empty list. */
+export function appMembership(data: GraphData, named: GraphApp[]): { apps: ResolvedApp[]; of: Map<string, number[]> } {
+  const apps: ResolvedApp[] = [];
+  for (const app of named) {
+    const root = data.nodes.find((n) => n.kind === "view" && (n.id === app.root || n.name === app.root));
+    if (root) apps.push({ ...app, id: root.id });
+  }
+  const of = new Map<string, number[]>(data.nodes.map((n) => [n.id, []]));
+  apps.forEach((app, i) => {
+    for (const n of reachable(data, app.id).nodes) of.get(n.id)!.push(i);
+  });
+  return { apps, of };
+}
+
 /** The ids of a node and every node one edge from it, either way. */
 export function neighbourhood(data: GraphData, id: string): Set<string> {
   const near = new Set([id]);

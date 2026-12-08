@@ -2,7 +2,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { Project } from "../../src/vite/analyze.ts";
 import { buildGraph } from "../../src/vite/graph.ts";
-import { serveGraph } from "../../src/vite/graph_server.ts";
+import { graphModule, serveGraph } from "../../src/vite/graph_server.ts";
 import { neighbourhood, reachable, roots, type GraphData } from "../../src/graph.ts";
 import { cleanup, writeProject, type Files } from "./helpers.ts";
 
@@ -267,7 +267,7 @@ describe("the dev server's middleware", () => {
     const server = { middlewares: { use: (fn: typeof handler) => (handler = fn) }, transformIndexHtml: async () => "" };
     serveGraph(
       server as never,
-      { route: "/__graph", gallery: null },
+      { route: "/__graph", gallery: null, stylesheet: null, apps: [] },
       () => {
         throw new Error("half an edit");
       },
@@ -286,6 +286,18 @@ describe("the dev server's middleware", () => {
     let passed = false;
     await handler({ url: "/other" }, res, () => (passed = true));
     expect(passed).toBe(true);
+  });
+});
+
+describe("the module the graph page runs", () => {
+  it("starts the page with the data, the way back and the apps, and loads the host's stylesheet when there is one", () => {
+    const apps = [{ name: "Desktop", root: "AppView" }];
+    const plain = graphModule({ route: "/__graph", gallery: "/__gallery", stylesheet: null, apps: [] });
+    expect(plain).not.toContain("css");
+    expect(plain).toContain('startGraph({"data":"/__graph/data.json","gallery":"/__gallery","apps":[]})');
+    const themed = graphModule({ route: "/__graph", gallery: null, stylesheet: "/abs/graph.css", apps });
+    expect(themed.split("\n")[1]).toBe('import "/abs/graph.css";');
+    expect(themed).toContain(JSON.stringify(apps));
   });
 });
 
