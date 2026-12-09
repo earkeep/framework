@@ -93,6 +93,11 @@ export const STYLE = `
 
 .eg-region { fill: color-mix(in srgb, var(--eg-accent) 7%, transparent); stroke: var(--eg-border); stroke-width: 1px; stroke-dasharray: 6 4;
   rx: var(--eg-radius-lg); vector-effect: non-scaling-stroke; }
+.eg-cluster { --c: var(--eg-service); fill: color-mix(in srgb, var(--c) 6%, var(--eg-surface)); stroke: color-mix(in srgb, var(--c) 35%, transparent); stroke-width: 1px; }
+.eg-cluster[data-cluster="ui"] { --c: var(--eg-ui); }
+.eg-cluster[data-cluster="view"] { --c: var(--eg-view); }
+.eg-cluster[data-cluster="viewmodel"] { --c: var(--eg-viewmodel); }
+.eg-cluster-title { fill: var(--eg-text-muted); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; pointer-events: none; }
 .eg-region-title { fill: var(--eg-text-muted); font-size: 48px; font-weight: 700; letter-spacing: -.02em; pointer-events: none; }
 .eg-region-count { fill: var(--eg-text-muted); font-size: 20px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .7; pointer-events: none; }
 
@@ -115,7 +120,7 @@ export const STYLE = `
 .eg-node.eg-view { --eg-kind: var(--eg-view); } .eg-node.eg-ui { --eg-kind: var(--eg-ui); } .eg-node.eg-viewmodel { --eg-kind: var(--eg-viewmodel); }
 .eg-node.eg-interface { --eg-kind: var(--eg-interface); } .eg-node.eg-service { --eg-kind: var(--eg-service); }
 .eg-node.eg-interface rect { stroke-dasharray: 4 2; } .eg-node.eg-boundary rect { stroke-dasharray: 2 2; }
-.eg-node.eg-dim { opacity: .18; } .eg-node.eg-hidden { display: none; }
+.eg-node.eg-dim { opacity: .18; } .eg-node.eg-hidden, .eg-cluster-group.eg-hidden { display: none; }
 .eg-node.eg-near rect { stroke-width: 2px; } .eg-node.eg-selected rect { stroke: var(--eg-accent); stroke-width: 3px; }
 .eg-node.eg-match rect { stroke: var(--eg-danger); stroke-width: 3px; }
 .eg-far .eg-node text { display: none; }

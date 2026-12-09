@@ -1,6 +1,16 @@
 import { describe, it, expect } from "vitest";
 import type { EdgeKind, GraphData, GraphNode, NodeKind } from "../../../src/graph.ts";
-import { layout, nodeWidth, LAYER_GAP, MAX_ROW, NODE_HEIGHT } from "../../../src/graph_layout.ts";
+import {
+  clusterOf,
+  clusterTitleWidth,
+  layout,
+  nodeWidth,
+  CLUSTER_PAD,
+  CLUSTER_TITLE,
+  LAYER_GAP,
+  MAX_ROW,
+  NODE_HEIGHT,
+} from "../../../src/graph_layout.ts";
 
 const node = (id: string, kind: NodeKind, name = id): GraphNode => ({ id, kind, name });
 const data = (nodes: GraphNode[], edges: [string, string, EdgeKind][]): GraphData => ({
@@ -56,13 +66,29 @@ describe("the layers", () => {
     expect(layout(provided).placed.get("s")!.layer).toBe(1);
   });
 
-  it("puts views in a band on the left and services in a band on the right, one box to a place", () => {
-    const views = ["app", "list", "row", "badge"].map((id) => placed.get(id)!);
-    const rest = ["AppVM", "AppVMImpl", "Store", "Backend"].map((id) => placed.get(id)!);
-    const rightOfViews = Math.max(...views.map((p) => p.x + p.w));
-    expect(Math.min(...rest.map((p) => p.x))).toBeGreaterThan(rightOfViews);
+  it("puts each kind in a framed cluster of its own, left to right, one box to a place", () => {
+    const { clusters, width, height } = layout(g);
+    expect(clusters.map((c) => [c.key, c.label, c.members.length])).toEqual([
+      ["ui", "UI elements", 1],
+      ["view", "Views", 3],
+      ["viewmodel", "ViewModels", 1],
+      ["service", "Services", 3],
+    ]);
+    const members = { ui: ["badge"], view: ["app", "list", "row"], viewmodel: ["AppVM"], service: ["AppVMImpl", "Store", "Backend"] };
+    for (const c of clusters) {
+      for (const id of members[c.key]) {
+        const p = placed.get(id)!;
+        expect(p.x).toBeGreaterThanOrEqual(c.x + CLUSTER_PAD);
+        expect(p.x + p.w).toBeLessThanOrEqual(c.x + c.w - CLUSTER_PAD);
+        expect(p.y).toBeGreaterThanOrEqual(c.y + CLUSTER_TITLE + CLUSTER_PAD);
+        expect(p.y + p.h).toBeLessThanOrEqual(c.y + c.h - CLUSTER_PAD);
+      }
+      expect([c.y, c.h]).toEqual([0, height]);
+    }
+    for (let i = 1; i < clusters.length; i++) expect(clusters[i].x).toBeGreaterThan(clusters[i - 1].x + clusters[i - 1].w);
+    expect(width).toBe(clusters[3].x + clusters[3].w);
     for (const p of placed.values()) {
-      expect(p.y).toBe(p.layer * LAYER_GAP);
+      expect(p.y).toBe(CLUSTER_TITLE + CLUSTER_PAD + p.layer * LAYER_GAP);
       expect(p.h).toBe(NODE_HEIGHT);
       for (const q of placed.values()) if (p !== q && p.layer === q.layer) expect(p.x + p.w <= q.x || q.x + q.w <= p.x).toBe(true);
     }
@@ -81,7 +107,29 @@ describe("a wide graph", () => {
     const row = [...placed.values()].filter((p) => p.layer === 2).sort((p, q) => p.x - q.x);
     for (let i = 1; i < row.length; i++) expect(row[i].x).toBeGreaterThanOrEqual(row[i - 1].x + row[i - 1].w);
     for (let i = 0; i < 12; i++) expect(Math.abs(placed.get(`a${i}`)!.x - placed.get(`b${i}`)!.x)).toBeLessThan(width / 2);
-    expect(height).toBe(2 * LAYER_GAP + NODE_HEIGHT);
+    expect(height).toBe(CLUSTER_TITLE + CLUSTER_PAD * 2 + 2 * LAYER_GAP + NODE_HEIGHT);
+  });
+});
+
+describe("the clusters", () => {
+  it("puts a service that answers a ViewModel interface with the ViewModels, and an interface or a boundary with the services", () => {
+    expect(clusterOf({ id: "s", kind: "service", name: "s", answers: ["XViewModel"] })).toBe(2);
+    expect(clusterOf({ id: "s", kind: "service", name: "s", answers: [] })).toBe(3);
+    expect(clusterOf({ id: "i", kind: "interface", name: "i" })).toBe(3);
+    expect(clusterOf({ id: "b", kind: "boundary", name: "b" })).toBe(3);
+  });
+
+  it("keeps a cluster of one short box as wide as its title", () => {
+    const [c] = layout(data([node("v", "view", "V")], [])).clusters;
+    expect(c.w).toBe(clusterTitleWidth("Views", 1));
+    expect(c.w).toBeGreaterThan(nodeWidth("V") + CLUSTER_PAD * 2);
+  });
+
+  it("leaves out a kind with no node", () => {
+    expect(layout(data([node("v", "view"), node("s", "service")], [["v", "s", "uses"]])).clusters.map((c) => c.key)).toEqual([
+      "view",
+      "service",
+    ]);
   });
 });
 
@@ -107,7 +155,7 @@ describe("a layer wider than a screenful", () => {
 
 describe("odd graphs", () => {
   it("lays out nothing", () => {
-    expect(layout(data([], []))).toEqual({ placed: new Map(), width: 0, height: 0 });
+    expect(layout(data([], []))).toEqual({ placed: new Map(), clusters: [], width: 0, height: 0 });
   });
 
   it("ends on a cycle, and ignores an edge to a node that is not there", () => {

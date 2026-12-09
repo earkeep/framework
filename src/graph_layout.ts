@@ -1,10 +1,10 @@
 /**
  * A layered layout of the graph (`graph.ts`), without a dependency: every node sits on the layer of the longest path
  * that reaches it (a view under the view that renders it, a service under whatever provides or takes it, a ViewModel on
- * the layer of its view), views and elements in a band on the left and everything else in a band on the right, and the
- * order within a layer follows the average place of the nodes it connects to.
+ * the layer of its view), each kind in a cluster of its own side by side (UI elements, views, ViewModels, then every other
+ * service), framed and titled, and the order within a layer follows the average place of the nodes it connects to.
  */
-import type { GraphData } from "./graph.ts";
+import type { GraphData, GraphNode } from "./graph.ts";
 
 export interface Placed {
   id: string;
@@ -16,10 +16,42 @@ export interface Placed {
   h: number;
 }
 
+/** A framed column of one kind of node, with its title above the boxes, in graph units. */
+export interface Cluster {
+  key: ClusterKey;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The ids of the boxes it holds. */
+  members: string[];
+}
+
+export type ClusterKey = "ui" | "view" | "viewmodel" | "service";
+
 export interface Layout {
   placed: Map<string, Placed>;
+  /** The clusters that have a node, left to right. */
+  clusters: Cluster[];
   width: number;
   height: number;
+}
+
+/** The clusters, left to right: what a node is decides where it goes. A ViewModel is a service that answers a ViewModel
+ * interface (after `collapseViewModels`), or the interface itself (before it). */
+export const CLUSTERS: { key: ClusterKey; label: string }[] = [
+  { key: "ui", label: "UI elements" },
+  { key: "view", label: "Views" },
+  { key: "viewmodel", label: "ViewModels" },
+  { key: "service", label: "Services" },
+];
+
+export function clusterOf(n: GraphNode): number {
+  if (n.kind === "ui") return 0;
+  if (n.kind === "view") return 1;
+  if (n.kind === "viewmodel" || n.answers?.length) return 2;
+  return 3;
 }
 
 export const NODE_HEIGHT = 28;
@@ -28,7 +60,15 @@ const NODE_GAP = 16;
 /** The widest a band's row grows before it wraps, and the distance between wrapped rows. */
 export const MAX_ROW = 2400;
 const ROW_PITCH = NODE_HEIGHT + 12;
-const BAND_GAP = 96;
+/** The space between one cluster's frame and the next. */
+const BAND_GAP = 48;
+/** The room inside a cluster's frame around its boxes, and above them for its title. */
+export const CLUSTER_PAD = 16;
+export const CLUSTER_TITLE = 32;
+/** The width a cluster's title takes ("VIEWMODELS · 62", 13px bold capitals, about 9 units a letter): the frame is never
+ * narrower, so a cluster of one box keeps its title inside. */
+export const clusterTitleWidth = (label: string, count: number) =>
+  Math.ceil((label.length + 3 + String(count).length) * 9) + CLUSTER_PAD * 2;
 const SWEEPS = 4;
 
 /** The width of a node's box, from its name. */
@@ -81,17 +121,18 @@ export function layout(data: GraphData): Layout {
     for (const { to, step } of kept.get(id) ?? []) layer.set(to, Math.max(layer.get(to) ?? 0, at + step));
   }
 
-  const band = (id: string) => (kindOf.get(id) === "view" || kindOf.get(id) === "ui" ? 0 : 1);
-  const kindOf = new Map(nodes.map((n) => [n.id, n.kind]));
+  const bandOf = new Map(nodes.map((n) => [n.id, clusterOf(n)]));
+  const band = (id: string) => bandOf.get(id)!;
+  const BANDS = CLUSTERS.map((_, b) => b);
   const width = new Map(nodes.map((n) => [n.id, nodeWidth(n.name)]));
   const depth = Math.max(0, ...layer.values());
   // Each (band, layer) cell, in the order the walk met the nodes.
-  const cells: string[][][] = [0, 1].map(() => Array.from({ length: depth + 1 }, () => []));
+  const cells: string[][][] = BANDS.map(() => Array.from({ length: depth + 1 }, () => []));
   for (const id of order) cells[band(id)][layer.get(id)!].push(id);
 
   const x = new Map<string, number>();
   const pack = () => {
-    for (const b of [0, 1]) {
+    for (const b of BANDS) {
       for (const row of cells[b]) {
         let edge = -Infinity;
         for (const id of row) {
@@ -102,20 +143,24 @@ export function layout(data: GraphData): Layout {
       }
     }
   };
-  // Each band starts at its own left edge, the right band after the left one.
+  // Each band starts at its own left edge, inside its frame, after the band before it.
+  const spans: { b: number; x: number; w: number; members: string[] }[] = [];
   const align = () => {
-    let left = 0;
-    for (const b of [0, 1]) {
+    let left = CLUSTER_PAD;
+    for (const b of BANDS) {
       const members = cells[b].flat();
+      if (!members.length) continue;
       const least = Math.min(...members.map((id) => x.get(id)!));
       const right = Math.max(...members.map((id) => x.get(id)! + width.get(id)!));
       for (const id of members) x.set(id, x.get(id)! - least + left);
-      if (members.length) left += right - least + BAND_GAP;
+      const w = Math.max(right - least + CLUSTER_PAD * 2, clusterTitleWidth(CLUSTERS[b].label, members.length));
+      spans.push({ b, x: left - CLUSTER_PAD, w, members });
+      left += w + BAND_GAP;
     }
   };
   pack();
   const rowOf = new Map<string, number>();
-  const rowCount = [0, 1].map(() => Array<number>(depth + 1).fill(1));
+  const rowCount = BANDS.map(() => Array<number>(depth + 1).fill(1));
   /** Sort one cell by where the nodes it connects to are, and set it down there. A cell wider than a screenful of
    * boxes wraps onto further rows, so a big app is not one thin strip. */
   const place = (b: number, l: number) => {
@@ -148,12 +193,12 @@ export function layout(data: GraphData): Layout {
   for (let sweep = 0; sweep < SWEEPS; sweep++) {
     // Down, then up: a row follows the rows it connects to, then sorts by where they are.
     const layers = [...Array(depth + 1).keys()];
-    for (const l of sweep % 2 ? layers.reverse() : layers) for (const b of [0, 1]) place(b, l);
+    for (const l of sweep % 2 ? layers.reverse() : layers) for (const b of BANDS) place(b, l);
   }
-  const rows = rowCount[0].map((n, l) => Math.max(n, rowCount[1][l]));
+  const rows = rowCount[0].map((_, l) => Math.max(...BANDS.map((b) => rowCount[b][l])));
   align();
 
-  const top = [0];
+  const top = [CLUSTER_TITLE + CLUSTER_PAD];
   for (let l = 0; l < depth; l++) top.push(top[l] + LAYER_GAP + (rows[l] - 1) * ROW_PITCH);
   const placed = new Map<string, Placed>();
   for (const n of nodes) {
@@ -168,11 +213,9 @@ export function layout(data: GraphData): Layout {
     });
   }
   const all = [...placed.values()];
-  return {
-    placed,
-    width: Math.max(0, ...all.map((p) => p.x + p.w)),
-    height: all.length ? top[depth] + (rows[depth] - 1) * ROW_PITCH + NODE_HEIGHT : 0,
-  };
+  const height = all.length ? top[depth] + (rows[depth] - 1) * ROW_PITCH + NODE_HEIGHT + CLUSTER_PAD : 0;
+  const clusters = spans.map(({ b, x, w, members }) => ({ ...CLUSTERS[b], x, y: 0, w, h: height, members }));
+  return { placed, clusters, width: Math.max(0, ...clusters.map((c) => c.x + c.w)), height };
 }
 
 /** A named group of nodes laid out as one block (an app's region), with the frame drawn around it. */
@@ -201,6 +244,7 @@ export const REGION_TITLE = 96;
 export function layoutRegions(data: GraphData, groups: { key: string; label: string }[], groupOf: (id: string) => string): RegionLayout {
   const placed = new Map<string, Placed>();
   const regions: Region[] = [];
+  const clusters: Cluster[] = [];
   let top = 0;
   let width = 0;
   for (const g of groups) {
@@ -211,11 +255,12 @@ export function layoutRegions(data: GraphData, groups: { key: string; label: str
     const dx = REGION_PAD;
     const dy = top + REGION_TITLE + REGION_PAD;
     for (const p of inner.placed.values()) placed.set(p.id, { ...p, x: p.x + dx, y: p.y + dy });
+    for (const c of inner.clusters) clusters.push({ ...c, x: c.x + dx, y: c.y + dy });
     const w = inner.width + REGION_PAD * 2;
     const h = inner.height + REGION_PAD * 2;
     regions.push({ key: g.key, label: g.label, x: 0, y: top + REGION_TITLE, w, h });
     top += REGION_TITLE + h + REGION_GAP;
     width = Math.max(width, w);
   }
-  return { placed, regions, width, height: Math.max(0, top - REGION_GAP) };
+  return { placed, clusters, regions, width, height: Math.max(0, top - REGION_GAP) };
 }

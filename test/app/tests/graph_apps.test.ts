@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { appMembership, packageRegions, type EdgeKind, type GraphData, type GraphNode, type NodeKind } from "../../../src/graph.ts";
-import { layoutRegions, REGION_GAP, REGION_PAD, REGION_TITLE } from "../../../src/graph_layout.ts";
+import { layoutRegions, CLUSTER_PAD, CLUSTER_TITLE, REGION_GAP, REGION_PAD, REGION_TITLE } from "../../../src/graph_layout.ts";
 
 const node = (id: string, kind: NodeKind): GraphNode => ({ id, kind, name: id });
 const data = (nodes: GraphNode[], edges: [string, string, EdgeKind][]): GraphData => ({
@@ -62,8 +62,10 @@ describe("the regions", () => {
     expect(one.x).toBe(0);
     expect(one.y).toBe(REGION_TITLE);
     expect(two.y).toBe(one.y + one.h + REGION_GAP + REGION_TITLE);
-    expect(lay.placed.get("a")!.x).toBe(REGION_PAD);
-    expect(lay.placed.get("a")!.y).toBe(REGION_TITLE + REGION_PAD);
+    expect(lay.placed.get("a")!.x).toBe(REGION_PAD + CLUSTER_PAD);
+    expect(lay.placed.get("a")!.y).toBe(REGION_TITLE + REGION_PAD + CLUSTER_TITLE + CLUSTER_PAD);
+    // The clusters move with their region.
+    expect(lay.clusters[0]).toMatchObject({ key: "view", x: REGION_PAD, y: REGION_TITLE + REGION_PAD });
     // A box is inside the frame of its region.
     for (const [id, r] of [
       ["b", two],
@@ -81,7 +83,7 @@ describe("the regions", () => {
   });
 
   it("lays out nothing for no nodes", () => {
-    expect(layoutRegions(data([], []), groups, groupOf)).toEqual({ placed: new Map(), regions: [], width: 0, height: 0 });
+    expect(layoutRegions(data([], []), groups, groupOf)).toEqual({ placed: new Map(), clusters: [], regions: [], width: 0, height: 0 });
   });
 });
 

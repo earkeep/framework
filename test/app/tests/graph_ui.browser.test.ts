@@ -403,7 +403,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       wheel({ deltaY: 1_000_000 });
       expect(page.canvas.classList.contains("eg-far")).toBe(true);
       expect(getComputedStyle(node("app").querySelector("text")!).display).toBe("none");
-      page.fit(null);
+      page.fit(new Set(["app"]));
       expect(page.canvas.classList.contains("eg-far")).toBe(false);
     });
 
@@ -610,6 +610,18 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(node("Impl").classList.contains("eg-hidden")).toBe(true);
       expect(page.edgeLayer.querySelector(".eg-e-depends")!.getAttribute("d")).toBe("");
       expect(page.edgeLayer.querySelector(".eg-e-renders")!.getAttribute("d")).not.toBe("");
+      // The clusters follow: one left with no box hides its frame, and the titles count the boxes still shown.
+      const clusters = () =>
+        [...page.root.querySelectorAll(".eg-cluster-group")].map((g) => [
+          g.querySelector("text")!.textContent,
+          g.classList.contains("eg-hidden"),
+        ]);
+      expect(clusters()).toEqual([
+        ["UI elements · 1", false],
+        ["Views · 3", false],
+        ["ViewModels · 0", true],
+        ["Services · 2", false],
+      ]);
       page.search.value = "impl";
       key("Enter", {}, page.search);
       expect(page.selected).toBeNull();

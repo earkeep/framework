@@ -21,7 +21,7 @@ import {
   type ResolvedApp,
 } from "./graph.ts";
 import { mountDotGrid, type DotGrid } from "./graph_grid.ts";
-import { layout, layoutRegions, REGION_TITLE, type Layout, type Region } from "./graph_layout.ts";
+import { CLUSTER_PAD, layout, layoutRegions, REGION_TITLE, type Layout, type Region } from "./graph_layout.ts";
 import { STYLE } from "./graph_style.ts";
 import { startTheme, type Theme } from "./graph_theme.ts";
 
@@ -186,7 +186,7 @@ export class GraphPage {
   labels: { g: SVGGElement; x: number; y: number }[] = [];
   full: GraphData | null = null;
   data: GraphData = { dir: "", root: null, nodes: [], edges: [], errors: [] };
-  lay: Layout & { regions?: Region[] } = { placed: new Map(), width: 0, height: 0 };
+  lay: Layout & { regions?: Region[] } = { placed: new Map(), clusters: [], width: 0, height: 0 };
   cam = { x: 0, y: 0, k: 1 };
   scope = "";
   hidden = new Set<NodeKind>();
@@ -382,6 +382,7 @@ export class GraphPage {
           else this.hidden.add(k);
           b.setAttribute("aria-pressed", String(!this.hidden.has(k)));
           this.drawEdges();
+          this.paintClusters();
           this.paint();
         });
         return b;
@@ -444,8 +445,32 @@ export class GraphPage {
         this.labels.push({ g, x: r.x, y: r.y });
         return [svg("rect", { class: "eg-region", x: r.x, y: r.y, width: r.w, height: r.h }), g];
       }),
+      // Each kind's cluster, framed, with its title and count inside the top of the frame.
+      ...this.lay.clusters.map((c) =>
+        svg(
+          "g",
+          { class: "eg-cluster-group", "data-cluster": c.key },
+          svg("rect", { class: "eg-cluster", "data-cluster": c.key, x: c.x, y: c.y, width: c.w, height: c.h, rx: 8 }),
+          svg("text", { class: "eg-cluster-title", x: c.x + CLUSTER_PAD, y: c.y + 22 }),
+        ),
+      ),
     );
+    this.paintClusters();
     this.setLabels();
+  }
+
+  /** The clusters with a box still shown, each titled with how many: hiding a kind empties its cluster, or thins it. */
+  shownClusters() {
+    return this.lay.clusters.filter((c) => c.members.some((id) => this.shown(id)));
+  }
+
+  paintClusters() {
+    const groups = [...this.regionLayer.querySelectorAll<SVGGElement>(".eg-cluster-group")];
+    this.lay.clusters.forEach((c, i) => {
+      const count = c.members.filter((id) => this.shown(id)).length;
+      groups[i].classList.toggle("eg-hidden", !count);
+      groups[i].querySelector("text")!.textContent = `${c.label} · ${count}`;
+    });
   }
 
   /** Titles keep to a legible size on screen: they grow as the graph is zoomed out, up to a limit. */
@@ -716,8 +741,13 @@ export class GraphPage {
     this.stopFlight();
     const boxes = [...this.lay.placed.values()].filter((p) => (!ids || ids.has(p.id)) && this.shown(p.id));
     if (!boxes.length) return;
-    // Everything includes the regions' frames and the titles above them.
-    const frames = ids ? [] : (this.lay.regions ?? []).map((r) => ({ x: r.x, y: r.y - REGION_TITLE, w: r.w, h: r.h + REGION_TITLE }));
+    // Everything includes the regions' and the clusters' frames, and the titles above the regions.
+    const frames = ids
+      ? []
+      : [
+          ...(this.lay.regions ?? []).map((r) => ({ x: r.x, y: r.y - REGION_TITLE, w: r.w, h: r.h + REGION_TITLE })),
+          ...this.shownClusters(),
+        ];
     const all = [...boxes, ...frames];
     const left = Math.min(...all.map((p) => p.x));
     const top = Math.min(...all.map((p) => p.y));
