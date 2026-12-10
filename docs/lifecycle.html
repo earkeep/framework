@@ -78,6 +78,7 @@ export class AnalyticsModel implements OnStart {
   <li class="rule" id="LC-7"><a class="id" href="#LC-7">LC-7</a><code>watch</code> and <code>effect</code> made in the synchronous part of a service's <code>start()</code> (before its first <code>await</code>) belong to it and are disposed as it stops, before its <code>stop()</code>. Those made after an <code>await</code> return a dispose function to call in <code>stop()</code>.</li>
   <li class="rule" id="LC-8"><a class="id" href="#LC-8">LC-8</a>After stopping, the overlay drops its instances. A view connecting later gets a new overlay with new instances. Disposing a nested overlay never stops services of the overlays above it.</li>
   <li class="rule" id="LC-9"><a class="id" href="#LC-9">LC-9</a>A view removed before its services finished loading builds nothing and starts nothing.</li>
+  <li class="rule" id="LC-13"><a class="id" href="#LC-13">LC-13</a>An instance is started once and stopped once, however many tokens it is handed out under: a constructing function that returns an instance some overlay already tracks (for example one service returned as another token) does not start it again. The overlay that tracks it owns it; once that overlay has stopped it the instance is forgotten, so an overlay handed the same object later starts it afresh (<a href="#LC-8">LC-8</a>).</li>
 </ul>
 
 <h2 id="elements">Elements coming and going</h2>

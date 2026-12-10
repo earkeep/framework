@@ -158,6 +158,7 @@
   <tr><td><a href="lifecycle.html#LC-10"><code>LC-10</code></a></td><td>An element that is moved within the page (disconnected and connected again in the same task) keeps its ViewModel, its overlay, its DOM and its state. Teardown happens a microtask after a disconnect, and only if the element is still out of the page.</td></tr>
   <tr><td><a href="lifecycle.html#LC-11"><code>LC-11</code></a></td><td>When descendants connect before their ancestors (some DOM implementations do), a component waits for the nearest component above to set itself up first, then connects in document order.</td></tr>
   <tr><td><a href="lifecycle.html#LC-12"><code>LC-12</code></a></td><td>OnConnect.connected() is called on a ViewModel when the first view element using it connects, and OnDisconnect.disconnected() after the last one disconnects. For a per-element ViewModel, first and last are the same element.</td></tr>
+  <tr><td><a href="lifecycle.html#LC-13"><code>LC-13</code></a></td><td>An instance is started once and stopped once, however many tokens it is handed out under: a constructing function that returns an instance some overlay already tracks (for example one service returned as another token) does not start it again. The overlay that tracks it owns it; once that overlay has stopped it the instance is forgotten, so an overlay handed the same object later starts it afresh (LC-8).</td></tr>
 </table>
 <h2 id="SL">Slots and shadow DOM <code>SL</code></h2>
 <table>

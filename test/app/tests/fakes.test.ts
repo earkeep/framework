@@ -107,12 +107,16 @@ describe("story, container and test services", () => {
 });
 
 describe("one instance under two tokens", () => {
-  it("is started once, however many tokens a provider hands it out under", async () => {
+  it("is started once and stopped once, however many tokens a constructing function hands it out under (LC-13)", async () => {
     alias.PingModel.starts = 0;
+    alias.PingModel.stops = 0;
     const mounted = await mount(AliasView, { real: [alias] });
     expect(text(mounted.element, ".alias")).toBe("alias");
     expect(alias.PingModel.starts).toBe(1);
+    expect(alias.PingModel.stops).toBe(0);
     mounted.dispose();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(alias.PingModel.stops).toBe(1);
   });
 });
 

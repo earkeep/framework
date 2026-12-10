@@ -79,6 +79,7 @@ A class with `static eager = true` is built and started when its overlay is read
 - Pass `signal` to `fetch` and similar: disposing the overlay aborts it, also mid-start (LC-5).
 - `stop()` runs in reverse build order, awaited one at a time, only for services that started (LC-6). Close sockets, timers and listeners there.
 - `effect` and `watch` made before the first `await` in `start()` are disposed for you (LC-7); later ones need their dispose in `stop()`.
+- An instance a constructing function hands out under a second token is started and stopped once, by the overlay that built it (LC-13).
 - A failing `start()` is reported and the rest carry on (LC-4).
 
 ## Build errors, and what to change

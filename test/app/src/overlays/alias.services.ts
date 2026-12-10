@@ -1,12 +1,17 @@
-import type { OnStart } from "@earkeep/framework";
+import type { OnStart, OnStop } from "@earkeep/framework";
 import type { AliasViewModel, PingSource } from "./types.ts";
 
 /** Counts how often the container starts it. */
-export class PingModel implements OnStart {
+export class PingModel implements OnStart, OnStop {
   static starts = 0;
+  static stops = 0;
 
   start() {
     PingModel.starts++;
+  }
+
+  stop() {
+    PingModel.stops++;
   }
 }
 
