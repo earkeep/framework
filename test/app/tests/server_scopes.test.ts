@@ -4,6 +4,7 @@
  * own window.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { effect, reactive } from "../../../src/reactivity.ts";
 import { flushNow, flushRenders, reportError, scheduleRender } from "../../../src/scheduler.ts";
 import { compiled, htmlCompiled, render } from "../../../src/template.ts";
 import { writeSnapshots } from "../../../src/container.ts";
@@ -54,6 +55,118 @@ describe("render queues", () => {
       Object.defineProperty(globalThis, "document", own);
     }
     expect(ran).toEqual(["orphan"]);
+  });
+});
+
+const documentConfigurable = Object.getOwnPropertyDescriptor(globalThis, "document")?.configurable ?? false;
+
+describe("effects", () => {
+  const RUN = Symbol.for("earkeep.run");
+  type Entering = Document & { [RUN]?: (run: () => void) => void };
+
+  /** A document whose run records where it is while it runs. */
+  function enterable(name: string, entered: string[]) {
+    const doc = document.implementation.createHTMLDocument(name) as Entering;
+    doc[RUN] = (run) => {
+      entered.push(name);
+      try {
+        run();
+      } finally {
+        entered.pop();
+      }
+    };
+    return doc;
+  }
+
+  const own = Object.getOwnPropertyDescriptor(globalThis, "document")!;
+  const use = (doc: Document) => Object.defineProperty(globalThis, "document", { value: doc, configurable: true });
+
+  // A browser's document cannot be taken away, so there the tests below cannot swap it.
+  it.skipIf(!documentConfigurable)("run in the document they were made in, whichever write reaches them first", async () => {
+    const entered: string[] = [];
+    const docs = [enterable("a", entered), enterable("b", entered)];
+    const shared = reactive({ n: 0 });
+    const saw: string[] = [];
+    const stops: (() => void)[] = [];
+    try {
+      // Made under each page's document; the effect remembers it. One more where the document has no way in.
+      for (const [i, doc] of docs.entries()) {
+        use(doc);
+        stops.push(effect(() => void (shared.n && saw.push(`${"ab"[i]}:${entered.join()}`))));
+      }
+      Object.defineProperty(globalThis, "document", own);
+      stops.push(effect(() => void (shared.n && saw.push(`plain:${entered.join()}`))));
+      // Written outside every page: the microtask that drains it carries no page.
+      shared.n = 1;
+      await flushRenders();
+    } finally {
+      Object.defineProperty(globalThis, "document", own);
+      for (const stop of stops) stop();
+    }
+    expect(saw.sort()).toEqual(["a:a", "b:b", "plain:"]);
+  });
+
+  it.skipIf(!documentConfigurable)("run in their own document when another's run drains the queue", () => {
+    const entered: string[] = [];
+    const docs = [enterable("a", entered), enterable("b", entered)];
+    const shared = reactive({ n: 0 });
+    const saw: string[] = [];
+    const stops: (() => void)[] = [];
+    try {
+      for (const [i, doc] of docs.entries()) {
+        use(doc);
+        stops.push(effect(() => void (shared.n && saw.push(`${"ab"[i]}:${entered.join()}`))));
+      }
+      Object.defineProperty(globalThis, "document", own);
+      stops.push(effect(() => void (shared.n && saw.push(`plain:${entered.join()}`))));
+      shared.n = 1;
+      // A run of page a's, with no microtask in between, drains all three: each goes through its own context.
+      use(docs[0]);
+      flushNow();
+    } finally {
+      Object.defineProperty(globalThis, "document", own);
+      for (const stop of stops) stop();
+    }
+    // b's effect was entered through b's own run, not run inside a's; the one with no document runs as it is.
+    expect(saw.sort()).toEqual(["a:a", "b:b", "plain:"]);
+  });
+
+  it.skipIf(!documentConfigurable)("run the others when a document cannot be entered, and queue the one it held again", async () => {
+    const entered: string[] = [];
+    const broken = enterable("broken", entered);
+    let ok = false;
+    broken[RUN] = (run) => {
+      if (!ok) throw new Error("cannot enter");
+      run();
+    };
+    const shared = reactive({ n: 0 });
+    const saw: string[] = [];
+    const stops: (() => void)[] = [];
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => {
+      errors.push(e.error);
+      e.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    try {
+      use(broken);
+      stops.push(effect(() => void (shared.n && saw.push("broken"))));
+      Object.defineProperty(globalThis, "document", own);
+      stops.push(effect(() => void (shared.n && saw.push("plain"))));
+      shared.n = 1;
+      await flushRenders();
+      expect(saw).toEqual(["plain"]);
+      expect((errors[0] as Error).message).toBe("cannot enter");
+      // Not lost: the effect that did not run is queued again by the next change.
+      ok = true;
+      shared.n = 2;
+      await flushRenders();
+      expect(saw).toEqual(["plain", "broken", "plain"]);
+    } finally {
+      window.removeEventListener("error", onError);
+      Object.defineProperty(globalThis, "document", own);
+      for (const stop of stops) stop();
+    }
   });
 });
 

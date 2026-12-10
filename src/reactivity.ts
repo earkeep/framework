@@ -1,4 +1,4 @@
-import { reportError } from "./scheduler.ts";
+import { currentEnter, reportError } from "./scheduler.ts";
 
 /**
  * Reactivity core. Class instances are observed in place (own fields become tracked accessors,
@@ -342,17 +342,43 @@ export function runEffects() {
     settleComputeds();
     const list = effectQueue;
     effectQueue = [];
+    // Each effect runs in the document it was made in, whoever's run or write got here first: on a server
+    // rendering several pages, one page's effect must never see another's `location`, cookies or timers.
+    const groups = new Map<Enter | null, Effect[]>();
     for (const e of list) {
-      e.queued = false;
-      if (e.disposed) continue;
+      const group = groups.get(e.enter);
+      if (group) group.push(e);
+      else groups.set(e.enter, [e]);
+    }
+    for (const [enter, group] of groups) {
       try {
-        e.run();
+        if (enter) enter(() => runGroup(group));
+        else runGroup(group);
       } catch (error) {
+        // A context that cannot be entered: the others still run.
         reportError(error);
+      } finally {
+        // What did not run (the context could not be entered) is not left marked as queued, which would keep it off
+        // the queue for good. What ran and was queued again is not in the group any more.
+        for (const e of group) e.queued = false;
       }
     }
   }
 }
+
+function runGroup(group: Effect[]) {
+  for (let e: Effect | undefined; (e = group.shift());) {
+    e.queued = false;
+    if (e.disposed) continue;
+    try {
+      e.run();
+    } catch (error) {
+      reportError(error);
+    }
+  }
+}
+
+type Enter = (run: () => void) => void;
 
 class Effect implements Observer {
   deps: Map<Dep, number> | null = null;
@@ -363,6 +389,9 @@ class Effect implements Observer {
   running = false;
   disposed = false;
   queued = false;
+
+  /** How to enter the context of the document it was made in; null outside any, as in a browser. */
+  readonly enter: Enter | null = currentEnter();
 
   constructor(private fn: () => void) {}
 

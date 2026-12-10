@@ -32,7 +32,8 @@ const newQueue = (doc: { [RUN]?: (run: () => void) => void } | null): Queue => (
   queued: new Set(),
   scheduled: null,
   drawn: new Set(),
-  enter: doc?.[RUN]?.bind(doc) ?? null,
+  // Called without the document: an effect keeps it for good, and must not keep its page alive with it.
+  enter: doc?.[RUN] ?? null,
 });
 
 /** For code with no document at all. */
@@ -46,6 +47,11 @@ function queueOf(node?: Node | null): Queue {
   let q = queues.get(doc);
   if (!q) queues.set(doc, (q = newQueue(doc as never)));
   return q;
+}
+
+/** How to run code in the current document's context (see RUN); null where there is none. */
+export function currentEnter(): ((run: () => void) => void) | null {
+  return queueOf().enter;
 }
 
 /** The queue whose run is under way. */
