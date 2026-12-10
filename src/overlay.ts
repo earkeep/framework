@@ -279,7 +279,8 @@ export class Overlay {
     if (this.instances.has(m.token)) return this.instances.get(m.token);
     const [instance, deps] = maker.build(m, this.props);
     this.instances.set(m.token, instance);
-    if (isObject(instance)) this.track(instance, m, deps);
+    // An instance a provider returns that is already tracked (a function handing out a service under a second token) is started once.
+    if (isObject(instance) && !builtInfo.has(instance)) this.track(instance, m, deps);
     return instance;
   }
 
@@ -393,6 +394,8 @@ export class Overlay {
       for (const info of built) {
         info.scope.forEach((dispose) => dispose());
         info.scope.length = 0;
+        // Gone with its overlay: an object handed out again later is built, started and stopped afresh.
+        builtInfo.delete(info.instance);
         if (!info.started) continue;
         try {
           await (info.instance as { stop?(): unknown }).stop?.();

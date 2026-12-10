@@ -3,6 +3,8 @@ import { container, fake, mount, story, testServices, mountStory } from "@earkee
 import * as shelf from "../src/overlays/shelf.services";
 import { LoudGreeter, NamesModel, ShelfRowViewModelImpl, ShelfViewModelImpl } from "../src/overlays/models";
 import { ShelfView } from "../src/overlays/shelf_view";
+import { AliasView } from "../src/overlays/alias_view";
+import * as alias from "../src/overlays/alias.services";
 import { ColdView } from "../src/overlays/cold_view";
 import * as types from "../src/overlays/types";
 import * as few from "../src/overlays/few.services";
@@ -100,6 +102,16 @@ describe("story, container and test services", () => {
     const shared = testServices({ real: [shelf, ShelfRowViewModelImpl], fakes: [fake<Backend>(backend(["ann", "bob"]))] });
     const mounted = await mount(ShelfView, { services: [shared], fakes: [fake<Backend>(backend(["only"]))] });
     expect(text(mounted.element, ".greeting")).toBe("hello shelf of 1");
+    mounted.dispose();
+  });
+});
+
+describe("one instance under two tokens", () => {
+  it("is started once, however many tokens a provider hands it out under", async () => {
+    alias.PingModel.starts = 0;
+    const mounted = await mount(AliasView, { real: [alias] });
+    expect(text(mounted.element, ".alias")).toBe("alias");
+    expect(alias.PingModel.starts).toBe(1);
     mounted.dispose();
   });
 });

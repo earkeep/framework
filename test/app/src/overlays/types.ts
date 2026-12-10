@@ -30,3 +30,12 @@ export interface ShelfRowProps {
 export interface ColdViewModel {
   readonly text: string;
 }
+
+/** What a provider hands out when the instance is already built under another token. */
+export interface PingSource {
+  readonly kind?: string;
+}
+
+export interface AliasViewModel {
+  readonly text: string;
+}
