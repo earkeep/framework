@@ -1,6 +1,6 @@
 import { afterEach } from "vitest";
-import { provide, type ViewElementClass } from "@earkeep/framework";
-import { flush, mock } from "@earkeep/framework/testing";
+import { provide, type ViewElementClass, flush } from "@earkeep/framework";
+import { mock } from "@earkeep/framework/testing";
 
 afterEach(async () => {
   document.body.replaceChildren();

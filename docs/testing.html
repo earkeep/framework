@@ -61,7 +61,7 @@ it("lists the todos", async () =&gt; {
 <p>The reach is computed from the plugin's manifest, which is why tests must run through Vite (Vitest) with the plugin.</p>
 
 <h2 id="stories">Stories in tests</h2>
-<pre><code>import { composeStories, flush } from "@earkeep/framework/testing";
+<pre><code>import { composeStories } from "@earkeep/framework/testing";
 import * as stories from "./todo_list.stories";
 
 const { WithItems, FromApi } = composeStories(stories);
@@ -70,7 +70,7 @@ expect((await WithItems()).querySelectorAll("x-todo-item")).toHaveLength(2);
 expect((await FromApi()).textContent).toContain("From the fake API");</code></pre>
 <ul class="rules">
   <li class="rule" id="TST-5"><a class="id" href="#TST-5">TST-5</a><code>composeStories(module)</code> returns one function per story, which mounts it as the gallery would and resolves with its element.</li>
-  <li class="rule" id="TST-6"><a class="id" href="#TST-6">TST-6</a><code>flush()</code> resolves once the pending re-renders have run. <code>mock(object)</code> makes a plain object observable in place (<a href="reactivity.html#RX-18">RX-18</a>).</li>
+  <li class="rule" id="TST-6"><a class="id" href="#TST-6">TST-6</a><code>flush()</code>, from <code>@earkeep/framework</code>, runs the queued effects and re-renders and resolves once what they set off has run too (<a href="reactivity.html#RX-12">RX-12</a>): await it after changing state from the test and before asserting. <code>mock(object)</code> makes a plain object observable in place (<a href="reactivity.html#RX-18">RX-18</a>).</li>
 </ul>
 
 <h2 id="browser">Which environment</h2>

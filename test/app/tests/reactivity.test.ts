@@ -1,14 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { watch, effect, selector, batch } from "@earkeep/framework";
+import { watch, effect, selector, flush } from "@earkeep/framework";
 import { Counter, calls } from "../src/reactivity/counter";
 import { Parity, Range } from "../src/reactivity/parity";
+import { Chain, Closing, Fragile, PingPong, Sorted, Unread } from "../src/reactivity/closing";
 import { Board } from "../src/reactivity/board";
 import { Directory } from "../src/reactivity/directory";
 import { Loader, type DataSource } from "../src/reactivity/loader";
 import { Circle, Closed, Either, Flexible, Holder, Temperature } from "../src/reactivity/shapes";
 import { TodoModel } from "../src/todos/todo_model";
 import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
-import "./helpers";
+import { captureErrors } from "./helpers";
 
 /** Collect every value `read` produces, starting with the current one. */
 function record<T>(read: () => T) {
@@ -45,14 +46,16 @@ describe("observable fields", () => {
       (value, previous) => seen.push([value, previous]),
     );
     counter.count = 1;
+    flush();
     counter.add(2);
+    flush();
     expect(seen).toEqual([
       [1, 0],
       [3, 1],
     ]);
   });
 
-  it("runs watch synchronously, as in the docs example", () => {
+  it("queues watch until a flush, as in the docs example", () => {
     const todos = new TodoModel(new FakeTodoApi());
     const logged: number[] = [];
     const stop = watch(
@@ -60,9 +63,12 @@ describe("observable fields", () => {
       (n) => logged.push(n),
     );
     todos.add("Buy milk");
+    expect(logged).toEqual([]);
+    flush();
     expect(logged).toEqual([1]);
     stop();
     todos.add("Write docs");
+    flush();
     expect(logged).toEqual([1]);
   });
 
@@ -74,8 +80,11 @@ describe("observable fields", () => {
       (n) => seen.push(n),
     );
     counter.count = 0;
+    flush();
     counter.count = 5;
+    flush();
     counter.count = 5;
+    flush();
     expect(seen).toEqual([5]);
   });
 
@@ -88,6 +97,7 @@ describe("observable fields", () => {
       (n) => seen.push(n),
     );
     counter.count = NaN;
+    flush();
     expect(seen).toEqual([]);
   });
 
@@ -98,11 +108,10 @@ describe("observable fields", () => {
       () => counter.count > 2,
       (big) => seen.push(big),
     );
-    counter.count = 1;
-    counter.count = 2;
-    counter.count = 3;
-    counter.count = 4;
-    counter.count = 0;
+    for (const n of [1, 2, 3, 4, 0]) {
+      counter.count = n;
+      flush();
+    }
     expect(seen).toEqual([true, false]);
   });
 
@@ -110,8 +119,118 @@ describe("observable fields", () => {
     const counter = new Counter();
     const { values } = record(() => counter.count);
     counter.increment();
+    flush();
     counter.increment();
+    flush();
     expect(values).toEqual([0, 1, 2]);
+  });
+
+  it("runs an effect once for several writes made before it runs, with the final state", () => {
+    const counter = new Counter();
+    const { values } = record(() => counter.count);
+    counter.increment();
+    counter.increment();
+    counter.increment();
+    expect(values).toEqual([0]);
+    flush();
+    expect(values).toEqual([0, 3]);
+  });
+
+  it("reports only the start and the end of several writes to watch", () => {
+    const counter = new Counter();
+    const seen: [number, number][] = [];
+    watch(
+      () => counter.count,
+      (value, previous) => seen.push([value, previous]),
+    );
+    counter.count = 1;
+    counter.count = 2;
+    counter.count = 3;
+    flush();
+    expect(seen).toEqual([[3, 0]]);
+  });
+
+  it("does not call watch when the writes before a flush end where they started", () => {
+    const counter = new Counter();
+    const seen: number[] = [];
+    watch(
+      () => counter.count,
+      (n) => seen.push(n),
+    );
+    counter.count = 1;
+    counter.count = 0;
+    flush();
+    expect(seen).toEqual([]);
+  });
+
+  it("runs a queued effect in a microtask without a flush", async () => {
+    const counter = new Counter();
+    const { values } = record(() => counter.count);
+    counter.increment();
+    expect(values).toEqual([0]);
+    await Promise.resolve();
+    expect(values).toEqual([0, 1]);
+  });
+
+  it("runs an effect queued twice before it runs only once", () => {
+    const counter = new Counter();
+    const { values } = record(() => `${counter.count}/${counter.step}`);
+    counter.count = 1;
+    counter.step = 2;
+    counter.count = 2;
+    flush();
+    expect(values).toEqual(["0/1", "2/2"]);
+  });
+
+  it("does not run an effect disposed while it was queued", () => {
+    const counter = new Counter();
+    const { values, dispose } = record(() => counter.count);
+    counter.increment();
+    dispose();
+    flush();
+    expect(values).toEqual([0]);
+  });
+
+  it("does not queue an effect again for a write it makes to what it read while running", () => {
+    const counter = new Counter();
+    let runs = 0;
+    effect(() => {
+      runs++;
+      if (counter.count < 5) counter.count = counter.count + 1;
+    });
+    expect(runs).toBe(1);
+    flush();
+    expect(runs).toBe(1);
+    expect(counter.count).toBe(1);
+  });
+
+  it("runs the effects an effect queues in turn within the same flush", () => {
+    const a = new Counter();
+    const b = new Counter();
+    const seen: number[] = [];
+    effect(() => {
+      b.count = a.count * 10;
+    });
+    effect(() => void seen.push(b.count));
+    a.count = 1;
+    flush();
+    expect(seen).toEqual([0, 10]);
+  });
+
+  it("reports an error thrown in a queued effect and still runs the others", () => {
+    const counter = new Counter();
+    let armed = false;
+    effect(() => {
+      void counter.count;
+      if (armed) throw new Error("boom");
+    });
+    armed = true;
+    const { values } = record(() => counter.count);
+    counter.increment();
+    const errors = captureErrors(() => flush());
+    expect(values).toEqual([0, 1]);
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as Error).message).toBe("boom");
   });
 
   it("stops an effect when disposed", () => {
@@ -119,6 +238,7 @@ describe("observable fields", () => {
     const { values, dispose } = record(() => counter.count);
     dispose();
     counter.increment();
+    flush();
     expect(values).toEqual([0]);
   });
 
@@ -129,11 +249,16 @@ describe("observable fields", () => {
       runs.push(counter.count > 0 ? `step ${counter.step}` : "zero");
     });
     counter.step = 2; // not read yet
+    flush();
     expect(runs).toEqual(["zero"]);
     counter.count = 1;
+    flush();
     counter.step = 3;
+    flush();
     counter.count = 0;
+    flush();
     counter.step = 4; // no longer read
+    flush();
     expect(runs).toEqual(["zero", "step 2", "step 3", "zero"]);
   });
 
@@ -142,6 +267,7 @@ describe("observable fields", () => {
     const b = new Counter();
     const { values } = record(() => a.count);
     b.increment();
+    flush();
     expect(values).toEqual([0]);
   });
 
@@ -153,8 +279,11 @@ describe("observable fields", () => {
       (n) => seen.push(`${n}x${counter.step}`),
     );
     counter.step = 9;
+    flush();
     counter.count = 1;
+    flush();
     counter.step = 10;
+    flush();
     expect(seen).toEqual(["1x9"]);
   });
 });
@@ -167,6 +296,7 @@ describe("getters are cached computed values", () => {
     expect(counter.doubled).toBe(0);
     expect(calls.doubled).toBe(1);
     counter.count = 2;
+    flush();
     expect(values).toEqual([0, 4]);
     expect(counter.doubled).toBe(4);
     expect(calls.doubled).toBe(2);
@@ -183,7 +313,9 @@ describe("getters are cached computed values", () => {
     const counter = new Counter();
     const { values } = record(() => counter.quadrupled);
     counter.count = 1;
+    flush();
     counter.count = 2;
+    flush();
     expect(values).toEqual([0, 4, 8]);
     expect(calls.quadrupled).toBe(3);
   });
@@ -193,8 +325,11 @@ describe("getters are cached computed values", () => {
     const remaining = () => todos.items.filter((t) => !t.done).length;
     const { values } = record(remaining);
     todos.add("a");
+    flush();
     todos.add("b");
+    flush();
     todos.toggle(todos.items[0].id);
+    flush();
     expect(values).toEqual([0, 1, 2, 1]);
   });
 
@@ -202,8 +337,10 @@ describe("getters are cached computed values", () => {
     const t = new Temperature();
     const { values } = record(() => t.fahrenheit);
     t.fahrenheit = 212;
+    flush();
     expect(t.celsius).toBe(100);
     t.celsius = 0;
+    flush();
     expect(values).toEqual([32, 212, 32]);
   });
 });
@@ -213,9 +350,12 @@ describe("getters tell their readers only of a change", () => {
     const parity = new Parity();
     const { values } = record(() => parity.even);
     parity.n = 2;
+    flush();
     parity.n = 4;
+    flush();
     expect(values).toEqual([true]);
     parity.n = 5;
+    flush();
     expect(values).toEqual([true, false]);
   });
 
@@ -223,33 +363,64 @@ describe("getters tell their readers only of a change", () => {
     const parity = new Parity();
     const { values } = record(() => parity.label);
     parity.n = 2;
+    flush();
     expect(values).toEqual(["even"]);
     parity.n = 3;
+    flush();
     expect(values).toEqual(["even", "odd"]);
   });
 
-  it("works a getter out once the batch's writes are done, never from half of them", () => {
+  it("works a getter out once the writes are done, never from half of them, and runs its reader once", () => {
     const range = new Range();
     const { values } = record(() => range.width);
-    batch(() => {
-      range.lo = 5;
-      range.hi = 10;
-    });
+    // lo = 5 alone would make the range invalid: the getter settles only when the queue runs.
+    range.lo = 5;
+    range.hi = 10;
+    expect(values).toEqual([0]);
+    flush();
     expect(values).toEqual([0, 5]);
   });
 
-  it("still gives a getter read during a batch its value at that moment", () => {
+  it("still gives a getter read between writes its value at that moment", () => {
     const parity = new Parity();
     const seen: boolean[] = [];
     const { values } = record(() => parity.even);
-    batch(() => {
-      parity.n = 1;
-      seen.push(parity.even);
-      parity.n = 2;
-    });
+    parity.n = 1;
+    seen.push(parity.even);
+    parity.n = 2;
+    flush();
     expect(seen).toEqual([false]);
-    // Its readers saw `true` before the batch and `true` after it: nothing to tell.
+    // Its reader saw `true` before the writes and `true` once they settled: nothing to tell.
     expect(values).toEqual([true]);
+  });
+
+  it("leaves a getter whose last reader was stopped while the writes settled to be worked out when read", () => {
+    const box = new Closing();
+    const first = record(() => box.first);
+    const second = record(() => box.second);
+    box.stop = second.dispose;
+    box.n = 1;
+    flush();
+    expect(first.values).toEqual([0, 1]);
+    expect(second.values).toEqual([0]);
+    expect(box.second).toBe(2);
+  });
+
+  it("settles getters that read each other while the writes settle, each telling its readers once", () => {
+    const chain = new Chain();
+    const { values } = record(() => chain.total);
+    chain.n = 1;
+    flush();
+    expect(values).toEqual([0, 2]);
+    expect(chain.sum).toBe(2);
+  });
+
+  it("works out a getter whose readers all went away when it is next read", () => {
+    const parity = new Parity();
+    const { dispose } = record(() => parity.even);
+    dispose();
+    parity.n = 1;
+    expect(parity.even).toBe(false);
   });
 
   it("works out a getter nothing follows when it is next read", () => {
@@ -259,13 +430,12 @@ describe("getters tell their readers only of a change", () => {
     expect(parity.even).toBe(false);
   });
 
-  it("leaves a getter whose last reader went away during the batch to be worked out when read", () => {
+  it("leaves a getter whose last reader went away before the flush to be worked out when read", () => {
     const parity = new Parity();
     const { values, dispose } = record(() => parity.even);
-    batch(() => {
-      parity.n = 1;
-      dispose();
-    });
+    parity.n = 1;
+    dispose();
+    flush();
     expect(values).toEqual([true]);
     expect(parity.even).toBe(false);
   });
@@ -286,7 +456,9 @@ describe("the real instance", () => {
     const circle = new Circle();
     const { values } = record(() => `${circle.label} ${circle.area}`);
     circle.radius = 2;
+    flush();
     circle.name = "circle";
+    flush();
     expect(values).toEqual(["shape(1) 3", "shape(2) 13", "circle(2) 13"]);
   });
 
@@ -297,7 +469,9 @@ describe("the real instance", () => {
     expect(child).toBeInstanceOf(Counter);
     const { values } = record(() => holder.child.count);
     child.increment();
+    flush();
     holder.child = new Counter();
+    flush();
     expect(values).toEqual([0, 1, 0]);
   });
 
@@ -305,6 +479,7 @@ describe("the real instance", () => {
     const holder = new Holder();
     const { values } = record(() => holder.when.getTime());
     holder.when = new Date(1000);
+    flush();
     expect(values).toEqual([0, 1000]);
   });
 
@@ -320,21 +495,27 @@ describe("arrays", () => {
   let board: Board;
   beforeEach(() => {
     board = new Board();
+    flush();
   });
 
   it("tracks push, and getters that filter the array", () => {
     const { values } = record(() => `${board.cards.length}/${board.open.length}`);
     board.add("a");
+    flush();
     board.add("b");
+    flush();
     expect(values).toEqual(["0/0", "1/1", "2/2"]);
   });
 
   it("tracks changes to objects inside the array", () => {
     const a = board.add("a");
     board.add("b");
+    flush();
     const { values } = record(() => board.open.map((c) => c.title).join(","));
     board.complete(a.id);
+    flush();
     board.cards[1].title = "B";
+    flush();
     expect(values).toEqual(["a,b", "b", "B"]);
   });
 
@@ -342,14 +523,18 @@ describe("arrays", () => {
     ["a", "b", "c", "d"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);
     board.cards.splice(0, 1);
+    flush();
     board.cards.push(...["e", "f", "g"].map((title, i) => ({ id: 50 + i, title, done: false, labels: [] })));
+    flush();
     expect(values).toEqual(["a,b,c,d", "b,c,d", "b,c,d,e,f,g"]);
     const [removed] = board.cards.splice(0, 1);
     const popped = board.cards.pop()!;
     const seen: string[] = [];
     effect(() => void seen.push(`${removed.title}/${popped.title}`));
     removed.title = "B";
+    flush();
     popped.title = "G";
+    flush();
     expect(seen).toEqual(["b/g", "B/g", "B/G"]);
     expect(board.cards.reverse()).toBe(board.cards);
   });
@@ -358,9 +543,13 @@ describe("arrays", () => {
     ["a", "b", "c", "d"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);
     board.cards.pop();
+    flush();
     board.cards.shift();
+    flush();
     board.cards.unshift({ id: 99, title: "z", done: false, labels: [] });
+    flush();
     board.cards.splice(1, 1, { id: 100, title: "y", done: false, labels: [] });
+    flush();
     expect(values).toEqual(["a,b,c,d", "a,b,c", "b,c", "z,b,c", "z,y,c"]);
   });
 
@@ -368,7 +557,9 @@ describe("arrays", () => {
     ["b", "c", "a"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);
     board.cards.sort((x, y) => x.title.localeCompare(y.title));
+    flush();
     board.cards.reverse();
+    flush();
     expect(values.at(-2)).toBe("a,b,c");
     expect(values.at(-1)).toBe("c,b,a");
   });
@@ -377,23 +568,31 @@ describe("arrays", () => {
     ["a", "b", "c"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);
     board.cards[1] = { id: 7, title: "B", done: false, labels: [] };
+    flush();
     board.cards.length = 1;
+    flush();
     expect(values).toEqual(["a,b,c", "a,B,c", "a"]);
   });
 
   it("tracks an item read by index", () => {
     board.add("a");
+    flush();
     const { values } = record(() => board.cards[0]?.title);
     board.cards[0].title = "A";
+    flush();
     board.cards.splice(0, 1);
+    flush();
     expect(values).toEqual(["a", "A", undefined]);
   });
 
   it("tracks nested arrays", () => {
     const { values } = record(() => board.grid[0][1]);
     board.grid[0][1] = 5;
+    flush();
     board.grid[1][0] = 9; // not read
+    flush();
     board.grid[0] = [1, 2];
+    flush();
     expect(values).toEqual([0, 5, 2]);
   });
 
@@ -401,33 +600,42 @@ describe("arrays", () => {
     const card = board.add("a");
     const { values } = record(() => board.cards[0].labels.join("+"));
     board.cards[0].labels.push("x");
+    flush();
     board.cards[0].labels.push("y");
+    flush();
     expect(values).toEqual(["", "x", "x+y"]);
     expect(card.labels).toEqual(["x", "y"]);
   });
 
   it("tracks iteration with for…of, find, some and every", () => {
     board.add("a");
+    flush();
     const { values } = record(() => {
       const titles: string[] = [];
       for (const card of board.cards) titles.push(card.title);
       return `${titles.join()}|${board.cards.find((c) => c.done)?.title ?? "-"}|${board.cards.some((c) => c.done)}|${board.cards.every((c) => c.done)}`;
     });
     board.complete(1);
+    flush();
     board.add("b");
+    flush();
     expect(values).toEqual(["a|-|false|false", "a|a|true|true", "a,b|a|true|false"]);
   });
 
   it("tracks replacing the whole array", () => {
     board.add("a");
+    flush();
     const { values } = record(() => board.titles);
     board.cards = [{ id: 5, title: "new", done: false, labels: [] }];
+    flush();
     board.cards.push({ id: 6, title: "newer", done: false, labels: [] });
+    flush();
     expect(values).toEqual(["a", "new", "new,newer"]);
   });
 
   it("keeps identity stable across reads", () => {
     board.add("a");
+    flush();
     expect(board.cards).toBe(board.cards);
     expect(board.cards[0]).toBe(board.cards[0]);
     expect(Array.isArray(board.cards)).toBe(true);
@@ -442,14 +650,17 @@ describe("arrays", () => {
 
   it("serializes to plain data", () => {
     board.add("a");
+    flush();
     expect(JSON.parse(JSON.stringify(board.cards))).toEqual([{ id: 1, title: "a", done: false, labels: [] }]);
     expect([...board.cards].map((c) => c.title)).toEqual(["a"]);
   });
 
   it("does not notify for a mutation that changes nothing", () => {
     board.add("a");
+    flush();
     const { values } = record(() => board.titles);
     board.cards[0].title = "a";
+    flush();
     expect(values).toEqual(["a"]);
   });
 });
@@ -459,8 +670,11 @@ describe("plain objects", () => {
     const board = new Board();
     const { values } = record(() => board.meta.owner.name);
     board.meta.owner.name = "Grace";
+    flush();
     board.meta.owner = { name: "Linus" };
+    flush();
     board.meta.title = "unrelated";
+    flush();
     expect(values).toEqual(["Ada", "Grace", "Linus"]);
   });
 
@@ -468,8 +682,11 @@ describe("plain objects", () => {
     const board = new Board();
     const { values } = record(() => Object.keys(board.meta.extra).join(","));
     board.meta.extra.color = "red";
+    flush();
     board.meta.extra.size = "L";
+    flush();
     delete board.meta.extra.color;
+    flush();
     expect(values).toEqual(["", "color", "color,size", "size"]);
   });
 
@@ -477,6 +694,7 @@ describe("plain objects", () => {
     const board = new Board();
     const { values } = record(() => ("color" in board.meta.extra) + ":" + (board.meta.extra.color ?? "none"));
     board.meta.extra.color = "red";
+    flush();
     expect(values).toEqual(["false:none", "true:red"]);
   });
 });
@@ -486,18 +704,25 @@ describe("Map and Set", () => {
     const dir = new Directory();
     const { values } = record(() => `${dir.size}:${dir.people.has("a")}:${dir.people.get("a")?.name ?? "-"}`);
     dir.people.set("a", { name: "Ada" });
+    flush();
     dir.people.set("b", { name: "Bob" });
+    flush();
     dir.people.delete("a");
+    flush();
     dir.people.clear();
+    flush();
     expect(values).toEqual(["0:false:-", "1:true:Ada", "2:true:Ada", "1:false:-", "0:false:-"]);
   });
 
   it("tracks iteration over a Map, and objects stored in it", () => {
     const dir = new Directory();
     dir.people.set("a", { name: "Ada" });
+    flush();
     const { values } = record(() => dir.names);
     dir.people.set("b", { name: "Bob" });
+    flush();
     dir.people.get("a")!.name = "Zed";
+    flush();
     expect(values).toEqual(["Ada", "Ada,Bob", "Bob,Zed"]);
   });
 
@@ -509,6 +734,7 @@ describe("Map and Set", () => {
       return `${out.join()}|${[...dir.people.entries()].length}`;
     });
     dir.people.set("x", { name: "X" });
+    flush();
     expect(values).toEqual(["|0", "x=X|1"]);
   });
 
@@ -516,9 +742,13 @@ describe("Map and Set", () => {
     const dir = new Directory();
     const { values } = record(() => `${[...dir.tags].join()}|${dir.tags.has("b")}|${dir.tags.size}`);
     dir.tags.add("a");
+    flush();
     dir.tags.add("b");
+    flush();
     dir.tags.add("b"); // already there
+    flush();
     dir.tags.delete("a");
+    flush();
     expect(values).toEqual(["|false|0", "a|false|1", "a,b|true|2", "b|true|1"]);
   });
 
@@ -538,9 +768,12 @@ describe("async", () => {
     const loader = new Loader(source({ 1: async () => ["a", "b"] }));
     const { values } = record(() => `${loader.status}:${loader.count}`);
     const done = loader.load();
+    flush();
     expect(values).toEqual(["idle:0", "loading:0"]);
     await done;
-    expect(values).toEqual(["idle:0", "loading:0", "loading:2", "done:2"]);
+    flush();
+    // The data and the status were set together, after the await: one run sees both.
+    expect(values).toEqual(["idle:0", "loading:0", "done:2"]);
   });
 
   it("records an error state", async () => {
@@ -556,7 +789,10 @@ describe("async", () => {
       () => loader.status,
       (s) => statuses.push(s),
     );
-    await loader.load();
+    const done = loader.load();
+    flush();
+    await done;
+    flush();
     expect(statuses).toEqual(["loading", "error"]);
     expect(loader.error).toBe("offline");
   });
@@ -623,7 +859,9 @@ describe("instances of one class with different fields", () => {
     const seen: string[] = [];
     effect(() => void seen.push(`${plain.base}/${extended.base}/${extended.extra}`));
     plain.base = 2;
+    flush();
     extended.extra = 6;
+    flush();
     expect(seen).toEqual(["1/1/5", "2/1/5", "2/1/6"]);
     expect(Object.keys(extended)).toEqual(["base", "extra"]);
   });
@@ -634,6 +872,7 @@ describe("instances of one class with different fields", () => {
     const seen: number[] = [];
     effect(() => void seen.push(left.left + right.right));
     right.right = 5;
+    flush();
     expect(seen).toEqual([2, 6]);
   });
 });
@@ -658,8 +897,10 @@ describe("dependencies a run no longer reads", () => {
     });
     gate.open = false;
     counter.increment();
+    flush();
     expect(runs).toBe(2);
     counter.increment();
+    flush();
     expect(runs).toBe(2);
   });
 });
@@ -678,10 +919,13 @@ describe("selector", () => {
     );
     expect(shown).toEqual([true, false, false, false]);
     counter.increment();
+    flush();
     expect(shown).toEqual([false, true, false, false]);
     expect(runs).toEqual([2, 2, 1, 1]);
     counter.increment();
+    flush();
     counter.increment();
+    flush();
     expect(shown).toEqual([false, false, false, true]);
     expect(runs).toEqual([2, 3, 3, 2]);
   });
@@ -695,7 +939,9 @@ describe("selector", () => {
       isCurrent(1);
     });
     counter.increment();
+    flush();
     counter.increment();
+    flush();
     expect(runs).toBe(2);
   });
 
@@ -708,6 +954,110 @@ describe("selector", () => {
     let seen = false;
     effect(() => void (seen = isCurrent(1)));
     counter.increment();
+    flush();
     expect(seen).toBe(true);
+  });
+});
+
+describe("a getter that throws while it settles", () => {
+  it("lets its readers meet the error, follows later changes, and leaves other effects running", () => {
+    const f = new Fragile();
+    const checked: number[] = [];
+    const others: number[] = [];
+    const a = effect(() => {
+      try {
+        checked.push(f.checked);
+      } catch {
+        checked.push(-1);
+      }
+    });
+    const b = effect(() => {
+      others.push(f.other);
+    });
+    f.n = 1;
+    f.other = 1;
+    flush();
+    expect(checked).toEqual([0, -1]);
+    expect(others).toEqual([0, 1]);
+    // Back to the value it had before it threw: its readers saw the error, so they hear of it.
+    f.n = 0;
+    flush();
+    expect(checked).toEqual([0, -1, 0]);
+    f.n = 2;
+    flush();
+    expect(checked).toEqual([0, -1, 0, 2]);
+    a();
+    b();
+  });
+});
+
+describe("the queue does not hang or wedge", () => {
+  it("does not queue an effect again for a getter its own write changed", () => {
+    const list = new Sorted();
+    let runs = 0;
+    const stop = effect(() => {
+      runs++;
+      void list.sorted;
+      list.items = [...list.items];
+    });
+    list.items = [3, 1];
+    flush();
+    expect(runs).toBe(2);
+    stop();
+  });
+
+  it("keeps other getters settling when a selector's source throws as it is told", () => {
+    const f = new Fragile();
+    const other = new Parity();
+    const isSelected = selector(() => f.checked);
+    const seen: boolean[] = [];
+    const stops = [
+      effect(() => {
+        try {
+          isSelected(0);
+        } catch {
+          // its own error
+        }
+      }),
+      effect(() => {
+        seen.push(other.even);
+      }),
+    ];
+    const errors = captureErrors(() => {
+      f.n = 1;
+      other.n = 1;
+      flush();
+    });
+    expect(errors.length).toBeGreaterThan(0);
+    other.n = 2;
+    flush();
+    expect(seen).toEqual([true, false, true]);
+    for (const stop of stops) stop();
+  });
+
+  it("works a getter that threw before reading anything out again on the next read", () => {
+    const u = new Unread();
+    Unread.allowed = false;
+    expect(() => u.value).toThrow("not yet");
+    Unread.allowed = true;
+    expect(u.value).toBe(0);
+  });
+
+  it("reports effects that keep changing each other's inputs instead of hanging", () => {
+    const p = new PingPong();
+    const stops = [
+      effect(() => {
+        p.b = p.a + 1;
+      }),
+      effect(() => {
+        p.a = p.b + 1;
+      }),
+    ];
+    const errors = captureErrors(() => {
+      p.a = 100;
+      flush();
+    });
+    expect(String(errors[0])).toContain("did not settle");
+    for (const stop of stops) stop();
   });
 });

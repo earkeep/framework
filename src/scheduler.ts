@@ -1,5 +1,5 @@
-import { pauseTracking, resumeTracking } from "./reactivity.ts";
-/** Re-renders are batched in a microtask. */
+import { effectsPending, pauseTracking, resumeTracking, runEffects } from "./reactivity.ts";
+/** Effects and re-renders are queued and run in a microtask. */
 
 /** Something that updates itself and keeps its own flag against being queued twice. */
 export interface Flushable {
@@ -102,27 +102,30 @@ function callRendered(host: Drawn) {
 
 function run(q: Queue) {
   const outer = active;
-  active = q;
   try {
-    drain(q);
+    runLoop(q, outer);
   } finally {
-    active = outer;
+    // Even when a run threw: a queue left marked as scheduled would never be scheduled again.
+    q.scheduled = null;
   }
-  // Last, so each sees the whole run's DOM; what they change runs again.
-  while (q.drawn.size) {
+}
+
+function runLoop(q: Queue, outer: Queue | null) {
+  for (;;) {
+    active = q;
+    try {
+      // Effects first: what they write is drawn in the same run.
+      runEffects();
+      drain(q);
+    } finally {
+      active = outer;
+    }
+    if (!q.drawn.size) break;
+    // Last, so each sees the whole run's DOM; what they change runs again.
     const hosts = [...q.drawn];
     q.drawn.clear();
     for (const host of hosts) callRendered(host);
-    if (q.jobs.length) {
-      active = q;
-      try {
-        drain(q);
-      } finally {
-        active = outer;
-      }
-    }
   }
-  q.scheduled = null;
 }
 
 function drain(q: Queue) {
@@ -143,18 +146,32 @@ function drain(q: Queue) {
 }
 
 /**
- * Run pending updates now. Event handlers end with this: the DOM then changes while the browser still
+ * Run queued effects and updates now. Event handlers end with this: the DOM then changes while the browser still
  * handles the input event, which it renders right away, as React does for discrete events.
  */
 export function flushNow() {
   const q = queueOf();
-  if (q.jobs.length) run(q);
+  while (q.jobs.length || effectsPending()) run(q);
 }
 
-/** Wait until there are no pending re-renders. */
+/**
+ * Empty the queue: run every queued effect and update now, then once more after a microtask, for what that set
+ * off (an awaited promise that settled, a component that loaded). The DOM is drawn when it returns; the promise
+ * resolves once the follow-up is drawn too.
+ */
+export function flush(): Promise<void> {
+  flushNow();
+  return Promise.resolve().then(flushNow);
+}
+
+/** Wait until there are no pending effects or re-renders, each run going through the document's own context. */
 export async function flushRenders(): Promise<void> {
   const q = queueOf();
-  while (q.scheduled) await q.scheduled;
+  for (;;) {
+    if (q.scheduled) await q.scheduled;
+    else if (effectsPending()) schedule(q);
+    else return;
+  }
 }
 
 /** The element being set up or rendered, for messages from the server renderer. */

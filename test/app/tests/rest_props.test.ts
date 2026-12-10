@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { RestButton } from "../src/spread/rest_button";
-import { html, type Template } from "@earkeep/framework";
-import { flush } from "@earkeep/framework/testing";
+import { html, type Template, flush } from "@earkeep/framework";
+
 import { TemplateHost } from "../src/templates/template_host";
 import { mount, render, settle } from "./helpers";
 

@@ -2,8 +2,8 @@
  * template-string twins have, and a JSX expression in this file (outside the scanned sources) is built by `jsx-runtime`. */
 import { describe, expect, it } from "vitest";
 import { type Template } from "@earkeep/framework";
-import { provide, type ViewElementClass } from "@earkeep/framework";
-import { flush, mock } from "@earkeep/framework/testing";
+import { provide, type ViewElementClass, flush } from "@earkeep/framework";
+import { mock } from "@earkeep/framework/testing";
 import { TodoItem } from "../src/todos/todo_item";
 import { TodoList } from "../src/todos/todo_list";
 import { jsxDEV } from "@earkeep/framework/jsx-dev-runtime";

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { html, css, repeat, choose, unsafeHTML, createRef, selector, renderNow, type Template } from "@earkeep/framework";
-import { flush } from "@earkeep/framework/testing";
+import { html, css, repeat, choose, unsafeHTML, createRef, selector, flush, type Template } from "@earkeep/framework";
+
 import { TemplateHost } from "../src/templates/template_host";
 import { RenderedHost } from "../src/templates/rendered_host";
 import { captureErrors, mount, render, settle, text } from "./helpers";
@@ -706,10 +706,10 @@ describe("re-rendering", () => {
     expect(text(el, "p")).toBe("y");
   });
 
-  it("re-renders at once when asked to with renderNow", () => {
+  it("re-renders at once when asked to with flush", () => {
     const { el, vm } = show({ a: "x" }, (s) => html`<p>${s.a}</p>`);
     vm.a = "y";
-    renderNow();
+    flush();
     expect(text(el, "p")).toBe("y");
   });
 
@@ -718,10 +718,10 @@ describe("re-rendering", () => {
     render(RenderedHost, vm);
     expect(vm.seen).toEqual(["a!"]);
     vm.text = "b";
-    renderNow();
+    flush();
     expect(vm.seen).toEqual(["a!", "b!"]);
     vm.aside = "?";
-    renderNow();
+    flush();
     expect(vm.seen).toEqual(["a!", "b!"]);
   });
 
@@ -748,8 +748,10 @@ describe("re-rendering", () => {
       return html`${s.a}`;
     });
     el.remove();
+    // Teardown waits a microtask, in case the element is only being moved: a flush before it still draws.
+    await settle();
     vm.a = 2;
-    await flush();
+    await settle();
     expect(spy).toHaveBeenCalledTimes(1);
   });
 

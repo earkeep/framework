@@ -49,7 +49,7 @@ Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule I
 | Job | Skill |
 |---|---|
 | Write or change a UI element, a view element, a template, props, events, lists, refs, slots | `earkeep-framework-elements` |
-| State, getters, `effect`, `watch`, `batch`, `selector`, why something does not update | `earkeep-framework-reactivity` |
+| State, getters, `effect`, `watch`, `selector`, `flush`, why something does not update | `earkeep-framework-reactivity` |
 | Services files, `@container`, `provide`, overlays, `start`/`stop`, `Lazy`, `Factory`, build errors about wiring | `earkeep-framework-services` |
 | Tests for models, ViewModels, wired views and stories | `earkeep-framework-testing` |
 | Stories and the gallery canvas | `earkeep-framework-gallery` |

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { html, spread, type Template } from "@earkeep/framework";
-import { flush } from "@earkeep/framework/testing";
+import { html, spread, type Template, flush } from "@earkeep/framework";
+
 import { TemplateHost } from "../src/templates/template_host";
 import { SpreadRow, type SpreadRowProps } from "../src/spread/spread_row";
 import { TagChip } from "../src/ui/tag_chip";

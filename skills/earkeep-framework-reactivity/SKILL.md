@@ -1,6 +1,6 @@
 ---
 name: earkeep-framework-reactivity
-description: Use when state in an @earkeep/framework app does not update the page, when adding computed values, effect, watch, batch, selector or rendered(), or when deciding where state lives (model, ViewModel, element field).
+description: Use when state in an @earkeep/framework app does not update the page, when adding computed values, effect, watch, selector, flush or rendered(), or when deciding where state lives (model, ViewModel, element field).
 ---
 
 # Reactivity
@@ -38,18 +38,18 @@ Mutate in place (`push`, `todo.done = true`, `map.set`) or assign a new value; b
 ## Reacting outside templates
 
 ```ts
-import { effect, watch, batch, selector, renderNow } from "@earkeep/framework";
+import { effect, watch, selector, flush } from "@earkeep/framework";
 
 effect(() => tracker.identify(session.user?.id));                      // now and on every change
 const stop = watch(() => todos.items.length, (n, before) => log(n, before));   // on change only
-batch(() => { model.items = next; model.loading = false; });           // observers see both at once
+model.items = next; model.loading = false;                             // effects and views see both at once
 ```
 
-- `effect` and `watch` run synchronously after the write, at the end of the enclosing `batch` (RX-15). Renders are queued to a microtask (RX-9).
+- `effect` and `watch` run at once, then are queued by a write like renders: they run in a microtask, before the renders, or at `flush()` (RX-15, RX-9). Several writes in one go are seen once, so there is nothing to batch (RX-8). Right after a write, state an effect derives is not updated yet: read the source state, or `flush()`. Writes on either side of an `await` are seen separately; make the ones that belong together after it.
 - Made in the synchronous part of a model's `start()`, they are disposed when the model stops (RX-16, LC-7). After an `await`, keep the returned dispose function and call it in `stop()`.
 - Prefer reading another model's state in an `effect` or getter over waiting for an event: it is right whether the state arrived yet or not.
 - `selector(() => this.selectedId)` returns `isSelected(key)`; in a long list only the old and new row update (RX-17).
-- `renderNow()` flushes pending renders when code must see the DOM drawn first, such as before `showModal()`. Template handlers already do it (RX-12).
+- `flush()` is the one way to empty the queue: it runs the queued effects and renders now, for code that must see the DOM drawn first, such as before `showModal()`, and its promise resolves after one more pass a microtask later, for tests (`await flush()`). Template handlers already end with it (RX-12).
 - `rendered(vm, props)` runs after every draw and tracks nothing: read what it depends on in `render()` so a change draws again (RX-13, RX-14).
 
 ## When something does not update

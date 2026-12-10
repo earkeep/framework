@@ -53,7 +53,7 @@ tree.dispose();
 
 ## Other helpers
 
-- `flush()` waits for queued re-renders; call it after changing state from test code and before asserting on the DOM.
+- `flush()` (from `@earkeep/framework`, not `/testing`) runs the queued effects, watches and re-renders; `await flush()` after changing state from test code and before asserting on the DOM or on what an effect or watch did (TST-6, RX-12).
 - `mock({ … })` makes a plain object observable in place, for a mock a test changes after handing it over (RX-18). A story's `vm` or a fake you pass is observable already.
 - `tree.get(Class)` reads what the tree built, so you can assert on a model after driving the view.
 

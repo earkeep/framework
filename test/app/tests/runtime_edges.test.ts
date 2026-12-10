@@ -9,7 +9,7 @@ import { defineComponent, refreshLive, type ComponentMeta } from "../../../src/e
 import { InjectEvent, tokenOf } from "../../../src/container.ts";
 import { __ekModule, __ekObservable, onStoriesChange } from "../../../src/internal.ts";
 import { effect, observeInstance, observeMock, reactive, toRaw, trackDep, isProxy } from "../../../src/reactivity.ts";
-import { flushRenders, reportError, scheduleRender } from "../../../src/scheduler.ts";
+import { flush, flushRenders, noteRendered, reportError, scheduleRender } from "../../../src/scheduler.ts";
 import { mountStory, type AnyStory } from "../../../src/stories.ts";
 import { ShadowBadge } from "../src/components/shadow_badge";
 import { TagChip } from "../src/ui/tag_chip";
@@ -306,6 +306,7 @@ describe("reactivity", () => {
     const lengths: number[] = [];
     effect(() => void lengths.push(list.length));
     list[3] = 4;
+    flush();
     expect(lengths).toEqual([1, 4]);
   });
 
@@ -320,6 +321,7 @@ describe("reactivity", () => {
     const seen: number[] = [];
     effect(() => void seen.push(map.size));
     map.clear();
+    flush();
     expect(seen).toEqual([0]);
     expect(Object.prototype.toString.call(map)).toBe("[object Map]");
   });
@@ -344,6 +346,54 @@ describe("reactivity", () => {
 });
 
 describe("the scheduler", () => {
+  it("waits for a queued effect with no render scheduled", async () => {
+    const state = reactive({ n: 0 });
+    const seen: number[] = [];
+    effect(() => void seen.push(state.n));
+    state.n = 1;
+    await flushRenders();
+    expect(seen).toEqual([0, 1]);
+  });
+
+  it("runs the effects a rendered() hook queues within the same run", async () => {
+    const state = reactive({ n: 0 });
+    const seen: number[] = [];
+    effect(() => void seen.push(state.n));
+    const host = {
+      rendered() {
+        state.n = 1;
+      },
+    };
+    scheduleRender(() => noteRendered(host));
+    await flushRenders();
+    expect(seen).toEqual([0, 1]);
+  });
+
+  it("draws what an effect changes in the run that ran the effect", async () => {
+    const state = reactive({ n: 0 });
+    const drawn: number[] = [];
+    effect(() => {
+      if (state.n === 1) scheduleRender(() => drawn.push(state.n));
+    });
+    state.n = 1;
+    await flushRenders();
+    expect(drawn).toEqual([1]);
+  });
+
+  it("flush runs queued effects now, and what a microtask set off once more when its promise resolves", async () => {
+    const state = reactive({ n: 0 });
+    const seen: number[] = [];
+    effect(() => void seen.push(state.n));
+    state.n = 1;
+    Promise.resolve().then(() => {
+      state.n = 2;
+    });
+    const done = flush();
+    expect(seen).toEqual([0, 1]);
+    await done;
+    expect(seen).toEqual([0, 1, 2]);
+  });
+
   it("reports an error thrown by a scheduled render, and flushRenders waits for it", async () => {
     const events: ErrorEvent[] = [];
     vi.stubGlobal("dispatchEvent", (e: ErrorEvent) => (events.push(e), false));

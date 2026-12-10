@@ -1,7 +1,6 @@
 /// <reference path="./virtual.d.ts" />
 import "virtual:earkeep/registry";
 import { observeMock } from "./reactivity.ts";
-import { flushRenders } from "./scheduler.ts";
 import { mountStory } from "./stories.ts";
 import type { StoriesModule, Story, UIStory } from "./gallery.ts";
 
@@ -14,12 +13,6 @@ export type { Entries, StoryEntries, Fake, TestServices, Mounted, Provider } fro
  * made observable already.) */
 export function mock<T extends object>(value: T): T {
   return observeMock(value);
-}
-
-/** Wait for pending re-renders. */
-export async function flush(): Promise<void> {
-  await Promise.resolve();
-  await flushRenders();
 }
 
 /** One render function per story of a stories module: `const { Empty } = composeStories(stories)`. */

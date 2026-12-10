@@ -42,24 +42,23 @@
 <h2 id="consistency">Consistent, and only real changes</h2>
 <ul class="rules">
   <li class="rule" id="RX-6"><a class="id" href="#RX-6">RX-6</a>An effect never sees a half-updated state. When a value changes, every getter that depends on it is marked stale before any effect or part runs.</li>
-  <li class="rule" id="RX-7"><a class="id" href="#RX-7">RX-7</a>A getter whose inputs changed works its value out again once the writes are done, and notifies what read it only when the value came out different (by <code>Object.is</code>). A count that stays the same updates nothing that read only the count.</li>
-  <li class="rule" id="RX-8"><a class="id" href="#RX-8">RX-8</a>Array methods that make several writes (<code>splice</code>, <code>sort</code>, <code>reverse</code>) notify once, when they are done. Writes inside <code>batch(fn)</code> are seen together once it returns.</li>
+  <li class="rule" id="RX-7"><a class="id" href="#RX-7">RX-7</a>A getter whose inputs changed works its value out again when the queue runs, once the writes made before it are done, and notifies what read it only when the value came out different (by <code>Object.is</code>). A count that stays the same updates nothing that read only the count, and a getter is never worked out from half of the writes, unless code reads it in between: a getter read directly always gives the value for the state as it is. What a getter throws is kept like a value, thrown to each read until an input changes, and its readers are told of the error and of the value after it.</li>
+  <li class="rule" id="RX-8"><a class="id" href="#RX-8">RX-8</a>Array methods that make several writes (<code>splice</code>, <code>sort</code>, <code>reverse</code>) notify once, when they are done. Effects, watches and renders are queued (<a href="#RX-9">RX-9</a>, <a href="#RX-15">RX-15</a>), so the writes made before the queue runs are seen together, once, with nothing to wrap them in.</li>
 </ul>
-<pre><code>batch(() =&gt; {
-  model.items = next;
-  model.loading = false;
-});   <span class="c">// the view updates once, seeing both</span></code></pre>
+<pre><code>model.items = next;
+model.loading = false;   <span class="c">// the view and every effect update once, seeing both</span></code></pre>
+<p>The queue runs in a microtask, so it does not wait across an <code>await</code>: writes on either side of one are seen separately. Make the writes that belong together after the <code>await</code>, together.</p>
 
 <h2 id="rendering">When the page updates</h2>
 <ul class="rules">
-  <li class="rule" id="RX-9"><a class="id" href="#RX-9">RX-9</a>Updates of template parts and re-renders are queued, and the queue runs in a microtask, so several changes in one task cause one update. Each document has its own queue.</li>
+  <li class="rule" id="RX-9"><a class="id" href="#RX-9">RX-9</a>Updates of template parts and re-renders are queued, and the queue runs in a microtask, so several changes in one task cause one update. Each document has its own queue, which runs the queued effects (<a href="#RX-15">RX-15</a>) before it draws, so what they write is drawn in the same run.</li>
   <li class="rule" id="RX-10"><a class="id" href="#RX-10">RX-10</a>A part updates only for what it read (<a href="templates.html#TPL-17">TPL-17</a>); <code>render()</code> runs again only for what it read outside its parts (<a href="templates.html#TPL-18">TPL-18</a>).</li>
   <li class="rule" id="RX-11"><a class="id" href="#RX-11">RX-11</a>Removing an element stops its tracking: a disconnected element never renders.</li>
-  <li class="rule" id="RX-12"><a class="id" href="#RX-12">RX-12</a><code>renderNow()</code> runs the queued updates now. Template event handlers already end with it (<a href="templates.html#TPL-8">TPL-8</a>).</li>
+  <li class="rule" id="RX-12"><a class="id" href="#RX-12">RX-12</a><code>flush()</code> empties the queue: it runs every queued effect, watch and update now, until none is left, and returns a promise that resolves once it has done so again a microtask later, for what that set off. Template event handlers already end with it (<a href="templates.html#TPL-8">TPL-8</a>).</li>
 </ul>
-<p>Call <code>renderNow()</code> where code must see the DOM drawn before it goes on, such as a dialog opened from a listener of your own, with the focus in its content:</p>
+<p>Call <code>flush()</code> where code must see the effects run and the DOM drawn before it goes on, such as a dialog opened from a listener of your own, with the focus in its content. It is the one way to empty the queue, in tests too (<a href="testing.html#TST-6">TST-6</a>), where it is awaited:</p>
 <pre><code>this.open = true;
-renderNow();
+flush();
 this.#dialog.showModal();</code></pre>
 
 <h2 id="rendered">After a render: <code>rendered()</code></h2>
@@ -92,7 +91,7 @@ effect(() =&gt; tracker.identify(session.user?.id));                  <span clas
 const stop = watch(() =&gt; todos.items.length, (n, before) =&gt; log(n, before));   <span class="c">// on change only</span>
 stop();</code></pre>
 <ul class="rules">
-  <li class="rule" id="RX-15"><a class="id" href="#RX-15">RX-15</a><code>effect(fn)</code> runs <code>fn</code> at once and again whenever something it read changes. <code>watch(read, onChange)</code> runs <code>read</code> at once and calls <code>onChange(value, previous)</code> when its result changes (by <code>Object.is</code>); <code>onChange</code> is not tracked. Unlike renders, both run synchronously after the write that changed what they read (at the end of the enclosing <code>batch</code>, if any), not in a microtask.</li>
+  <li class="rule" id="RX-15"><a class="id" href="#RX-15">RX-15</a><code>effect(fn)</code> runs <code>fn</code> at once and again whenever something it read changes. <code>watch(read, onChange)</code> runs <code>read</code> at once and calls <code>onChange(value, previous)</code> when its result changes (by <code>Object.is</code>); <code>onChange</code> is not tracked. A write queues them, as it queues renders: they run in a microtask, before the document's renders, or at <code>flush()</code> (<a href="#RX-12">RX-12</a>), each once however many of its reads changed, seeing the state as it is then. So <code>watch</code> reports where a value started and where it ended, not every step in between. A write an effect makes to what it read, while it runs, does not queue it again, nor does one that changes a getter it read. An error an effect throws is reported, and the others still run; effects that keep changing each other's inputs are stopped and reported after 1000 passes, rather than hang the page.</li>
   <li class="rule" id="RX-16"><a class="id" href="#RX-16">RX-16</a><code>effect</code> and <code>watch</code> made in the synchronous part of a model's <code>start()</code> belong to the model and are disposed when it stops (<a href="lifecycle.html#LC-7">LC-7</a>).</li>
 </ul>
 <p>Prefer reading state over waiting for events: a model whose <code>effect</code> reads another model's state covers both the state as it is now and every later change, whichever order things happen in.</p>
@@ -136,8 +135,8 @@ html`&lt;tr class=${{ selected: vm.isSelected(row.id) }}&gt;…&lt;/tr&gt;`</cod
     <li><b>Getters.</b> <code>__ekObservable</code> replaces each getter on the prototype with one that looks up a per-instance <code>Computed</code> (held in a <code>WeakMap</code>) and returns its cached value.</li>
     <li><b>Deep data.</b> A field's getter returns plain data wrapped in a <code>Proxy</code>, made on first read and cached per object. Arrays are tracked as one dependency for iteration, with their mutating methods wrapped to notify once (<a href="#RX-8">RX-8</a>).</li>
     <li><b>Tracking.</b> There is one "active observer" at a time. Reading a tracked value adds the active observer to the value's subscriber set. Each run of an observer has an epoch number, and dependencies not read in the latest run are dropped afterwards, so a branch not taken stops subscribing. An observer with a single dependency (the common case for a template part) keeps it in a field, without allocating a map.</li>
-    <li><b>Propagation.</b> A write notifies subscribers inside a batch. Computed values are "eager": they mark themselves stale at once and are queued to settle at the end of the batch, where each works its value out again and notifies its own readers only if it changed (<a href="#RX-7">RX-7</a>). Effects and parts are queued and run after that, so they see the settled state (<a href="#RX-6">RX-6</a>).</li>
-    <li><b>Scheduling.</b> A template part or an element's render, when notified, puts itself on its document's queue, flushed in a microtask (<a href="#RX-9">RX-9</a>). After the flush, the components that drew get their <code>rendered()</code> (<a href="#RX-13">RX-13</a>).</li>
+    <li><b>Propagation.</b> A write notifies subscribers at once. A computed value marks itself stale, and the computed values that read it, and queues itself to settle; when the queue runs, before the effects, each works its value out again and notifies its own readers only if it changed (<a href="#RX-7">RX-7</a>). Effects and parts only queue themselves, and run after that, so they see the settled state (<a href="#RX-6">RX-6</a>).</li>
+    <li><b>Scheduling.</b> A computed value to settle and an effect, when notified, put themselves on the effect queue, run in a microtask of its own or by the next document run, whichever comes first. A template part or an element's render puts itself on its document's queue, flushed in a microtask (<a href="#RX-9">RX-9</a>); a run starts with the queued effects. After the flush, the components that drew get their <code>rendered()</code> (<a href="#RX-13">RX-13</a>).</li>
   </ul>
 </details>
 

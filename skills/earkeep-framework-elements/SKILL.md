@@ -9,7 +9,7 @@ Entry point and mental model: `earkeep-framework`. Docs: `scripts/doc.sh <page.h
 
 ## Pick the kind
 
-- **UIElement<Props>**: draws only its props. Buttons, chips, inputs. `render(props)`. May keep local UI state in public fields (`open = false`). Cannot import models, ViewModels or `watch`/`effect`/`selector`/`batch` (BLD-2).
+- **UIElement<Props>**: draws only its props. Buttons, chips, inputs. `render(props)`. May keep local UI state in public fields (`open = false`). Cannot import models, ViewModels or `watch`/`effect`/`selector` (BLD-2).
 - **ViewElement<VM, Props?>**: draws a ViewModel interface. `render(vm, props)`. Needs a `@container` line (DI-4; see `earkeep-framework-services`).
 
 ```ts

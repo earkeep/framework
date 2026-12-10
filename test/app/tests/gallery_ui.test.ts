@@ -4,7 +4,7 @@
  * covers the same UI end to end through the Vite plugin.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework";
 import type { Meta } from "@earkeep/framework/gallery";
 import { __ekStories, type StoriesEntry } from "../../../src/internal.ts";
 import { layoutRows, startGallery, type Annotation } from "../../../src/gallery_ui.ts";

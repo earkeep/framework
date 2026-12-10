@@ -1,3 +1,5 @@
+import { reportError } from "./scheduler.ts";
+
 /**
  * Reactivity core. Class instances are observed in place (own fields become tracked accessors,
  * getters become cached computed values); plain objects, arrays, Maps and Sets reached through
@@ -13,7 +15,7 @@ export interface Observer {
   dep: Dep | null;
   depEpoch: number;
   epoch: number;
-  /** Computed values propagate at once; effects may be deferred to the end of a batch. */
+  /** Computed values propagate at once; other observers are told at the end of the write that changed them. */
   readonly eager: boolean;
   notify(): void;
 }
@@ -105,7 +107,9 @@ function schedule(observer: Observer) {
   else pending.add(observer);
 }
 
-/** Run `fn`, delaying effects until it returns, so they see the final state only once. */
+/** Run `fn`, telling observers once it returns, so one operation that writes several times (an array method, a
+ * list of attributes) tells each once. Internal: getters, effects and renders are queued (`flush`), so code outside
+ * the framework needs no batching. */
 export function batch<T>(fn: () => T): T {
   batchDepth++;
   try {
@@ -116,10 +120,6 @@ export function batch<T>(fn: () => T): T {
 }
 
 function endBatch() {
-  // Before the effects: every getter whose inputs changed works its value out
-  // again, now that the writes are done, and tells its readers only when it
-  // came out different. Still inside the batch, so what they tell queues up.
-  if (batchDepth === 1) settleComputeds();
   if (--batchDepth === 0) {
     while (pending.size) {
       const observers = [...pending];
@@ -198,16 +198,27 @@ export function createObserver(onChange: () => void): Observer {
   return { deps: null, dep: null, depEpoch: 0, epoch: 0, eager: false, notify: onChange };
 }
 
-/** Getters whose inputs changed in the current batch, settled at its end. */
+/** Getters whose inputs changed and that someone reads, settled when the queue runs, before the effects: never
+ * from half of the writes made before it. */
 const settling = new Set<Computed<unknown>>();
 
-function settleComputeds() {
+function settleComputeds(): void {
   while (settling.size) {
     const list = [...settling];
     settling.clear();
-    for (const c of list) c.settle();
+    for (const c of list) {
+      try {
+        c.settle();
+      } catch (error) {
+        // A reader that throws as it is told (a selector's source): the other getters still settle.
+        reportError(error);
+      }
+    }
   }
 }
+
+/** What a getter's readers last saw when it last threw: unlike any value. */
+const FAILED = Symbol("failed");
 
 class Computed<T> implements Observer {
   deps: Map<Dep, number> | null = null;
@@ -223,20 +234,24 @@ class Computed<T> implements Observer {
     private thisArg: unknown,
   ) {}
 
-  /** Queued to settle at the end of the batch, with the value its readers last saw. */
+  /** Queued to settle when the queue runs, with the value its readers last saw. */
   queued = false;
-  previous: T | undefined;
+  previous: T | typeof FAILED | undefined;
 
   notify() {
     if (this.dirty) return;
     this.dirty = true;
+    const dep = this.#dep;
     // Nobody reads it: it works its value out when it is next read.
-    if (!this.#dep?.size) return;
+    if (!dep?.size) return;
     if (!this.queued) {
       this.queued = true;
-      this.previous = this.value;
+      this.previous = this.#threw ? FAILED : this.value;
       settling.add(this as Computed<unknown>);
+      wake();
     }
+    // The getters that read this one are stale too, so a read of one before the queue runs works it out again.
+    for (const o of dep) if (o instanceof Computed) o.notify();
   }
 
   /** Work the value out again, and tell the readers if it changed. */
@@ -245,18 +260,38 @@ class Computed<T> implements Observer {
     const previous = this.previous;
     this.previous = undefined;
     if (!this.#dep?.size) return;
-    const value = untracked(() => this.get());
+    let value: T;
+    try {
+      value = untracked(() => this.get());
+    } catch {
+      // Its readers run again and meet the error themselves.
+      triggerDep(this.#dep);
+      return;
+    }
     if (!Object.is(previous, value)) triggerDep(this.#dep);
   }
 
   #dep: Dep | undefined;
 
+  /** What the getter threw, kept like a value: read again until an input changes. */
+  #threw = false;
+  #error: unknown;
+
   get(): T {
     if (active) trackDep((this.#dep ??= depOf(this, "value")));
     if (this.dirty) {
-      this.value = runTracked(this, () => this.getter.call(this.thisArg));
+      try {
+        this.value = runTracked(this, () => this.getter.call(this.thisArg));
+        this.#threw = false;
+      } catch (error) {
+        // With nothing read, no change would ever work it out again: thrown, and left to the next read.
+        if (!this.dep && !this.deps?.size) throw error;
+        this.#threw = true;
+        this.#error = error;
+      }
       this.dirty = false;
     }
+    if (this.#threw) throw this.#error;
     return this.value;
   }
 }
@@ -274,6 +309,51 @@ export function withScope<T>(scope: Dispose[], fn: () => T): T {
   }
 }
 
+/** Effects whose inputs changed, run in a microtask, by a document's queue before it renders, or by `flush()`. */
+let effectQueue: Effect[] = [];
+/** How many times the queue may run again for what its own effects wrote. */
+const MAX_PASSES = 1000;
+let effectsScheduled = false;
+
+/** Whether a getter is waiting to settle or an effect to run. */
+export function effectsPending(): boolean {
+  return effectQueue.length > 0 || settling.size > 0;
+}
+
+/** Run the queue in a microtask, unless something runs it sooner. */
+function wake() {
+  if (!effectsScheduled) {
+    effectsScheduled = true;
+    queueMicrotask(runEffects);
+  }
+}
+
+/** Settle the queued getters, then run the queued effects, and what they queue in turn. */
+export function runEffects() {
+  effectsScheduled = false;
+  for (let pass = 0; effectsPending(); pass++) {
+    if (pass === MAX_PASSES) {
+      // Effects that keep changing each other's inputs: stop rather than hang the page.
+      for (const e of effectQueue) e.queued = false;
+      effectQueue = [];
+      reportError(new Error(`effects did not settle after ${MAX_PASSES} passes: two of them change each other's inputs`));
+      return;
+    }
+    settleComputeds();
+    const list = effectQueue;
+    effectQueue = [];
+    for (const e of list) {
+      e.queued = false;
+      if (e.disposed) continue;
+      try {
+        e.run();
+      } catch (error) {
+        reportError(error);
+      }
+    }
+  }
+}
+
 class Effect implements Observer {
   deps: Map<Dep, number> | null = null;
   dep: Dep | null = null;
@@ -282,18 +362,25 @@ class Effect implements Observer {
   readonly eager = false;
   running = false;
   disposed = false;
+  queued = false;
 
   constructor(private fn: () => void) {}
 
+  /** Queued, not run: every write made before the queue runs is seen together, once. A write the effect makes
+   * to what it read while it runs does not queue it again. */
   notify() {
-    if (!this.disposed) this.run();
+    if (this.disposed || this.running || this.queued) return;
+    this.queued = true;
+    effectQueue.push(this);
+    wake();
   }
 
   run() {
-    if (this.running) return;
     this.running = true;
     try {
       runTracked(this, this.fn);
+      // Still running: a getter it read that its own writes changed does not queue it again, as a field would not.
+      settleComputeds();
     } finally {
       this.running = false;
     }

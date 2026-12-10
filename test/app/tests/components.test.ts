@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { InjectEvent } from "@earkeep/framework/di";
-import { flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework";
 import { TodoList } from "../src/todos/todo_list";
 import { TodoListCompact } from "../src/todos/todo_list.variants";
 import { TagChip } from "../src/ui/tag_chip";

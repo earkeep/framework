@@ -7,8 +7,8 @@ export type { ViewGraph, DeclaredOf, UnmetOf, NeedsOf, UnusedNeeds } from "./dec
 export type { Lazy, Factory, Started } from "./di.ts";
 export { provide } from "./provide.ts";
 export { assignedNodes, given } from "./slots.ts";
-export { watch, effect, selector, batch } from "./reactivity.ts";
-export { flushNow as renderNow } from "./scheduler.ts";
+export { watch, effect, selector } from "./reactivity.ts";
+export { flush } from "./scheduler.ts";
 export type { Dispose } from "./reactivity.ts";
 export { html, css, repeat, choose, unsafeHTML, unsafeSVG, createRef } from "./template.ts";
 export type { Template, Ref } from "./template.ts";

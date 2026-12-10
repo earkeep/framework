@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework";
 import { render } from "./helpers";
 import { ListHost, listHostStats, type ListHostViewModel, type ListRow } from "../src/templates/list_host";
 

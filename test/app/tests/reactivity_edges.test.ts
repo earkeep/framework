@@ -1,7 +1,7 @@
 /** Reactivity in the less common cases: effects stopped mid-change, selectors over many keys, changes that change nothing. */
 import { describe, it, expect } from "vitest";
 import { effect, itemsOf, reactive, selector } from "../../../src/reactivity.ts";
-import { flushRenders } from "../../../src/scheduler.ts";
+import { flush, flushRenders } from "../../../src/scheduler.ts";
 
 describe("effects", () => {
   it("does not run an effect stopped by another one reacting to the same change", () => {
@@ -14,6 +14,7 @@ describe("effects", () => {
     });
     stopSecond = effect(() => void seen.push(`second ${state.n}`));
     state.n = 1;
+    flush();
     expect(seen).toEqual(["first 0", "second 0", "first 1"]);
   });
 });

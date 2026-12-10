@@ -110,22 +110,24 @@ export interface OnDisconnect { disconnected(): void }</code></pre>
 <p>True while the page is being rendered on the server. See <a href="ssr.html">Server-side rendering</a>.</p>
 <pre><code>export function isServerRender(): boolean;</code></pre>
 
-<h4 id="api-watch"><code>watch</code>, <code>effect</code> and <code>batch</code></h4>
-<p>For reacting to changes outside view elements, and for making several changes count as one. See <a href="reactivity.html#watch">Watching and effects</a>.</p>
+<h4 id="api-watch"><code>watch</code> and <code>effect</code></h4>
+<p>For reacting to changes outside view elements. Both run at once, then are queued by the writes that change what they read and run with the renders. See <a href="reactivity.html#watch">Watching and effects</a>.</p>
 <pre><code>export function watch&lt;T&gt;(read: () =&gt; T, onChange: (value: T, previous: T) =&gt; void): Dispose;
 export function effect(fn: () =&gt; void): Dispose;
-<span class="c">/** Run `fn`; effects and getters see its writes once it returns, all at once. */</span>
-export function batch&lt;T&gt;(fn: () =&gt; T): T;
 export type Dispose = () =&gt; void;</code></pre>
 
-<h4 id="api-render-now"><code>renderNow</code></h4>
-<p>Runs the updates waiting for the next microtask now. A template's event handler already ends with it; call it where code must see the DOM drawn before it goes on, such as a dialog that opens on a click with the focus in its content: shown inside the click, a modal's focus is the pointer's and draws no focus ring, as it would a microtask later. See <a href="reactivity.html#rendering">Rendering</a>.</p>
-<pre><code>export function renderNow(): void;
+<h4 id="api-flush"><code>flush</code></h4>
+<p>Empties the queue: runs every queued effect, watch and update now, then once more a microtask later, when the promise resolves. A template's event handler already ends with it; call it where code must see the DOM drawn before it goes on, such as a dialog that opens on a click with the focus in its content: shown inside the click, a modal's focus is the pointer's and draws no focus ring, as it would a microtask later. Tests await it before asserting. See <a href="reactivity.html#rendering">Rendering</a>.</p>
+<pre><code>export function flush(): Promise&lt;void&gt;;
 
 <span class="c">// In a click listener of the element's own</span>
 this.open = true;
-renderNow();
-this.#dialog.showModal();</code></pre>
+flush();
+this.#dialog.showModal();
+
+<span class="c">// In a test</span>
+vm.draft = "Milk";
+await flush();</code></pre>
 
 <h4 id="api-selector"><code>selector</code></h4>
 <p>A test for "is this the current one?" that notifies only the keys that changed. When <code>source()</code> changes from one key to another, only what asked about those two keys updates, however many asked. See <a href="reactivity.html#selection">Selection</a>.</p>
@@ -345,14 +347,13 @@ export function fake(original: Provider | string, replacement: unknown): Fake;
 export function testServices(services: { real?: Provider[]; fakes?: Fake[] }): TestServices;
 export type Provider = AnyClass | AnyFn | object;   <span class="c">// a class, a constructing function, or a services module</span></code></pre>
 
-<h4 id="api-mock"><code>mock</code>, <code>composeStories</code> and <code>flush</code></h4>
+<h4 id="api-mock"><code>mock</code> and <code>composeStories</code></h4>
 <p>Helpers for tests over mock ViewModels and for running a stories file as tests.</p>
 <pre><code><span class="c">/** A plain object made observable in place. */</span>
 export function mock&lt;T extends object&gt;(value: T): T;
 <span class="c">/** One render function per story of a stories module: `const { Empty } = composeStories(stories)`. */</span>
-export function composeStories(module: StoriesModule): Record&lt;string, () =&gt; Promise&lt;HTMLElement&gt;&gt;;
-<span class="c">/** Wait for pending re-renders. */</span>
-export function flush(): Promise&lt;void&gt;;</code></pre>
+export function composeStories(module: StoriesModule): Record&lt;string, () =&gt; Promise&lt;HTMLElement&gt;&gt;;</code></pre>
+<p>A test waits for the queue with <a href="#api-flush"><code>flush</code></a> from <code>@earkeep/framework</code>.</p>
 
 <h2 id="api-vite">@earkeep/framework/vite</h2>
 <p>The Vite plugin. Every option has a default, and an app usually sets few of them. See <a href="tooling.html#options">Plugin options</a>.</p>

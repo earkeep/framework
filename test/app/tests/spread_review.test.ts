@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { UIElement, html, spread, type RestProps, type Template } from "@earkeep/framework";
-import { flush } from "@earkeep/framework/testing";
+import { UIElement, html, spread, type RestProps, type Template, flush } from "@earkeep/framework";
+
 import { SpreadState } from "../../../src/spread";
 import { TemplateHost } from "../src/templates/template_host";
 import { RestButton } from "../src/spread/rest_button";

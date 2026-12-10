@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { composeStories, container, fake, flush } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework";
+import { composeStories, container, fake } from "@earkeep/framework/testing";
 import * as stories from "../src/todos/todo_list.stories";
 import * as chipStories from "../src/ui/tag_chip.stories";
 import { TodoApp } from "../src/todo_app";
