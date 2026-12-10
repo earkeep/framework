@@ -65,6 +65,15 @@ export function buildGraph(
       if (dep) edge({ from: s.key, to: target(dep.token), kind: "depends", ...(dep.mode ? { mode: dep.mode } : {}) });
     }
 
+  // What code makes: an element or object that no template, container or constructor parameter brings, and the
+  // entries, which an HTML page or an entry module puts in the page.
+  const made = a.creations();
+  for (const [from, tokens] of made.creates)
+    for (const to of tokens) {
+      if (!edges.has(`renders ${from} ${to} `)) edge({ from, to, kind: "creates" });
+    }
+  for (const [token, file] of made.entries) nodes.get(token)!.entry = file;
+
   const viewModels = new Map<string, GraphMember[]>();
   for (const use of a.viewModelUse) {
     const token = use.view.vmToken!;

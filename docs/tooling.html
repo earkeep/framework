@@ -45,6 +45,7 @@
   <tr><td><code>serverRender</code></td><td><code>true</code></td><td><code>false</code> leaves hydration out (<a href="ssr.html#SSR-13">SSR-13</a>)</td></tr>
   <tr><td><code>lazyElements</code></td><td><code>true</code></td><td>Load each element's module when a template first holds it (<a href="ssr.html#lazy-elements">Lazy elements</a>)</td></tr>
   <tr><td><code>compileTemplates</code></td><td><code>true</code></td><td>Prepare <code>html</code> templates and JSX at build time</td></tr>
+  <tr><td><code>entries</code></td><td>none</td><td>HTML pages (globs under the root) that start an app: the scripts they load are entry modules, and what they and their tags put in the page is marked <code>entry</code> in the graph (<a href="gallery.html#GAL-29">GAL-29</a>)</td></tr>
   <tr><td><code>boundaries</code></td><td>none</td><td>What the entry supplies to the root, by name, token, or a token prefix ending in <code>*</code> (<a href="services.html#DI-17">DI-17</a>)</td></tr>
   <tr><td><code>external</code></td><td>none</td><td>ViewModels an ancestor provides as the page runs (<a href="services.html#DI-18">DI-18</a>)</td></tr>
   <tr><td><code>appFolders</code></td><td>none</td><td>The folders of the apps, for a scan that holds several (a gallery, a test run over every app): their elements may share a tag with another app's, while any other same-tag pair stays a build error (<a href="first_element.html#BLD-3">BLD-3</a>). Relative to the Vite root</td></tr>

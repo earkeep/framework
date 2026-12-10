@@ -57,6 +57,10 @@ export interface EarkeepOptions {
    * two elements with one tag (in a package, or an app and a package) stay a build error (BLD-3). Resolved against the
    * Vite root. Default: none, and every element is in one scope. */
   appFolders?: string[];
+  /** HTML pages (globs under the root) that start an app. The scripts they load are entry modules and the elements in
+   * their body are entries: the graph marks what they make and put in the page as `entry`, so a box nothing renders,
+   * provides or creates is an entry or unused. */
+  entries?: string[];
   /** Where to write the generated declarations that type `mount()` and `story()` against each view's declared
    * Needs (a `.d.ts` the project's tsconfig includes), relative to the root. Not written when unset. */
   declarations?: string;
@@ -147,6 +151,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       boundaries: options.boundaries,
       root: options.root,
       apps: options.appFolders?.map((f) => filePath(config.root, f)),
+      entries: options.entries,
     }));
 
   return {

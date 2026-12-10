@@ -17,8 +17,11 @@ export type NodeKind = "view" | "ui" | "viewmodel" | "interface" | "service" | "
  *   provides:   a view's `@container` declaration provides a service (the overlay builds it for the subtree).
  *   implements: a service answers an interface token.
  *   depends:    a service takes another service, an interface or a boundary as a constructor parameter.
+ *   creates:    code makes or mounts the node itself (`new`, `document.createElement("x-…")`, a class handed to
+ *               `provide`), in the class or in a function the class calls, rather than getting it from a template or
+ *               a container.
  */
-export type EdgeKind = "renders" | "uses" | "provides" | "implements" | "depends";
+export type EdgeKind = "renders" | "uses" | "provides" | "implements" | "depends" | "creates";
 
 export interface GraphMember {
   name: string;
@@ -62,6 +65,9 @@ export interface GraphNode {
   package?: string;
   /** A service built by a constructing function rather than a class. */
   fn?: boolean;
+  /** The page or module (a file, relative to the root) that puts the node in the page when an app starts: an HTML page
+   * that holds its tag, or an entry module (a script a page loads) that makes it. Such a node has no edge into it. */
+  entry?: string;
   /** A service created and started as soon as the view that provides it is ready. */
   eager?: boolean;
   /** On a view or UI element, when the graph knows the stories: those that draw it (see `src/vite/graph_stories.ts`). */

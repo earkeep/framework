@@ -26,7 +26,7 @@ const graph: GraphData = {
       escaped: "src/row_view.ts:9 hands vm to a library",
     },
     { id: "badge", kind: "ui", name: "Badge", tag: "x-badge", props: { label: "string", count: "number" } },
-    { id: "lonely", kind: "view", name: "LonelyView", tag: "x-lonely" },
+    { id: "lonely", kind: "view", name: "LonelyView", tag: "x-lonely", entry: "src/main.ts" },
     {
       id: "Impl",
       kind: "service",
@@ -63,6 +63,7 @@ const graph: GraphData = {
     { from: "Impl", to: "Backend", kind: "depends" },
     { from: "Impl", to: "Iface", kind: "depends", mode: "lazy" },
     { from: "Store", to: "Iface", kind: "implements" },
+    { from: "Store", to: "badge", kind: "creates" },
   ],
 };
 
@@ -74,6 +75,7 @@ describe("the group an edge is drawn in", () => {
     expect(groupOf({ from: "a", to: "b", kind: "depends" })).toBe("depends");
     expect(groupOf({ from: "a", to: "b", kind: "depends", mode: "lazy" })).toBe("depends-late");
     expect(groupOf({ from: "a", to: "b", kind: "renders" })).toBe("renders");
+    expect(groupOf({ from: "a", to: "b", kind: "creates" })).toBe("creates");
   });
 });
 
@@ -144,9 +146,10 @@ describe.runIf(inBrowser)("the graph page", () => {
     it("draws a box for every node and counts nodes and edges", async () => {
       await start();
       expect([...page.root.querySelectorAll(".eg-node text")].map((t) => t.textContent)).toEqual(graph.nodes.map((n) => n.name));
-      expect(page.count.textContent).toBe("8 nodes, 7 edges");
+      expect(page.count.textContent).toBe("8 nodes, 8 edges");
       // One path per kind of edge, however many edges.
-      expect(page.edgeLayer.querySelectorAll("path")).toHaveLength(7);
+      expect(page.edgeLayer.querySelectorAll("path")).toHaveLength(8);
+      expect(page.edgeLayer.querySelector(".eg-e-creates")!.getAttribute("d")!.match(/M/g)).toHaveLength(1);
       expect(page.edgeLayer.querySelector(".eg-e-renders")!.getAttribute("d")!.match(/M/g)).toHaveLength(2);
       expect(page.edgeLayer.querySelector(".eg-e-uses-write")!.getAttribute("d")!.match(/M/g)).toHaveLength(1);
       expect(page.edgeLayer.querySelector(".eg-e-depends-late")!.getAttribute("d")!.match(/M/g)).toHaveLength(1);
@@ -314,6 +317,16 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(page.details.querySelector("a")!.textContent).toBe("src/row_view.ts:3");
       click(node("Store").querySelector("rect")!);
       expect(page.details.querySelector("a")!.textContent).toBe("src/models.ts");
+    });
+
+    it("says what a box creates, what creates it, and the entry that puts it in the page", async () => {
+      await start();
+      click(node("Store").querySelector("rect")!);
+      expect(details()).toContain("Creates");
+      click(node("badge").querySelector("rect")!);
+      expect(details()).toContain("Created by");
+      click(node("lonely").querySelector("rect")!);
+      expect(details()).toContain("Entry: put in the page by src/main.ts");
     });
 
     it("marks how a dependency is taken", async () => {
@@ -647,7 +660,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       page.scopeSelect.dispatchEvent(new Event("change"));
       expect([...page.nodeEls.keys()]).not.toContain("lonely");
       expect(page.nodeEls.size).toBe(7);
-      expect(page.count.textContent).toBe("7 nodes, 7 edges");
+      expect(page.count.textContent).toBe("7 nodes, 8 edges");
       expect(new URLSearchParams(location.search).get("root")).toBe("app");
       page.scopeSelect.value = "";
       page.scopeSelect.dispatchEvent(new Event("change"));

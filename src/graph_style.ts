@@ -107,6 +107,7 @@ export const STYLE = `
 .eg-e-provides { stroke: var(--eg-call); stroke-dasharray: 6 3; }
 .eg-e-implements { stroke: var(--eg-viewmodel); stroke-dasharray: 2 3; }
 .eg-e-depends { stroke: var(--eg-service); } .eg-e-depends-late { stroke: var(--eg-service); stroke-dasharray: 5 3; }
+.eg-e-creates { stroke: var(--eg-ui); stroke-dasharray: 8 2 2 2; }
 .eg-faded { opacity: .12; }
 .eg-edge-label { fill: var(--eg-text); font-size: 12px; text-anchor: middle; pointer-events: none; user-select: none; paint-order: stroke;
   stroke: var(--eg-surface); stroke-width: 4px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }

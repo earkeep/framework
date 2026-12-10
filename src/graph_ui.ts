@@ -69,6 +69,7 @@ const OUT_LABEL: Record<EdgeKind, string> = {
   provides: "Provides",
   implements: "Implements",
   depends: "Depends on",
+  creates: "Creates",
 };
 const IN_LABEL: Record<EdgeKind, string> = {
   renders: "Rendered by",
@@ -76,11 +77,12 @@ const IN_LABEL: Record<EdgeKind, string> = {
   provides: "Provided by",
   implements: "Implemented by",
   depends: "Needed by",
+  creates: "Created by",
 };
 /** The drawn groups of edges: a `uses` that writes and a `depends` that is lazy look their own way. */
 /** How many app colours the stylesheet names; the n-th app beyond them starts over. */
 const APP_COLOURS = 6;
-const GROUPS = ["renders", "uses", "uses-write", "provides", "implements", "depends", "depends-late"] as const;
+const GROUPS = ["renders", "uses", "uses-write", "provides", "implements", "depends", "depends-late", "creates"] as const;
 type Group = (typeof GROUPS)[number];
 export const groupOf = (e: GraphEdge): Group =>
   e.kind === "uses" ? (e.written?.length ? "uses-write" : "uses") : e.kind === "depends" && e.mode ? "depends-late" : e.kind;
@@ -579,6 +581,7 @@ export class GraphPage {
         el("p", { class: "eg-meta" }, el("a", { href: `vscode://file/${this.data.dir}/${where}`, title: "Open in the editor" }, where)),
       );
     }
+    if (n.entry) parts.push(el("p", { class: "eg-meta eg-entry" }, `Entry: put in the page by ${n.entry}`));
     if (this.data.storiesKnown && (n.kind === "view" || n.kind === "ui")) parts.push(this.stories(n));
     if (n.escaped) parts.push(el("p", { class: "eg-note" }, `Its use of the view model could not be followed: ${n.escaped}`));
     const props = Object.entries(n.props ?? {});

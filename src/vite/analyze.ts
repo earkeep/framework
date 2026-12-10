@@ -3,6 +3,7 @@ import { existsSync, readFileSync, globSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
 import { analyzeViewModelUse, baseTypeArgument, type ViewModelUse } from "./view_model_use.ts";
+import { analyzeCreations, type Creations } from "./creates.ts";
 import { analyzeServices, declareComponents, type Declared, type ServicesAnalysis, type ServicesContext } from "./services.ts";
 
 export type PropKind = "string" | "number" | "boolean" | "other";
@@ -62,6 +63,9 @@ export interface Analysis {
   services: ServicesAnalysis;
   /** A view model an ancestor provides at runtime (`external`), which no overlay builds. */
   isExternal(token: string): boolean;
+  /** What code makes or mounts (`new`, `createElement`, a class handed to `provide`, a function that does), and what the
+   * entry modules and HTML pages put in the page (`src/vite/creates.ts`). Worked out on the first call: the graph asks. */
+  creations(): Creations;
   /** The app a source file belongs to (a folder of the `apps` option), or "" for a file no app owns (a package's). */
   scopeOf(file: string): string;
   /** The element a template in `fromFile` draws with `tag`. Where apps define the same tag, that of the file's own app
@@ -86,6 +90,9 @@ export interface ProjectOptions {
   /** Folders (absolute) that are apps. Two apps may each define an element with the same tag, since each is built with
    * the packages it uses and never with the other; any other pair of same-tag elements is BLD-3. */
   apps?: string[];
+  /** HTML pages (globs under the root) that start an app: the scripts they load are entry modules, and the elements
+   * their body holds are entries. */
+  entries?: string[];
 }
 
 const FRAMEWORK = "@earkeep/framework";
@@ -110,6 +117,9 @@ export class Project {
   private projectVersion = 0;
   private service: ts.LanguageService;
   private options: ts.CompilerOptions;
+  /** The entry modules (absolute) the `entries` pages load, and the custom tags in those pages' bodies. */
+  entryScripts: string[] = [];
+  entryTags: { tag: string; file: string }[] = [];
   private cached: { program: ts.Program; analysis: Analysis } | null = null;
 
   constructor(root: string, config: ProjectOptions) {
@@ -162,8 +172,31 @@ export class Project {
         .map((f) => filePath(this.root, f))
         .filter((f) => !f.includes("/node_modules/") && /\.tsx?$/.test(f) && !f.endsWith(".d.ts")),
     );
+    this.scanEntries();
     this.cached = null;
     this.projectVersion++;
+  }
+
+  private scanEntries() {
+    this.entryScripts = [];
+    this.entryTags = [];
+    for (const page of (this.config.entries ?? []).flatMap((g) => globSync(g, { cwd: this.root }))) {
+      const file = filePath(this.root, page);
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/<script\b[^>]*(?<![\w-])src=["']([^"']+)["']/g)) {
+        const src = m[1].split(/[?#]/)[0];
+        // Absolute to the page's own folder (the app's Vite root), else to the project's root.
+        const script = [join(dirname(file), src.replace(/^\//, "")), join(this.root, src)]
+          .map((f) => filePath(f))
+          .find((f) => existsSync(f));
+        if (script && !this.entryScripts.includes(script)) {
+          this.entryScripts.push(script);
+          this.extra.add(script);
+        }
+      }
+      const body = text.slice(Math.max(text.search(/<body[\s>]/i), 0));
+      for (const m of body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)) this.entryTags.push({ tag: m[1], file });
+    }
   }
 
   includes(file: string) {
@@ -382,6 +415,7 @@ class Analyzer {
 
     const byTag = new Map<string, ComponentInfo[]>();
     for (const c of components) byTag.set(c.tag, [...(byTag.get(c.tag) ?? []), c]);
+    let creations: Creations | undefined;
     const analysis: Analysis = {
       classes: this.classes,
       byFileAndName: new Map(this.classes.map((c) => [`${c.file}#${c.name}`, c])),
@@ -395,6 +429,7 @@ class Analyzer {
       services: undefined as never,
       isExternal: (token) => this.isExternal(token),
       scopeOf: (file) => this.project.scopeOf(file),
+      creations: () => (creations ??= this.creations(analysis)),
       viewKey: (c) => (byTag.get(c.tag)!.length > 1 ? `${c.tag}#${c.cls.token}` : c.tag),
       componentForTag: (tag, fromFile) => {
         const list = byTag.get(tag) ?? [];
@@ -410,6 +445,27 @@ class Analyzer {
     analysis.viewModelUse = use.uses;
     this.errors.push(...use.errors);
     return analysis;
+  }
+
+  private creations(a: Analysis): Creations {
+    const nodes = new Set([...a.components.map((c) => c.cls.token), ...a.services.services.keys()]);
+    const entryFiles = new Map(this.project.entryScripts.map((f) => [f, this.rel(f)]));
+    return analyzeCreations({
+      program: this.program,
+      checker: this.checker,
+      // The code the app runs: not the dependencies, nor stories, tests and testing folders.
+      readable: (file) =>
+        !file.includes("/node_modules/") && !file.endsWith(".d.ts") && (isCandidateFile(file) || entryFiles.has(filePath(file))),
+      nodeOf: (decl) => {
+        const info = this.byNode.get(decl);
+        return info && nodes.has(info.token) ? info.token : null;
+      },
+      tagToken: (tag, file) => a.componentForTag(tag, file)?.cls.token ?? null,
+      isHtml: (id) => this.project.frameworkName(id) === "html",
+      entryFiles,
+      entryTags: this.project.entryTags,
+      rel: (file) => this.rel(file),
+    });
   }
 
   /** The elements a view draws with JSX component tags (`<ButtonElement/>`) are its template tags too, as the
