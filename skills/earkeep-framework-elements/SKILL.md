@@ -22,14 +22,18 @@ export class TagChip extends UIElement<TagChipProps> {
     return html`
       <span class="tag">
         ${label}
-        ${removable ? html`<button @click=${() => this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}>×</button>` : null}
+        ${removable ? html`<button @click=${this.dismiss}>×</button>` : null}
       </span>
     `;
+  }
+
+  private dismiss() {
+    this.dispatchEvent(new CustomEvent("remove", { bubbles: true }));
   }
 }
 ```
 
-Use it by tag anywhere: `<x-tag-chip label="urgent" removable @remove=${() => vm.removeTag("urgent")}></x-tag-chip>`. Never import a component to use it, never call `customElements.define`.
+Use it by tag anywhere: `<x-tag-chip .label=${tag.name} removable @remove=${tag.remove}></x-tag-chip>`. Never import a component to use it, never call `customElements.define`.
 
 A view element with a ViewModel interface:
 
@@ -131,7 +135,8 @@ Put `<slot>` and `<slot name="x">` in a light-DOM component; given children move
 
 ## Common mistakes
 
-- Passing anything but a plain path as a handler and expecting it bound: only `a.b`, `a?.b`, `a[k]`, `this.#b`, `a.b!` and `a.b as T` are called on their object (the path is read as if with `?.`; `this` is that object, so a callback handed down as `on.x` or `props.x` should be an arrow function). A conditional, a call or a variable is passed as it is (TPL-21).
+- Writing a handler as an arrow function in the template (`@click=${() => this.save()}`, `@submit=${(e) => { … }}`): make it a method of the component or the ViewModel and pass its path (`@click=${this.save}`, `@change=${vm.toggle}`). It is called on its object with no binding (TPL-21). Name it with TS `private`, not `#`: `#private` members turn off in-place HMR (HMR-3). A view handler that needs the ViewModel reads it from a field set in `render` (`private vm!: VM`, `this.vm = vm`); one that needs an argument the event lacks is a method of the object that has it (`@remove=${tag.remove}`).
+- Passing anything but a plain path as a handler and expecting it bound: only `a.b`, `a?.b`, `a[k]`, `this.#b`, `a.b!` and `a.b as T` are called on their object (the path is read as if with `?.`; `this` is that object, so a callback handed down as `on.x` or `props.x` should be an arrow function or a bound method; only event bindings are rewritten, so a method passed as a prop, `.onSave=${this.save}`, loses `this`). A conditional, a call or a variable is passed as it is (TPL-21).
 - Setting an object through an attribute: use `.prop=`.
 - Using `.value=${x}` and expecting it to overwrite what the user typed when `x` did not change: it will not, by design (TPL-3).
 - Computing display strings in `render()` that several views need: put them in the ViewModel, where stories can show them.

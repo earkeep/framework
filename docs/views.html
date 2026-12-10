@@ -48,34 +48,58 @@ import type { TodoItemViewModel } from "./todo_item";
 
 @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
 export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
+  private vm!: TodoListViewModel;
+
   render(vm: TodoListViewModel) {
+    this.vm = vm;
     if (vm.loading) return html`&lt;p&gt;Loading…&lt;/p&gt;`;
     return html`
-      &lt;form @submit=${(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
-        &lt;input .value=${vm.draft} @input=${(e) =&gt; (vm.draft = e.currentTarget.value)}&gt;
+      &lt;form @submit=${this.add}&gt;
+        &lt;input .value=${vm.draft} @input=${this.type}&gt;
         &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
       &lt;/form&gt;
       &lt;ul&gt;${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`&lt;li&gt;&lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;&lt;/li&gt;`)}&lt;/ul&gt;
       &lt;p&gt;${vm.remaining} left&lt;/p&gt;
     `;
   }
+
+  private add(e: Event) {
+    e.preventDefault();
+    this.vm.add();
+  }
+
+  private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
+    this.vm.draft = e.currentTarget.value;
+  }
 }</code></pre><pre class="jsx"><code>import { ViewElement, container, repeat } from "@earkeep/framework";
 import type { TodoItemViewModel } from "./todo_item";
 
 @container&lt;[], [TodoListViewModel, TodoItemViewModel]&gt;()
 export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
+  private vm!: TodoListViewModel;
+
   render(vm: TodoListViewModel) {
+    this.vm = vm;
     if (vm.loading) return &lt;p&gt;Loading…&lt;/p&gt;;
     return (
       &lt;&gt;
-        &lt;form on:submit={(e: Event) =&gt; { e.preventDefault(); vm.add(); }}&gt;
-          &lt;input prop:value={vm.draft} on:input={(e) =&gt; (vm.draft = e.currentTarget.value)} /&gt;
+        &lt;form on:submit={this.add}&gt;
+          &lt;input prop:value={vm.draft} on:input={this.type} /&gt;
           &lt;button bool:disabled={!vm.draft}&gt;Add&lt;/button&gt;
         &lt;/form&gt;
         &lt;ul&gt;{repeat(vm.items, (t) =&gt; t.id, (t) =&gt; &lt;li&gt;&lt;x-todo-item prop:todo={t} /&gt;&lt;/li&gt;)}&lt;/ul&gt;
         &lt;p&gt;{vm.remaining} left&lt;/p&gt;
       &lt;/&gt;
     );
+  }
+
+  private add(e: Event) {
+    e.preventDefault();
+    this.vm.add();
+  }
+
+  private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
+    this.vm.draft = e.currentTarget.value;
   }
 }</code></pre></div>
 <p>The <code>@container&lt;Provides, Needs&gt;()</code> line says what the view provides and what it takes from above. Here it provides nothing and takes its own ViewModel and the one its rows use. <a href="services.html">Chapter 5</a> is about that line; for now, <code>npx earkeep needs</code> prints the right one for every view.</p>

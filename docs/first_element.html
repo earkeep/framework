@@ -46,9 +46,13 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
     return html`
       &lt;span class="tag"&gt;
         ${label}
-        ${removable ? html`&lt;button @click=${() =&gt; this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}&gt;×&lt;/button&gt;` : null}
+        ${removable ? html`&lt;button @click=${this.dismiss}&gt;×&lt;/button&gt;` : null}
       &lt;/span&gt;
     `;
+  }
+
+  private dismiss() {
+    this.dispatchEvent(new CustomEvent("remove", { bubbles: true }));
   }
 }</code></pre><pre class="jsx"><code>import { UIElement } from "@earkeep/framework";
 
@@ -62,9 +66,13 @@ export class TagChip extends UIElement&lt;TagChipProps&gt; {
     return (
       &lt;span class="tag"&gt;
         {label}{" "}
-        {removable ? &lt;button on:click={() =&gt; this.dispatchEvent(new CustomEvent("remove", { bubbles: true }))}&gt;×&lt;/button&gt; : null}
+        {removable ? &lt;button on:click={this.dismiss}&gt;×&lt;/button&gt; : null}
       &lt;/span&gt;
     );
+  }
+
+  private dismiss() {
+    this.dispatchEvent(new CustomEvent("remove", { bubbles: true }));
   }
 }</code></pre></div>
 <p>Use it in the page, or in any template, by its tag:</p>
@@ -109,7 +117,8 @@ chip.label = "later";                                <span class="c">// property
 
 <h2 id="events">Events</h2>
 <p>A UI element reports what happened through ordinary DOM events. Native events (<code>click</code>, <code>input</code>, <code>change</code>) bubble out of it as they are. Anything else is a <code>CustomEvent</code> the element dispatches, which the template using it listens to with <span class="ts"><code>@name</code></span><span class="jsx"><code>on:name</code></span>:</p>
-<div class="syntax"><pre class="ts"><code>html`&lt;x-tag-chip label="urgent" removable @remove=${() =&gt; vm.removeTag("urgent")}&gt;&lt;/x-tag-chip&gt;`</code></pre><pre class="jsx"><code>&lt;x-tag-chip label="urgent" removable on:remove={() =&gt; vm.removeTag("urgent")} /&gt;</code></pre></div>
+<div class="syntax"><pre class="ts"><code>html`&lt;x-tag-chip .label=${tag.name} removable @remove=${tag.remove}&gt;&lt;/x-tag-chip&gt;`   <span class="c">// calls tag.remove(event)</span></code></pre><pre class="jsx"><code>&lt;x-tag-chip prop:label={tag.name} removable on:remove={tag.remove} /&gt;   <span class="c">// calls tag.remove(event)</span></code></pre></div>
+<p>Hand a listener a method, as here and in the chip's own <span class="ts"><code>@click=${this.dismiss}</code></span><span class="jsx"><code>on:click={this.dismiss}</code></span>, rather than an arrow function. A plain path to a method is called on its object, so <code>this</code> is right without binding (<a href="templates.html#TPL-21">TPL-21</a>), and the handler has a name a stack trace and a reader can find. <a href="templates.html#events">Events</a> has the details.</p>
 <p>Templates and their bindings are the subject of <a href="templates.html">chapter 2</a>.</p>
 
 <h2 id="local-state">Local state</h2>
@@ -119,9 +128,13 @@ chip.label = "later";                                <span class="c">// property
 
   render({ label }: { label: string }) {
     return html`
-      &lt;button aria-expanded=${this.open} @click=${() =&gt; (this.open = !this.open)}&gt;${label}&lt;/button&gt;
+      &lt;button aria-expanded=${this.open} @click=${this.toggle}&gt;${label}&lt;/button&gt;
       ${this.open ? html`&lt;slot&gt;&lt;/slot&gt;` : null}
     `;
+  }
+
+  private toggle() {
+    this.open = !this.open;
   }
 }</code></pre><pre class="jsx"><code>export class Disclosure extends UIElement&lt;{ label: string }&gt; {
   open = false;
@@ -129,10 +142,14 @@ chip.label = "later";                                <span class="c">// property
   render({ label }: { label: string }) {
     return (
       &lt;&gt;
-        &lt;button aria-expanded={this.open} on:click={() =&gt; (this.open = !this.open)}&gt;{label}&lt;/button&gt;
+        &lt;button aria-expanded={this.open} on:click={this.toggle}&gt;{label}&lt;/button&gt;
         {this.open ? &lt;slot /&gt; : null}
       &lt;/&gt;
     );
+  }
+
+  private toggle() {
+    this.open = !this.open;
   }
 }</code></pre></div>
 <ul class="rules">
