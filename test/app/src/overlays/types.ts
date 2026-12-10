@@ -39,3 +39,12 @@ export interface PingSource {
 export interface AliasViewModel {
   readonly text: string;
 }
+
+/** A token a module-level singleton is handed out under. */
+export interface SharedSource {
+  readonly kind?: string;
+}
+
+export interface SharedViewModel {
+  readonly text: string;
+}

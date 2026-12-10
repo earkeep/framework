@@ -4,6 +4,7 @@ import * as shelf from "../src/overlays/shelf.services";
 import { LoudGreeter, NamesModel, ShelfRowViewModelImpl, ShelfViewModelImpl } from "../src/overlays/models";
 import { ShelfView } from "../src/overlays/shelf_view";
 import { AliasView } from "../src/overlays/alias_view";
+import { SharedView } from "../src/overlays/shared_view";
 import * as alias from "../src/overlays/alias.services";
 import { ColdView } from "../src/overlays/cold_view";
 import * as types from "../src/overlays/types";
@@ -117,6 +118,23 @@ describe("one instance under two tokens", () => {
     mounted.dispose();
     await new Promise((resolve) => setTimeout(resolve));
     expect(alias.PingModel.stops).toBe(1);
+  });
+});
+
+describe("one object handed to overlays one after another", () => {
+  it("is started afresh by an overlay handed it after the one that held it was disposed (LC-13)", async () => {
+    alias.PingModel.starts = 0;
+    alias.PingModel.stops = 0;
+    const first = await mount(SharedView, { real: [alias] });
+    expect(alias.PingModel.starts).toBe(1);
+    first.dispose();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(alias.PingModel.stops).toBe(1);
+    const second = await mount(SharedView, { real: [alias] });
+    expect(alias.PingModel.starts).toBe(2);
+    second.dispose();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(alias.PingModel.stops).toBe(2);
   });
 });
 
