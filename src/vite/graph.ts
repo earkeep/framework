@@ -1,8 +1,7 @@
 /** The graph of views, ViewModels and services (`src/graph.ts`), built from the analysis: the template tags of each
  * view, what its `@container` declaration provides, what each service takes, and what each view reads, writes and calls
  * on its ViewModel (`Analysis.viewModelUse`). */
-import type { Analysis, DepSpec } from "./analyze.ts";
-import type { ServiceInfo } from "./services.ts";
+import type { Analysis, DepSpec, ServiceInfo } from "./types.ts";
 import type { GraphData, GraphEdge, GraphMember, GraphNode, GraphStory } from "../graph.ts";
 
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;

@@ -1,4 +1,5 @@
-import { currentEnter, reportError } from "./scheduler.ts";
+import { currentEnter } from "./queue.ts";
+import { reportError } from "./errors.ts";
 
 /**
  * Reactivity core. Class instances are observed in place (own fields become tracked accessors,

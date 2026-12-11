@@ -1,7 +1,7 @@
 /** The dev server's side of the graph page: the page, the graph as JSON, and the virtual module the page loads. */
 import { relative, sep } from "node:path";
 import type { ViteDevServer } from "vite";
-import type { Analysis } from "./analyze.ts";
+import type { Analysis } from "./types.ts";
 import { collapseViewModels } from "../graph.ts";
 import { buildGraph } from "./graph.ts";
 import { storyLinks, type StoryRef } from "./graph_stories.ts";

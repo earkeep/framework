@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { effect, reactive } from "../../../src/reactivity.ts";
-import { flushNow, flushRenders, reportError, scheduleRender } from "../../../src/scheduler.ts";
+import { flushNow, flushRenders, scheduleRender } from "../../../src/scheduler.ts";
+import { reportError } from "../../../src/errors.ts";
 import { compiled, htmlCompiled, render } from "../../../src/template.ts";
 import { writeSnapshots } from "../../../src/container.ts";
 import { EMPTY_SPEC, Overlay } from "../../../src/overlay.ts";

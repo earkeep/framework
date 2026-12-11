@@ -1,41 +1,5 @@
 import ts from "typescript";
-import type { ClassInfo, ComponentInfo } from "./analyze.ts";
-
-/**
- * What one view does with its ViewModel interface: the members it reads, writes and calls. The build checks that
- * the interface holds no more than that (VW-13), and tooling (a graph of views, services and the reactive properties
- * each one reads and writes) can draw from it. One entry per view element, in `Analysis.viewModelUse`.
- */
-export interface ViewModelUse {
-  /** The view element. */
-  view: ComponentInfo;
-  /** The ViewModel interface (or type) the view names as its first type argument. */
-  viewModel: string;
-  /** Every member of the interface, inherited ones included, with how it is declared. */
-  members: Record<string, { kind: "property" | "method"; readonly: boolean }>;
-  /** Properties and methods the view reads, or refers to without calling (`@click=${vm.save}`), sorted. */
-  read: string[];
-  /** Properties the view assigns (`vm.draft = …`, `vm.count++`), sorted. */
-  written: string[];
-  /** Methods the view calls (`vm.save()`), sorted. */
-  called: string[];
-  /**
-   * Members that reach a function whose body cannot be read (a library's, say) as the parameter type it declares:
-   * used, but whether they are read or written is unknown. Sorted.
-   */
-  passed: string[];
-  /** Members no code of the view uses. Each is a build error. */
-  unused: string[];
-  /** Properties the view only reads that the interface does not declare `readonly`. Each is a build error. */
-  mutableButOnlyRead: string[];
-  /**
-   * How the whole ViewModel got away from the view, when it did (a template binding, a field, a function with no
-   * body and no narrower parameter type): nothing more can be said about what the view uses, so the build fails
-   * with it and no member is reported `unused` or `mutableButOnlyRead`. `read`, `written` and `called` hold only
-   * what was seen.
-   */
-  escaped?: string;
-}
+import type { ClassInfo, ComponentInfo, ViewModelUse } from "./types.ts";
 
 interface Context {
   checker: ts.TypeChecker;

@@ -3,72 +3,23 @@
 import ts from "typescript";
 import { dirname, join } from "node:path";
 import { filePath } from "./paths.ts";
-import type { Analysis, ClassInfo, ComponentInfo, DepSpec, Project } from "./analyze.ts";
-
-/** A class or a constructing function that builds one thing the container can hand out. */
-export interface ServiceInfo {
-  /** A class: its token. A function: `file#name`. Also what the runtime's class and function markers carry. */
-  key: string;
-  name: string;
-  kind: "class" | "fn";
-  /** The module that defines it. */
-  file: string;
-  deps: DepSpec[];
-  /** Every token it answers: itself (a class) or its return type (a function), and the interfaces of that class. */
-  provides: string[];
-  eager: boolean;
-}
-
-/** A service as one module exports it: what `import("<module>")` gives it under `exportName`. */
-export interface Member {
-  module: string;
-  exportName: string;
-  service: ServiceInfo;
-}
-
-export interface Declared {
-  /** What `Provides` names, flattened to members, and the files of the services files among them. */
-  members: Member[];
-  files: string[];
-  /** The tokens `Needs` lists. */
-  needs: string[];
-  /** Where the types the declaration names are declared, to write them into generated declarations. */
-  provideRefs: Ref[];
-  needRefs: Ref[];
-  node: ts.Node;
-}
-
-export interface Ref {
-  kind: "class" | "fn" | "module";
-  file: string;
-  name: string;
-}
-
-export interface ServicesAnalysis {
-  services: Map<string, ServiceInfo>;
-  /** A services file: everything it exports. */
-  files: Map<string, Member[]>;
-  /** The Needs each element must declare, with the first reason found for each (a chain, innermost first). */
-  needs: Map<ComponentInfo, Map<string, string>>;
-}
-
-export interface ServicesContext {
-  project: Project;
-  program: ts.Program;
-  checker: ts.TypeChecker;
-  analysis: Analysis;
-  byNode: Map<ts.ClassDeclaration, ClassInfo>;
-  deps(cls: ClassInfo): DepSpec[];
-  implementsOf(cls: ClassInfo): string[];
-  eager(cls: ClassInfo): boolean;
-  errors: string[];
-  rel(file: string): string;
-}
+import type {
+  Analysis,
+  ClassInfo,
+  ComponentInfo,
+  DepSpec,
+  Member,
+  Ref,
+  ServiceInfo,
+  ServicesAnalysis,
+  ServicesContext,
+  SymbolResolver,
+} from "./types.ts";
 
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
 /** The `@container<P, N>()` decorator of a class. */
-export function decoratorOf(project: Project, node: ts.ClassDeclaration): ts.Decorator | undefined {
+export function decoratorOf(project: SymbolResolver, node: ts.ClassDeclaration): ts.Decorator | undefined {
   return ts.getDecorators(node)?.find((d) => {
     const call = d.expression;
     return ts.isCallExpression(call) && ts.isIdentifier(call.expression) && project.frameworkName(call.expression) === "container";

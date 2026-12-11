@@ -2,98 +2,10 @@ import ts from "typescript";
 import { existsSync, readFileSync, globSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
-import { analyzeViewModelUse, baseTypeArgument, type ViewModelUse } from "./view_model_use.ts";
+import { analyzeViewModelUse, baseTypeArgument } from "./view_model_use.ts";
 import { analyzeCreations, type Creations } from "./creates.ts";
-import { analyzeServices, declareComponents, type Declared, type ServicesAnalysis, type ServicesContext } from "./services.ts";
-
-export type PropKind = "string" | "number" | "boolean" | "other";
-
-export type DepSpec =
-  | { kind: "token"; token: string }
-  | { kind: "props"; token?: string }
-  | { kind: "lazy"; token: string }
-  | { kind: "factory"; token: string }
-  | { kind: "started"; token: string }
-  | { kind: "unresolved"; text: string };
-
-export interface ClassInfo {
-  name: string;
-  file: string;
-  token: string;
-  node: ts.ClassDeclaration;
-  exported: boolean;
-  abstract: boolean;
-  /** May be auto-bound: not in stories, tests or testing/ folders. */
-  candidate: boolean;
-  base?: ClassInfo;
-  /** Extends something that is neither a user class nor a framework element (HTMLElement, Error…). */
-  extendsOther: boolean;
-  frameworkBase?: { kind: "view" | "ui"; typeArgs: readonly ts.TypeNode[] };
-  ownImplements: string[];
-  ownDeps: DepSpec[] | null;
-  /** `static eager = true`: created and started when the overlay that provides it is ready. */
-  ownEager: boolean;
-}
-
-export interface ComponentInfo {
-  cls: ClassInfo;
-  kind: "view" | "ui";
-  tag: string;
-  customTag: boolean;
-  vmToken?: string;
-  propsToken?: string;
-  props: Record<string, PropKind>;
-  templateTags: string[];
-  /** The `@container<Provides, Needs>()` declaration, when the view has one (the overlay design). */
-  declared?: Declared;
-}
-
-export interface Analysis {
-  classes: ClassInfo[];
-  byFileAndName: Map<string, ClassInfo>;
-  components: ComponentInfo[];
-  componentsByClass: Map<ClassInfo, ComponentInfo>;
-  recipes: Map<string, { cls: ClassInfo; deps: DepSpec[] }>;
-  root: ComponentInfo | null;
-  stories: { file: string; order: string[] }[];
-  errors: string[];
-  /** What each view reads, writes and calls on its ViewModel interface (VW-13), one entry per view element. */
-  viewModelUse: ViewModelUse[];
-  /** Services files, declared containers and the Needs derived for every element. */
-  services: ServicesAnalysis;
-  /** A view model an ancestor provides at runtime (`external`), which no overlay builds. */
-  isExternal(token: string): boolean;
-  /** What code makes or mounts (`new`, `createElement`, a class handed to `provide`, a function that does), and what the
-   * entry modules and HTML pages put in the page (`src/vite/creates.ts`). Worked out on the first call: the graph asks. */
-  creations(): Creations;
-  /** The app a source file belongs to (a folder of the `apps` option), or "" for a file no app owns (a package's). */
-  scopeOf(file: string): string;
-  /** The element a template in `fromFile` draws with `tag`. Where apps define the same tag, that of the file's own app
-   * (a package's file: a package's); where one element has the tag, that one. */
-  componentForTag(tag: string, fromFile: string): ComponentInfo | undefined;
-  /** What the manifest and a component's meta call the element: its tag, or, where apps define the same tag, the tag
-   * and the class token. */
-  viewKey(c: ComponentInfo): string;
-}
-
-export interface ProjectOptions {
-  include: string;
-  stories: string;
-  tagPrefix: string;
-  mode: string;
-  /** View-model tokens an ancestor provides at runtime: by name, full token, or a token prefix ending in "*". */
-  external?: string[];
-  /** Tokens the app's entry supplies to the root view (`provide<Backend>(document.body, api)`). */
-  boundaries?: string[];
-  /** The root view's class, when index.html does not hold its element (an entry that appends it). */
-  root?: string;
-  /** Folders (absolute) that are apps. Two apps may each define an element with the same tag, since each is built with
-   * the packages it uses and never with the other; any other pair of same-tag elements is BLD-3. */
-  apps?: string[];
-  /** HTML pages (globs under the root) that start an app: the scripts they load are entry modules, and the elements
-   * their body holds are entries. */
-  entries?: string[];
-}
+import { analyzeServices, declareComponents } from "./services.ts";
+import type { Analysis, ClassInfo, ComponentInfo, DepSpec, ProjectOptions, PropKind, ServicesContext } from "./types.ts";
 
 const FRAMEWORK = "@earkeep/framework";
 const kebab = (name: string) =>

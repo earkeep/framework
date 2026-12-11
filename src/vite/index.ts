@@ -13,7 +13,8 @@ import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import type { StoryRef } from "./graph_stories.ts";
 import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, graphStories, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
-import { Project, type Analysis, type ClassInfo, type ComponentInfo, type DepSpec } from "./analyze.ts";
+import { Project } from "./analyze.ts";
+import type { Analysis, ClassInfo, ComponentInfo, DepSpec } from "./types.ts";
 import {
   declarationsFile,
   eraseContainerImport,

@@ -1,24 +1,16 @@
 import { batch, createObserver, reactive, runTracked, stopObserver, untracked } from "./reactivity.ts";
 import { render as renderTemplate, renderedRange, serverDrawn, SLOT_HOST, unrender, whenRefsSet, type Template } from "./template.ts";
-import { COMMIT, RENDERED, flushRenders, noteRendered, reportError, scheduleRender, withCurrentElement } from "./scheduler.ts";
+import { COMMIT, RENDERED } from "./queue.ts";
+import { reportError, withCurrentElement } from "./errors.ts";
+import { flushRenders, noteRendered, scheduleRender } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./ssr.ts";
 import { InjectEvent, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
 import { IS_PROP, REST_SET } from "./spread.ts";
+import { META, metaOf, type ComponentMeta } from "./meta.ts";
+export { META, metaOf, type ComponentMeta, type PropKind } from "./meta.ts";
 import { EMPTY_SPEC, Overlay, PROPS_OVERLAY, missingHint, overlaySpecOf } from "./overlay.ts";
-
-export type PropKind = "string" | "number" | "boolean" | "other";
-
-/** What the Vite plugin knows about a component, written by `__ekComponent`. */
-export interface ComponentMeta {
-  kind: "view" | "ui";
-  tag: string;
-  /** The key of the element in the manifest, when it is not the tag (apps that define the same tag). */
-  view?: string;
-  token?: string;
-  props: Record<string, PropKind>;
-}
 
 /** What a component is given beyond the props it declares: undeclared properties (`.title=${x}`, a spread) and
  * attributes (`data-*`, `aria-*`, `class`, `style`) set at its use site. Read from `props.rest`, in a render
@@ -30,7 +22,6 @@ export interface RestProps {
   readonly rest: Rest;
 }
 
-export const META = Symbol("earkeep.meta");
 const REST: unique symbol = Symbol("earkeep.rest") as never;
 const PROPS: unique symbol = Symbol.for("earkeep.props") as never;
 
@@ -45,10 +36,6 @@ function setterOf(proto: object | null, key: string): ((v: unknown) => void) | u
 }
 
 const attributeName = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-
-export function metaOf(ctor: unknown): ComponentMeta | undefined {
-  return (ctor as Record<symbol, ComponentMeta> | undefined)?.[META];
-}
 
 /** Called by generated code right after a component class. */
 export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {

@@ -12,7 +12,8 @@ import { attributeText, isMapped } from "./attrs.ts";
 import { SpreadState, setProperty, snapshot } from "./spread.ts";
 import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
-import { flushNow, flushRenders, noteRendered, reportError, scheduleFlush } from "./scheduler.ts";
+import { flushNow, flushRenders, noteRendered, scheduleFlush } from "./scheduler.ts";
+import { reportError } from "./errors.ts";
 import { isServerRender, PendingTaskEvent } from "./ssr.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 

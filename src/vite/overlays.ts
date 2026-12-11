@@ -2,8 +2,9 @@
  * the manifest of services and views, the generated declarations and the report of derived Needs. */
 import ts from "typescript";
 import { dirname, relative } from "node:path";
-import type { Analysis, ClassInfo, ComponentInfo, Project } from "./analyze.ts";
-import { decoratorOf, deriveNeeds, type Ref } from "./services.ts";
+import type { Project } from "./analyze.ts";
+import type { Analysis, ClassInfo, ComponentInfo, Ref } from "./types.ts";
+import { decoratorOf, deriveNeeds } from "./services.ts";
 import { filePath } from "./paths.ts";
 
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;

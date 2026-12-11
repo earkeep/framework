@@ -9,7 +9,8 @@ import { defineComponent, refreshLive, type ComponentMeta } from "../../../src/e
 import { InjectEvent, tokenOf } from "../../../src/container.ts";
 import { __ekModule, __ekObservable, onStoriesChange } from "../../../src/internal.ts";
 import { effect, observeInstance, observeMock, reactive, toRaw, trackDep, isProxy } from "../../../src/reactivity.ts";
-import { flush, flushRenders, noteRendered, reportError, scheduleRender } from "../../../src/scheduler.ts";
+import { flush, flushRenders, noteRendered, scheduleRender } from "../../../src/scheduler.ts";
+import { reportError } from "../../../src/errors.ts";
 import { mountStory, type AnyStory } from "../../../src/stories.ts";
 import { ShadowBadge } from "../src/components/shadow_badge";
 import { TagChip } from "../src/ui/tag_chip";

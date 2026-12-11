@@ -2,10 +2,11 @@
  * is made when the view connects and disposed when it disconnects; the overlays follow the element tree. The one
  * container of an app is the plugin's manifest and this resolver. */
 import { observeMock, reactive, withScope, type Dispose } from "./reactivity.ts";
-import { flushRenders, reportError } from "./scheduler.ts";
+import { flushRenders } from "./scheduler.ts";
+import { reportError } from "./errors.ts";
 import { isServerRender, serverState, PendingTaskEvent } from "./ssr.ts";
 import { SERVER_RENDER } from "./flags.ts";
-import { metaOf, type ComponentClass } from "./element.ts";
+import { metaOf } from "./meta.ts";
 import { InjectEvent, TOKEN, snapshotSources, writeSnapshots, type Token } from "./container.ts";
 
 /** What a service asks for: a parameter of its constructor or of its constructing function. */
@@ -47,7 +48,7 @@ const specs = new WeakMap<object, OverlaySpec>();
 const providedBy = new Map<string, Set<string>>();
 
 /** Called by the code the plugin writes after a view that provides something. */
-export function registerOverlay(view: ComponentClass, spec: OverlaySpec) {
+export function registerOverlay(view: object, spec: OverlaySpec) {
   specs.set(view, spec);
   // Registered before the element is defined (no tag yet) and again after: the hints need the tag.
   const tag = metaOf(view)?.tag;
