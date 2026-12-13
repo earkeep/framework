@@ -305,6 +305,8 @@ const DELEGATED = new Set([
 ]);
 const HANDLERS = Symbol("earkeep.handlers");
 const delegatedRoots = new WeakMap<Node, Set<string>>();
+/** The `@document:` parts of a delegated type, by document: called by the document's delegated listener after the walk. */
+const GLOBALS = new WeakMap<Node, Map<string, Set<AttrPart>>>();
 
 function delegate(root: Node, type: string) {
   let types = delegatedRoots.get(root);
@@ -341,14 +343,34 @@ function dispatchDelegated(this: Node, event: Event) {
       break;
     }
   }
+  // The document's own listeners of this type, called after the walk and not when it was stopped: they run here, not
+  // in a listener of their own, so that a stop inside the walk reaches them whichever was bound first. A part drawn
+  // by a handler of this event is not called for it, as a listener added during a dispatch is not.
+  const globals = GLOBALS.get(this)?.get(event.type);
+  const parts = globals ? [...globals] : [];
   try {
-    for (let i = start; i < end; i++) {
-      const node = path[i] as Node & { [HANDLERS]?: Record<string, AttrPart> };
-      const part = node[HANDLERS]?.[event.type];
-      if (!part) continue;
-      Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
-      part.handle(event);
-      if (event.cancelBubble) break;
+    try {
+      for (let i = start; i < end; i++) {
+        const node = path[i] as Node & { [HANDLERS]?: Record<string, AttrPart> };
+        const part = node[HANDLERS]?.[event.type];
+        if (!part) continue;
+        Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
+        part.handle(event);
+        if (event.cancelBubble) break;
+      }
+    } finally {
+      delete (event as { currentTarget?: unknown }).currentTarget;
+    }
+    if (!event.cancelBubble) {
+      Object.defineProperty(event, "currentTarget", { configurable: true, value: this });
+      // As listeners of their own would be: one that throws is reported and the others still hear the event.
+      for (const part of parts) {
+        try {
+          part.handle(event);
+        } catch (error) {
+          reportError(error, null);
+        }
+      }
     }
   } finally {
     delete (event as { currentTarget?: unknown }).currentTarget;
@@ -384,8 +406,12 @@ class AttrPart implements Observer {
   private key: string;
   /** The modifiers of a listener (`@click.prevent.stop`): what it does before the handler. */
   private mods: readonly Modifier[] = [];
-  /** The options of a listener that asks for capture or passive: it is its own, never delegated. */
+  /** The options of a listener that asks for capture, passive or prevent. */
   private listenerOptions: AddEventListenerOptions | undefined;
+  /** A listener that asks for capture or passive is its own, never delegated nor called by the document's dispatcher. */
+  private ownListener = false;
+  /** A `@document:` part of a delegated type, called by the document's dispatcher, not a listener of its own. */
+  private routed = false;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
   private el: Element;
@@ -406,8 +432,14 @@ class AttrPart implements Observer {
       this.kind = /^@(document|window):/.test(split.name) ? "global" : "event";
       this.key = split.name.slice(1);
       this.mods = split.mods;
-      if (this.mods.includes("capture") || this.mods.includes("passive")) {
-        this.listenerOptions = { capture: this.mods.includes("capture"), passive: this.mods.includes("passive") || undefined };
+      this.ownListener = this.mods.includes("capture") || this.mods.includes("passive");
+      // `.prevent` asks for a listener that may prevent: wheel and touch listeners on the window and document are
+      // passive by default, and would ignore it.
+      if (this.ownListener || this.mods.includes("prevent")) {
+        this.listenerOptions = {
+          capture: this.mods.includes("capture"),
+          passive: this.mods.includes("passive") ? true : this.mods.includes("prevent") ? false : undefined,
+        };
       }
     } else if (name === "ref") ((this.kind = "ref"), (this.key = name));
     else ((this.kind = "attr"), (this.key = name));
@@ -462,7 +494,7 @@ class AttrPart implements Observer {
       }
       case "event":
         this.handler = value;
-        if (this.options.delegate && DELEGATED.has(this.key) && !this.listenerOptions) {
+        if (this.options.delegate && DELEGATED.has(this.key) && !this.ownListener) {
           if (!this.listener && value) {
             this.listener = dispatchDelegated;
             const el = this.el as Element & { [HANDLERS]?: Record<string, AttrPart> };
@@ -495,6 +527,19 @@ class AttrPart implements Observer {
           const [on, type] = this.key.split(":");
           const doc = this.el.ownerDocument;
           const target = on === "window" ? doc.defaultView : doc;
+          if (on === "document" && DELEGATED.has(type) && !this.ownListener) {
+            // Called by the document's delegated listener after the walk of the elements, so that a `.stop` in the walk
+            // keeps it from running, whichever was bound first.
+            this.routed = true;
+            this.listener = dispatchDelegated;
+            const byType = GLOBALS.get(doc) ?? new Map<string, Set<AttrPart>>();
+            GLOBALS.set(doc, byType);
+            const parts = byType.get(type) ?? new Set<AttrPart>();
+            byType.set(type, parts.add(this));
+            delegate(doc, type);
+            this.globalTarget = doc;
+            return;
+          }
           this.listener = (e: Event) => {
             try {
               this.handle(e);
@@ -596,7 +641,12 @@ class AttrPart implements Observer {
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
     // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
     // One on the document or the window outlives that DOM, so it goes.
-    if (this.globalTarget && this.listener)
+    if (this.routed) {
+      GLOBALS.get(this.globalTarget as Node)!
+        .get(this.key.split(":")[1])!
+        .delete(this);
+      this.routed = false;
+    } else if (this.globalTarget && this.listener)
       this.globalTarget.removeEventListener(this.key.split(":")[1], this.listener, this.listenerOptions);
     this.globalTarget = null;
     this.handler = null;

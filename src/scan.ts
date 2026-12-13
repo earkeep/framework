@@ -35,6 +35,7 @@ export type Modifier = (typeof MODIFIERS)[number];
 export function splitModifiers(name: string, sep = "."): { name: string; mods: Modifier[] } {
   const [bare, ...words] = name.split(sep);
   const mods: Modifier[] = [];
+  if (/^(@(document:|window:)?)?$/.test(bare)) throw new ScanError(`${name}: a listener needs an event name.`);
   for (const word of words) {
     if (!(MODIFIERS as readonly string[]).includes(word)) {
       const shown = word === "" ? "an empty one" : `"${sep}${word}"`;

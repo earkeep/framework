@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { html, render, unrender } from "../../../src/template.ts";
+import { spread } from "../../../src/spread.ts";
 import { scan, ScanError, splitModifiers } from "../../../src/scan.ts";
 
 const inBrowser = !navigator.userAgent.includes("HappyDOM");
@@ -86,6 +87,64 @@ describe(".prevent, .stop and .self", () => {
     expect(outer).toEqual(["window"]);
   });
 
+  it("keeps a .stop in the walk from the framework's @document: listeners of that event, whichever was bound first", () => {
+    for (const globalFirst of [true, false]) {
+      const el = box();
+      const calls: string[] = [];
+      const global = (e: Event) => calls.push(`document:${e.currentTarget === document}`);
+      const button = html`<button @click.stop=${() => calls.push("pick")}>x</button>`;
+      const plain = html`<i @click=${() => calls.push("plain")}>y</i>`;
+      render(
+        globalFirst
+          ? html`<div @document:click=${global}>${button}${plain}</div>`
+          : html`<div>${button}${plain}</div><p @document:click=${global}></p>`,
+        el,
+        options,
+      );
+      el.querySelector("button")!.click();
+      expect(calls).toEqual(["pick"]);
+      // An event nothing stopped reaches it, after the handlers of the elements.
+      el.querySelector("i")!.click();
+      expect(calls).toEqual(["pick", "plain", "document:true"]);
+      // Pressed on the document itself, there is no walk and it still hears it.
+      document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(calls).toEqual(["pick", "plain", "document:true", "document:true"]);
+      unrender(el);
+      document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(calls).toHaveLength(4);
+      unrender(el);
+      el.remove();
+    }
+  });
+
+  it("reports a @document: listener that throws and still calls the others, and none drawn by the event itself", () => {
+    const el = box();
+    const calls: string[] = [];
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => (errors.push(e.error), e.preventDefault());
+    window.addEventListener("error", onError);
+    let drawn = false;
+    const view = () =>
+      html`<p @document:click=${() => (
+        calls.push("first"),
+        (() => {
+          throw new Error("broken");
+        })()
+      )}></p>
+        <button @click=${() => {
+          drawn = true;
+          render(view(), el, options);
+        }}>x</button><p @document:click=${() => calls.push("last")}></p>${drawn ? html`<i @document:click=${() => calls.push("late")}></i>` : null}`;
+    render(view(), el, options);
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["first", "last"]);
+    expect(errors.map((e) => (e as Error).message)).toEqual(["broken"]);
+    document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(calls).toContain("late");
+    unrender(el);
+    window.removeEventListener("error", onError);
+  });
+
   it("stops the native listeners above a direct one", () => {
     const el = box();
     const calls: string[] = [];
@@ -113,6 +172,17 @@ describe(".prevent, .stop and .self", () => {
     el.querySelector("a")!.click();
     el.querySelector("b")!.click();
     expect(seen).toEqual(["click"]);
+  });
+
+  it("refuses a listener with no event name, and modifiers in a spread's key", () => {
+    expect(() => splitModifiers("@.prevent")).toThrow(/needs an event name/);
+    expect(() => splitModifiers("@document:.stop")).toThrow(/needs an event name/);
+    expect(() => scan(["<a @.prevent=", "></a>"])).toThrow(/needs an event name/);
+    expect(() => splitModifiers("$prevent", "$")).toThrow(/needs an event name/);
+    const el = box();
+    expect(() => render(html`<a ${spread({ "@click.prevent": () => {} })}>x</a>`, el, options)).toThrow(/takes no modifiers/);
+    // A record's listener without modifiers, and an event name with a dot that is no modifier, are as they were.
+    render(html`<a ${spread({ "@click": () => {}, "@my.event": () => {} })}>x</a>`, el, options);
   });
 
   it("does nothing once a handler becomes null, modifiers included", () => {
@@ -234,6 +304,19 @@ describe(".capture and .passive", () => {
     el.querySelector("p")!.dispatchEvent(active);
     expect(calls).toEqual(["passive", "active"]);
     if (inBrowser) expect([passive.defaultPrevented, active.defaultPrevented]).toEqual([false, true]);
+  });
+
+  it("lets .prevent prevent where the browser's listener is passive by default (wheel on the window)", () => {
+    const el = box();
+    render(html`<i @window:wheel.prevent=${() => {}}></i>`, el, options);
+    const prevented = new WheelEvent("wheel", { bubbles: true, cancelable: true });
+    window.dispatchEvent(prevented);
+    unrender(el);
+    // Without it the window's listener is passive, and a handler that prevents is ignored.
+    render(html`<b @window:wheel=${(e: Event) => e.preventDefault()}></b>`, el, options);
+    const ignored = new WheelEvent("wheel", { bubbles: true, cancelable: true });
+    window.dispatchEvent(ignored);
+    if (inBrowser) expect([prevented.defaultPrevented, ignored.defaultPrevented]).toEqual([true, false]);
   });
 
   it("passes passive to a delegated type, which then has its own listener", () => {

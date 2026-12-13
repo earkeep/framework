@@ -10,6 +10,7 @@
 
 import { attributeText, isMapped } from "./attrs.ts";
 import { flushNow } from "./scheduler.ts";
+import { MODIFIERS } from "./scan.ts";
 
 /** What a spread may hold. */
 export type SpreadProps = Readonly<Record<string, unknown>>;
@@ -114,6 +115,10 @@ export class SpreadState {
     const name = bare(key);
     const entry = (kind: Kind, text = ""): Planned => ({ key, name, kind, value, text });
     if (key[0] === "@") {
+      // Modifiers are the template's: a record's `@click.prevent` would listen for an event of that name.
+      if (new RegExp(`\\.(${MODIFIERS.join("|")})(\\.|$)`).test(key)) {
+        throw new Error(`${key}: a spread's listener takes no modifiers; bind it on the tag, @name.modifier=\${fn}.`);
+      }
       // A later binding wins over a name, but not over a listener: both run, as two listeners do.
       return typeof value === "function" || (isMapped(value) && "handleEvent" in (value as object)) ? entry("event") : null;
     }
