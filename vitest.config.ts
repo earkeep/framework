@@ -2,6 +2,7 @@ import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 import { ensureChrome } from "./src/server/chrome.ts";
+import earkeep from "./src/vite/index.ts";
 
 // The machine's one headless Chrome (src/server/chrome.ts), shared with every other run.
 const wsEndpoint = await ensureChrome();
@@ -11,6 +12,11 @@ const wsEndpoint = await ensureChrome();
 // push each test past its timeout while it passes alone. A third of the cores (EARKEEP_TEST_WORKERS overrides) is
 // what the suite needs to finish about as fast and not starve itself.
 const maxWorkers = Number(process.env.EARKEEP_TEST_WORKERS) || Math.max(2, Math.floor(availableParallelism() / 3));
+
+// The runtimes project builds the server renderer's test app, runs it in Node, Bun and workerd and hydrates it in Chrome. It is
+// opt in (`npm run test:runtimes` sets this), so the everyday loop and the coverage run need none of those runtimes; the
+// pre-commit hook runs it whenever the framework changes.
+const runtimes = process.env.EARKEEP_RUNTIMES === "1";
 
 export default defineConfig({
   test: {
@@ -57,6 +63,36 @@ export default defineConfig({
           testTimeout: 30_000,
         },
       },
+      // The server renderer (src/ssr): the server DOM, the window and the renderer's parts, on their own.
+      {
+        test: { name: "ssr-unit", environment: "node", include: ["test/ssr/*.test.ts"], setupFiles: ["src/ssr/install.ts"] },
+      },
+      // A framework app, built by the framework's plugin, rendered in process.
+      {
+        root: "test/ssr/app",
+        plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel"] })],
+        test: {
+          name: "ssr-app",
+          environment: "node",
+          include: ["../render/*.test.ts"],
+          setupFiles: ["../../../src/ssr/install.ts"],
+          testTimeout: 30_000,
+        },
+      },
+      // The app built for the server, run in Bun and workerd, and hydrated in Chrome (opt in, see `runtimes`).
+      ...(runtimes
+        ? [
+            {
+              test: {
+                name: "ssr-runtimes",
+                environment: "node" as const,
+                include: ["test/ssr/runtimes/*.test.ts"],
+                testTimeout: 60_000,
+                hookTimeout: 120_000,
+              },
+            },
+          ]
+        : []),
     ],
   },
 });

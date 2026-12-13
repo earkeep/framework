@@ -16,8 +16,7 @@
  *   thirty minutes it says so louder and names the process to stop. It never runs without a slot.
  * - Watch mode claims nothing: a session that stays open for hours would block every other run.
  *
- * EARKEEP_TEST_SLOTS sets how many runs may go at once (default 1). Used as a Vitest globalSetup, here and in
- * packages/framework-ssr, which keeps its own copy so each package stays splittable.
+ * EARKEEP_TEST_SLOTS sets how many runs may go at once (default 1). Used as a Vitest globalSetup.
  */
 import { execFileSync } from "node:child_process";
 import {

@@ -14,7 +14,7 @@ import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
 import { flushNow, flushRenders, noteRendered, scheduleFlush } from "./scheduler.ts";
 import { reportError } from "./errors.ts";
-import { isServerRender, PendingTaskEvent } from "./ssr.ts";
+import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */

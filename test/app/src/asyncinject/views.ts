@@ -70,7 +70,7 @@ export class AsyncLeaf extends ViewElement<AsyncLeafViewModel> {
   }
 }
 
-/** Drawn as the server drew it (the same template as framework-ssr's AsyncLate). */
+/** Drawn as the server drew it (the same template as the server renderer's AsyncLate (test/ssr/app/src/async_late.ts)). */
 export class AsyncHydrate extends ViewElement<AsyncHydrateViewModel> {
   render(vm: AsyncHydrateViewModel) {
     return html`<p class="late">${vm.label}</p><button @click=${() => vm.inc()}>count ${vm.count}</button>`;

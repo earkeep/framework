@@ -4,7 +4,7 @@ import { COMMIT, RENDERED } from "./queue.ts";
 import { reportError, withCurrentElement } from "./errors.ts";
 import { flushRenders, noteRendered, scheduleRender } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
-import { isServerRender, PendingTaskEvent } from "./ssr.ts";
+import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { InjectEvent, type Token } from "./container.ts";
 import { SERVER_RENDER, HOT } from "./flags.ts";
 import { IS_PROP, REST_SET } from "./spread.ts";

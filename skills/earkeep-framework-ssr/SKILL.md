@@ -1,11 +1,11 @@
 ---
 name: earkeep-framework-ssr
-description: Use when rendering @earkeep/framework pages on the server with @earkeep/framework-ssr, handing model state to the browser with Snapshot, fixing hydration mismatches, writing code that must not run on the server, or working with lazy element loading and the serverRender and lazyElements plugin options.
+description: Use when rendering @earkeep/framework pages on the server with @earkeep/framework/ssr, handing model state to the browser with Snapshot, fixing hydration mismatches, writing code that must not run on the server, or working with lazy element loading and the serverRender and lazyElements plugin options.
 ---
 
 # Server rendering, hydration and lazy elements
 
-Entry point: `earkeep-framework`. Docs: `ssr.html`. The renderer is the separate package `@earkeep/framework-ssr`; its own README covers its API.
+Entry point: `earkeep-framework`. Docs: `ssr.html`. The renderer is `@earkeep/framework/ssr`, in `src/ssr/`.
 
 Elements, services and models run unchanged on the server and in the browser. The server renders the page, writes model state into it, and the browser adopts the markup instead of drawing again. A template written as JSX (`.tsx`) is compiled to the same plan as an `html` template string, so it renders and hydrates exactly the same way: nothing below depends on the syntax.
 
@@ -44,7 +44,7 @@ State must be JSON. A model without `Snapshot` loads again in the browser.
 
 ## Hydration
 
-A view that connects with server-rendered children adopts them by walking the comment markers (SSR-7). While its ViewModel loads, the server markup stays (VW-12). In development a first render that would differ is reported as a hydration mismatch naming the element (SSR-8). To get that feedback, add `earkeepSsr()` from `@earkeep/framework-ssr/vite` next to `earkeep()`. Mismatches come from rendering something on the client that the server could not know: time, randomness, `matchMedia`, storages. Move such values behind `isServerRender()` or into `rendered()`.
+A view that connects with server-rendered children adopts them by walking the comment markers (SSR-7). While its ViewModel loads, the server markup stays (VW-12). In development a first render that would differ is reported as a hydration mismatch naming the element (SSR-8). To get that feedback, add `earkeepSsr()` from `@earkeep/framework/ssr/vite` next to `earkeep()`. Mismatches come from rendering something on the client that the server could not know: time, randomness, `matchMedia`, storages. Move such values behind `isServerRender()` or into `rendered()`.
 
 Slotted content is not yet covered by server render tests; an element whose children are its server-rendered drawing takes no given content (`composition.html#given`).
 

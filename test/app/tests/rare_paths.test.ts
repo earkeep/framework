@@ -13,7 +13,7 @@ import { effect } from "../../../src/reactivity.ts";
 import { compiled, htmlCompiled, planStrings, render } from "../../../src/template.ts";
 import { flushRenders, noteRendered, scheduleRender } from "../../../src/scheduler.ts";
 import { reportError } from "../../../src/errors.ts";
-import { PendingTaskEvent, serverState, writeState } from "../../../src/ssr.ts";
+import { PendingTaskEvent, serverState, writeState } from "../../../src/server_render.ts";
 import { __ekStories, registry } from "../../../src/internal.ts";
 import { TodoList } from "../src/todos/todo_list";
 import { settle } from "./helpers";

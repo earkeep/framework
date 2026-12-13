@@ -20,9 +20,19 @@
 <p class="lead">The same elements, services and models run on the server and in the browser. A page is rendered on the server, its models' state is handed over, and the browser adopts the markup instead of drawing it again.</p>
 
 <h2 id="renderer">The renderer</h2>
-<p><code>@earkeep/framework-ssr</code>, a package of its own, renders pages in process. It installs a small server DOM as the runtime's globals, loads the app's modules once, and for each request parses the page into a document of its own, lets its elements upgrade and connect, waits until the page is done, and serializes the result. It runs in Node, Bun and Cloudflare Workers (with <code>nodejs_compat</code>), and needs no browser.</p>
-<p>The server's module is built with Vite and the plugin like the app (<code>vite build --ssr</code>). It imports the registry the page loads first in the browser, and answers requests with a fetch handler, the shape all three runtimes take:</p>
-<pre><code>import { createRenderer, createHandler } from "@earkeep/framework-ssr";
+<p><code>@earkeep/framework/ssr</code> renders pages in process. It installs a small server DOM as the runtime's globals, loads the app's modules once, and for each request parses the page into a document of its own, lets its elements upgrade and connect, waits until the page is done, and serializes the result. It runs in Node, Bun and Cloudflare Workers (with <code>nodejs_compat</code>), and needs no browser.</p>
+<p>The renderer is part of the framework package, in <code>src/ssr/</code>: one version, one plugin. Each part is its own import, so that none of it reaches a browser bundle (<a href="#SSR-21">SSR-21</a>, <a href="#SSR-22">SSR-22</a>):</p>
+<table>
+  <tr><th>Import</th><th>What it gives</th></tr>
+  <tr><td><code>@earkeep/framework/ssr</code></td><td><code>createRenderer</code>, <code>createHandler</code>, <code>upstreamFetcher</code>, <code>linkHeader</code>, <code>chunksFrom</code>. Importing it installs the server DOM.</td></tr>
+  <tr><td><code>@earkeep/framework/ssr/install</code></td><td>Installs the server DOM alone, before anything of the app loads.</td></tr>
+  <tr><td><code>@earkeep/framework/ssr/dom</code></td><td>The server DOM, without installing it.</td></tr>
+  <tr><td><code>@earkeep/framework/ssr/node</code></td><td><code>serve</code> (a fetch handler over <code>node:http</code>) and <code>prerender</code>. For Node and Bun, not for Workers.</td></tr>
+  <tr><td><code>@earkeep/framework/ssr/vite</code></td><td><code>earkeepSsr()</code>, the dev server's renderer (<a href="#development">In development</a>).</td></tr>
+  <tr><td><code>earkeep-ssr</code></td><td>The command line: <code>render</code> and <code>prerender</code>.</td></tr>
+</table>
+<p>The server's module is built with Vite and the plugin like the app (<a href="#build">The server module</a>). It imports the registry the page loads first in the browser, and answers requests with a fetch handler, the shape all three runtimes take:</p>
+<pre><code>import { createRenderer, createHandler } from "@earkeep/framework/ssr";
 import "virtual:earkeep/registry";
 
 const renderer = createRenderer({ allowHosts: ["api.example.com"] });
@@ -33,6 +43,80 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
   <li class="rule" id="SSR-3"><a class="id" href="#SSR-3">SSR-3</a>A render that fails returns the page as it was sent, with the error and the path of the element it came from reported, so the browser renders it as it would without SSR. <code>timeout</code> (default 10000 ms) gives up on a page that never finishes.</li>
 </ul>
 <p><code>renderer.render({ url, html, headers, fetch })</code> renders one page without the handler. From the command line: <code>npx earkeep-ssr render --entry dist-server/entry.js --upstream http://localhost:3000</code> is a reverse proxy in front of any web server, and <code>npx earkeep-ssr prerender / /about --entry dist-server/entry.js --out dist</code> renders routes into HTML files. The renderer's <code>chunks</code> option takes <code>chunksFrom(manifest, base)</code> over a Vite build manifest, and the result then lists as <code>preload</code> the chunks of the services files the page drew.</p>
+
+<h2 id="runtimes">Rendering in each runtime</h2>
+<p>The renderer is the same code in Node, Bun and Cloudflare Workers (workerd). What differs is how the server module is loaded and who calls its handler. The framework's own suite builds a test app once and runs the built module in all three, rendering twenty users' pages at once, and then hydrates a rendered page in Chrome (<a href="#testing">Testing server rendering</a>).</p>
+
+<h3 id="build">The server module</h3>
+<p>One file serves every runtime: the app's server entry, built with Vite and the framework's plugin into a single module that carries its dependencies and leaves only <code>node:</code> modules to the runtime.</p>
+<pre><code>// vite.server.config.ts, built with vite build -c vite.server.config.ts
+import earkeep from "@earkeep/framework/vite";
+
+export default {
+  plugins: [earkeep()],
+  ssr: { target: "webworker", noExternal: true },
+  build: {
+    ssr: "src/server.ts",
+    outDir: "dist-server",
+    rollupOptions: { external: [/^node:/], output: { entryFileNames: "server.js" } },
+  },
+};</code></pre>
+<pre><code>// src/server.ts
+import { createHandler, createRenderer, type Fetcher } from "@earkeep/framework/ssr";
+import "virtual:earkeep/registry";
+
+export const renderer = createRenderer({ allowHosts: ["api.example.com"] });
+
+/** A fetch handler that renders the pages of `upstream`: an origin, or a fetcher. */
+export const handler = (upstream: string | Fetcher) =&gt; createHandler({ renderer, upstream });</code></pre>
+<ul class="rules">
+  <li class="rule" id="SSR-18"><a class="id" href="#SSR-18">SSR-18</a>The server module imports <code>@earkeep/framework/ssr</code> (or <code>@earkeep/framework/ssr/install</code>) before the app's modules, which the registry import pulls in. The server DOM must already be the runtime's <code>HTMLElement</code> and <code>CSSStyleSheet</code> when their classes are defined.</li>
+</ul>
+<p>The registry import is what the page loads first in the browser. On the server it defines every element, so the renderer finds them when the page's markup upgrades.</p>
+
+<h3 id="runtime-node">Node</h3>
+<p>Import the built module and hand its handler to <code>serve</code>, which turns a fetch handler into a <code>node:http</code> server:</p>
+<pre><code>import { serve } from "@earkeep/framework/ssr/node";
+import { handler } from "./dist-server/server.js";
+
+serve(handler("http://localhost:3000"), (error) =&gt; console.error(error)).listen(8080);</code></pre>
+<p>The same from the command line: <code>earkeep-ssr</code> loads the <code>--entry</code> module into its own process, so the entry must share the command's copy of the renderer. Build it with <code>@earkeep/framework</code> left external; the fully bundled module above carries a copy of its own, in which the elements are defined where the command's renderer never sees them, so pages would render without them and report no error. For a bundled module use <code>serve</code> as above. <code>earkeep-ssr render</code> is that server as a reverse proxy, and <code>earkeep-ssr prerender</code> writes routes into HTML files (<code>prerender()</code> from <code>@earkeep/framework/ssr/node</code> does the same from code). A module that exports <code>setup(page)</code> has it run in each render. Node renders each page with its own <code>fetch</code>, timers and storage, which the renderer wraps over the runtime's (<a href="#SSR-10">SSR-10</a>).</p>
+
+<h3 id="runtime-bun">Bun</h3>
+<p>The same built module, run by Bun. Its handler takes a <code>Request</code> and returns a <code>Response</code>, which is what <code>Bun.serve</code> takes:</p>
+<pre><code>import { handler } from "./dist-server/server.js";
+
+Bun.serve({ port: 8080, fetch: handler("http://localhost:3000") });</code></pre>
+<p>Bun needs nothing else: <code>node:async_hooks</code> and the other <code>node:</code> modules the renderer uses are its own, so the <code>/ssr/node</code> helpers work in it too. The test run calls the handler for twenty users at once in Bun and checks that each page holds its own user and nobody else's, then renders two thousand pages in it, every tenth failing, to see that the heap does not grow with them.</p>
+
+<h3 id="runtime-workers">Cloudflare Workers</h3>
+<p>A Worker's entry exports <code>fetch</code>. The upstream is a fetcher, <code>(request) =&gt; Promise&lt;Response&gt;</code>: a service binding's <code>fetch</code>, the assets binding's, or the app's own handler. The renderer is made once per isolate, at the top level; the handler is cheap, so it can be made per request, where the environment is at hand:</p>
+<pre><code>// wrangler.jsonc
+{ "main": "dist-server/server.js", "compatibility_date": "2026-08-01", "compatibility_flags": ["nodejs_compat"] }
+
+// src/server.ts, after the renderer above
+export default {
+  fetch: (request: Request, env: { ORIGIN: { fetch: typeof fetch } }) =&gt;
+    handler((r) =&gt; env.ORIGIN.fetch(r))(request),
+};</code></pre>
+<ul class="rules">
+  <li class="rule" id="SSR-19"><a class="id" href="#SSR-19">SSR-19</a>In Workers the renderer needs the <code>nodejs_compat</code> compatibility flag, for <code>node:async_hooks</code>, which keeps each page's globals apart (<a href="#SSR-10">SSR-10</a>). <code>@earkeep/framework/ssr/node</code> (<code>node:http</code>, <code>node:fs</code>) is not for Workers: a Worker's module imports only <code>@earkeep/framework/ssr</code>.</li>
+</ul>
+<p>A Worker's isolate serves many requests, so <a href="#concurrency">Several pages at once</a> applies as it is: a module's top level runs once per isolate, not once per request. The test run dispatches twenty pages at once to workerd through Miniflare. Because workerd reports no heap size to a Worker, its memory test counts pages instead: after two thousand renders at most one page may still be held, since workerd's collector can keep one that a stale word on its stack points to, while a leak of the renderer's own would keep them all. Where workerd's <code>ErrorEvent</code> ignores <code>cancelable</code>, the renderer installs its own, so an error it reports as handled is not logged a second time.</p>
+
+<h3 id="runtime-differences">What differs</h3>
+<table>
+  <tr><th></th><th>Node</th><th>Bun</th><th>Workers</th></tr>
+  <tr><td>Loading the server module</td><td><code>import()</code> of the built file</td><td>the same</td><td>the Worker's main module</td></tr>
+  <tr><td>The entry</td><td><code>serve(handler)</code>, or <code>earkeep-ssr render</code></td><td><code>Bun.serve({ fetch })</code></td><td><code>export default { fetch }</code></td></tr>
+  <tr><td><code>node:</code> modules</td><td>native</td><td>native</td><td>through <code>nodejs_compat</code></td></tr>
+  <tr><td><code>/ssr/node</code> helpers and the command line (its entry not bundled with the renderer)</td><td>yes</td><td>yes</td><td>no</td></tr>
+  <tr><td>Where the page's requests go</td><td>the upstream origin, or a fetcher</td><td>the same</td><td>a fetcher, such as a binding's</td></tr>
+  <tr><td>Memory check in the suite</td><td>heap growth under 2 MB over 2,000 pages</td><td>the same</td><td>pages still held, at most one</td></tr>
+</table>
+<ul class="rules">
+  <li class="rule" id="SSR-20"><a class="id" href="#SSR-20">SSR-20</a>A render returns the whole page, in every runtime. There is no streaming: the response is sent once the page has settled (<a href="#SSR-4">SSR-4</a>), or as it was received when the render failed (<a href="#SSR-3">SSR-3</a>).</li>
+</ul>
 
 <h2 id="done">Knowing when the page is done</h2>
 <p class="rule" id="SSR-4"><a class="id" href="#SSR-4">SSR-4</a>The framework speaks the <a href="https://github.com/webcomponents-cg/community-protocols/blob/main/proposals/pending-task.md">pending-task protocol</a>. Each overlay announces its loading and its <code>start()</code>s as a pending task, and so does each element module still loading. The renderer waits until all of them are done and the renders they caused have run, including overlays that appear while the page settles.</p>
@@ -62,6 +146,18 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
   <li class="rule" id="SSR-8"><a class="id" href="#SSR-8">SSR-8</a>In development, a first render that would produce different markup is reported as a hydration mismatch, naming the element.</li>
   <li class="rule" id="SSR-9"><a class="id" href="#SSR-9">SSR-9</a>Shadow roots, closed ones included, are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>), with the adopted stylesheets as <code>&lt;style&gt;</code> elements that the browser swaps back for the shared stylesheets when it adopts the root.</li>
 </ul>
+
+<h2 id="browser">The browser side</h2>
+<p>The browser needs nothing the server render did not already put in the page. Its entry is the app's ordinary one: the page loads the same registry and the same elements, the elements upgrade where the server left markup, and the models are restored from the state script (<a href="#SSR-5">SSR-5</a>, <a href="#SSR-6">SSR-6</a>) before they start. Nothing of <code>@earkeep/framework/ssr</code> is in the client build (<a href="#bundle">Keeping server code out of the browser</a>).</p>
+<p>The runtimes suite checks it in Chrome against a page rendered by the built server module. The page is loaded with the visitor's cookie and the browser finds:</p>
+<ul>
+  <li>the server's nodes kept: an attribute set on the <code>&lt;h1&gt;</code> before any script runs is still there once the app is interactive, so the view adopted the markup instead of replacing it (<a href="#SSR-7">SSR-7</a>);</li>
+  <li>no request to the API from the browser, since the model was restored from the state (<a href="#SSR-6">SSR-6</a>);</li>
+  <li>no hydration mismatch and no error in the console (<a href="#SSR-8">SSR-8</a>);</li>
+  <li>a shadow root with its styles applied and no leftover <code>&lt;style&gt;</code> element, the shared stylesheet having been adopted back (<a href="#SSR-9">SSR-9</a>);</li>
+  <li>the page interactive afterwards: a click changes the list.</li>
+</ul>
+<p>A page whose render failed is sent as it was received (<a href="#SSR-3">SSR-3</a>), so the browser draws it from scratch, as it would without a server.</p>
 
 <h2 id="concurrency">Several pages at once</h2>
 <p>One server renders many pages at the same time, so nothing of a page is global.</p>
@@ -96,7 +192,7 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
 <p class="rule" id="SSR-12"><a class="id" href="#SSR-12">SSR-12</a><code>isServerRender()</code> is true while the page is being rendered on the server (the renderer marks it with <code>&lt;html data-earkeep-render="server"&gt;</code> before its elements upgrade), and always false in a build with <code>serverRender: false</code>.</p>
 
 <h2 id="development">In development</h2>
-<p>With <code>earkeepSsr()</code> from <code>@earkeep/framework-ssr/vite</code> next to <code>earkeep()</code>, the dev server renders pages too, from the app's modules as Vite loads them for the server, so hydration mismatches show up while you work. Render errors and stand-in warnings go to the dev server's log.</p>
+<p>With <code>earkeepSsr()</code> from <code>@earkeep/framework/ssr/vite</code> next to <code>earkeep()</code>, the dev server renders pages too, from the app's modules as Vite loads them for the server, so hydration mismatches show up while you work. Render errors and stand-in warnings go to the dev server's log.</p>
 
 <h2 id="client-only">Client-only apps</h2>
 <ul class="rules">
@@ -124,6 +220,54 @@ export default { fetch: createHandler({ renderer, upstream: "http://localhost:30
 });</code></pre>
   <p>The first time the template is prepared, each tag not yet defined is requested once. Elements a module imports for good, or that live in the same module, get no loader, since splitting them off would gain nothing. During a server render, each pending load is a pending task, which holds every page that draws that element, not only the one that asked first.</p>
 </details>
+
+<h2 id="bundle">Keeping server code out of the browser</h2>
+<p>The renderer and the client half of the framework live in one package, so the boundary between them is kept by checks, not by the package manifest. The browser's half is <code>server_render.ts</code> (state handover, the pending-task event, <code>isServerRender()</code>) and the rest of <code>src/</code>; the server's is <code>src/ssr/</code>.</p>
+<ul class="rules">
+  <li class="rule" id="SSR-21"><a class="id" href="#SSR-21">SSR-21</a>A build that is not the server's (<code>build.ssr</code> unset) fails when its bundle holds a module of the server renderer, and the error names the modules. Import <code>@earkeep/framework/ssr</code>, or any of its subpaths, from the server's entry only. An app can catch it earlier with a lint rule of its own on those import paths.</li>
+  <li class="rule" id="SSR-22"><a class="id" href="#SSR-22">SSR-22</a>No module of the framework outside <code>src/ssr/</code> imports it, and a module in <code>src/ssr/</code> reaches the rest of the framework only through <code>src/server_protocol.ts</code>. That file holds what the two halves agree on: the key under which a document runs code in its own render, and the list of overlay modules a page drew. Its keys are registry symbols (<code>Symbol.for</code>), because the dev server loads the renderer and the app's modules as two copies, which only a registry symbol joins.</li>
+</ul>
+<p>The suite checks both: the import rule reads every source file's imports, and the bundle check builds a client app, which must hold none of <code>src/ssr/</code>, and then one that imports the renderer, which must fail, and a server build, which may hold it (<code>test/build/ssr_boundary.test.ts</code>).</p>
+
+<h2 id="testing">Testing server rendering</h2>
+<p>Three levels, the cheapest first. The framework's own suite has all three (<code>test/ssr/</code>), as projects of its Vitest configuration.</p>
+<h3 id="testing-in-process">In process</h3>
+<p>Most of an app's server rendering is checked in the test's own process, in Node. Install the server DOM before the app loads, build the app with the plugin, and render the page against a stand-in for its server:</p>
+<pre><code>// vitest.config.ts
+import earkeep from "@earkeep/framework/vite";
+
+export default defineConfig({
+  plugins: [earkeep({ gallery: false })],
+  test: { environment: "node", setupFiles: ["@earkeep/framework/ssr/install"] },
+});
+
+// items.test.ts
+import { createRenderer } from "@earkeep/framework/ssr";
+import "./src/items_app.ts";
+
+const renderer = createRenderer();
+
+it("renders the page for its visitor", async () =&gt; {
+  const result = await renderer.render({
+    url: "https://app.test/",
+    html: pageHtml,                               // the client's index.html
+    headers: { cookie: "session=ada" },
+    fetch: async () =&gt; Response.json([{ id: "1", title: "Hello ada", done: false }]),   // the server's API
+  });
+  expect(result.ok).toBe(true);
+  expect(result.html).toContain("Hello ada");
+});</code></pre>
+<p>Each test's render has its own document, so renders can run side by side, as they do on a server. <code>result.errors</code> and <code>result.warnings</code> hold what a failed render and the stand-ins reported (<a href="#missing-apis">Missing browser APIs</a>). The framework's <code>ssr-app</code> project is this, over its test app, with tests for state, overlays, JSX and the async-injection events, and its <code>ssr-unit</code> project holds the server DOM, window, handler, command line and dev-server plugin on their own.</p>
+
+<h3 id="testing-runtimes">In each runtime</h3>
+<p>What differs between runtimes (<a href="#runtime-differences">What differs</a>) is only checked by running in them, which the <code>runtimes</code> project of the framework's suite does: it builds the test app for the browser and for the server once, then</p>
+<ul>
+  <li>runs the built module in Node and in Bun, each as a child process that renders twenty pages at once and prints them, and in workerd through Miniflare (<code>new Miniflare({ modules, compatibilityFlags: ["nodejs_compat"], bindings })</code> and <code>dispatchFetch</code>);</li>
+  <li>checks each page for its own user's markup, its own path and state, and nothing of the other users';</li>
+  <li>renders two thousand pages in each runtime and checks the memory they leave (<a href="#runtime-workers">Cloudflare Workers</a>);</li>
+  <li>serves the built client and its rendered pages from Node, and hydrates one in Chrome (<a href="#browser">The browser side</a>), through the framework's shared Chrome (<code>chrome()</code> from <code>@earkeep/framework/chrome</code>).</li>
+</ul>
+<p>It needs Bun, Miniflare and a Chrome, so it is opt in: <code>npm run test:runtimes</code> in the framework sets <code>EARKEEP_RUNTIMES=1</code>, which adds the project; without it the project does not exist, and <code>npm test</code> and <code>npm run coverage</code>, which hold the rest of <code>src/ssr</code> at full coverage, need none of those runtimes. A change to the framework runs it before it is committed. An app copies the shape of <code>test/ssr/runtimes/</code> (<code>build.ts</code> builds, <code>runtimes.test.ts</code> runs) when it wants the same guarantee for its own server module.</p>
 
 </main>
 </div>

@@ -16,13 +16,19 @@
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./vite": "./src/vite/index.ts",
     "./gallery_ui": "./src/gallery_ui.ts",
-    "./graph_ui": "./src/graph_ui.ts"
+    "./graph_ui": "./src/graph_ui.ts",
+    "./ssr": "./src/ssr/index.ts",
+    "./ssr/install": "./src/ssr/install.ts",
+    "./ssr/dom": "./src/ssr/dom/index.ts",
+    "./ssr/node": "./src/ssr/node.ts",
+    "./ssr/vite": "./src/ssr/vite.ts"
   },
   "scripts": {
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json",
-    "dev": "vite test/app"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json && tsc --noEmit -p test/ssr/tsconfig.json",
+    "dev": "vite test/app",
+    "test:runtimes": "EARKEEP_RUNTIMES=1 vitest run --project ssr-runtimes"
   },
   "dependencies": {
     "parse5": "^8.1.0",
@@ -36,12 +42,15 @@
     "@types/node": "^24.19.4",
     "@vitest/browser-playwright": "^5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
+    "bun": "1.4.5",
     "happy-dom": "^21.0.4",
+    "miniflare": "^4.20260730.0",
     "playwright": "^1.65.1",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
   "bin": {
-    "earkeep": "./bin/earkeep.js"
+    "earkeep": "./bin/earkeep.js",
+    "earkeep-ssr": "./bin/earkeep_ssr.js"
   }
 }

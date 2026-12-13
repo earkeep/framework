@@ -1,4 +1,4 @@
-import { writeState } from "./ssr.ts";
+import { writeState } from "./server_render.ts";
 
 export type Token<T = unknown> = string & { readonly __type?: T };
 

@@ -3,7 +3,8 @@
 import { describe, it, expect } from "vitest";
 import { Overlay, type OverlayDep, type OverlayMember, type OverlaySpec } from "../../../src/overlay.ts";
 import { InjectEvent, type Token } from "../../../src/container.ts";
-import { STATE_ID } from "../../../src/ssr.ts";
+import { STATE_ID } from "../../../src/server_render.ts";
+import { overlayFilesOf } from "../../../src/server_protocol.ts";
 import { effect } from "../../../src/reactivity.ts";
 import { settle } from "./helpers";
 
@@ -224,7 +225,7 @@ describe("an overlay of a hand-written spec", () => {
     const overlay = new Overlay(host, spec);
     expect(tasks).toHaveLength(1);
     await tasks[0];
-    const files = (globalThis as Record<symbol, WeakMap<Document, Set<string>>>)[Symbol.for("earkeep.overlayFiles")].get(document);
+    const files = overlayFilesOf(document);
     expect([...files!]).toContain("src/a.services.ts");
     expect(overlay).toBeDefined();
   });
@@ -240,7 +241,7 @@ describe("an overlay of a hand-written spec", () => {
     document.documentElement.removeAttribute("data-earkeep-render");
     await Promise.all(tasks);
     expect(document.getElementById(STATE_ID)).toBeNull();
-    const files = (globalThis as Record<symbol, WeakMap<Document, Set<string>>>)[Symbol.for("earkeep.overlayFiles")].get(document)!;
+    const files = overlayFilesOf(document)!;
     expect([...files]).toEqual(expect.arrayContaining(["src/b.services.ts", "src/c.services.ts"]));
   });
 

@@ -4,7 +4,8 @@
 import { observeMock, reactive, withScope, type Dispose } from "./reactivity.ts";
 import { flushRenders } from "./scheduler.ts";
 import { reportError } from "./errors.ts";
-import { isServerRender, serverState, PendingTaskEvent } from "./ssr.ts";
+import { isServerRender, serverState, PendingTaskEvent } from "./server_render.ts";
+import { recordOverlayFile } from "./server_protocol.ts";
 import { SERVER_RENDER } from "./flags.ts";
 import { metaOf } from "./meta.ts";
 import { InjectEvent, TOKEN, snapshotSources, writeSnapshots, type Token } from "./container.ts";
@@ -72,17 +73,6 @@ const display = (token: string) =>
 export function missingHint(token: string): string {
   const tags = providedBy.get(token);
   return tags ? ` ${display(token)} lives in the overlay of ${[...tags].map((t) => `<${t}>`).join(" or ")}, which is not on the path.` : "";
-}
-
-/** For the server render: the source modules of the overlays a page drew, by page. Kept on the global object, so a
- * renderer loaded apart from the app's modules (the dev server's) reads the same list. */
-const FILES = Symbol.for("earkeep.overlayFiles");
-function serverFiles(doc: Document): Set<string> {
-  const global = globalThis as Record<symbol, WeakMap<Document, Set<string>> | undefined>;
-  const byPage = (global[FILES] ??= new WeakMap());
-  let files = byPage.get(doc);
-  if (!files) byPage.set(doc, (files = new Set()));
-  return files;
 }
 
 /** The modules an overlay loaded, kept so the next overlay of the same view is ready at once. */
@@ -189,7 +179,7 @@ export class Overlay {
       this.loading.catch(() => {});
     }
     if (SERVER_RENDER && isServerRender()) {
-      for (const file of spec.files) serverFiles(host.ownerDocument).add(file);
+      for (const file of spec.files) recordOverlayFile(host.ownerDocument, file);
       // The server render waits until it is loaded and started, then writes the state of what it holds.
       const done = this.whenStarted()
         .then(() => flushRenders())

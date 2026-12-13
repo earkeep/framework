@@ -1,3 +1,5 @@
+import { RUN } from "./server_protocol.ts";
+
 /** Something that updates itself and keeps its own flag against being queued twice. */
 export interface Flushable {
   flush(): void;
@@ -17,13 +19,11 @@ export interface Queue {
 }
 
 /**
- * A server rendering several pages at once in one process (@earkeep/framework-ssr) gives each page its own
- * document, which runs code in that page's request with this method. Each document has its own queue, and its
- * runs go through it: so a page is always drawn in its own request (its `location`, its `document`), even when
- * what changed is state every page shares, changed outside any of them.
+ * A server rendering several pages at once in one process (src/ssr) gives each page its own document, which
+ * runs code in that page's request through its RUN method (server_protocol.ts). Each document has its own queue,
+ * and its runs go through it: so a page is always drawn in its own request (its `location`, its `document`), even
+ * when what changed is state every page shares, changed outside any of them.
  */
-export const RUN = Symbol.for("earkeep.run");
-
 export const newQueue = (doc: { [RUN]?: (run: () => void) => void } | null): Queue => ({
   jobs: [],
   queued: new Set(),

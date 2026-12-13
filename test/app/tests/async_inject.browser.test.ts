@@ -269,7 +269,7 @@ describe("children of a waiting view", () => {
 
 // Real Chromium only: happy-dom parses innerHTML differently.
 describe.skipIf("happyDOM" in window)("hydrating a view that waits", () => {
-  // What framework-ssr writes for its AsyncLate view (checked in its async_inject.test.ts), under this view's tag.
+  // What the server renderer writes for its AsyncLate view (checked in test/ssr/render/async_inject.test.ts), under this view's tag.
   const SERVER =
     '<x-async-hydrate><!--[--><p class="late">from the server</p><button>count <!--[-->0<!--]--></button><!--]--></x-async-hydrate>';
   const model = () =>

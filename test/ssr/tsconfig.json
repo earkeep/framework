@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": false,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@earkeep/framework",
+    "types": ["node", "vite/client", "vitest/node", "vitest/config"]
+  },
+  "include": ["../../src/virtual.d.ts", "./**/*.ts", "./**/*.tsx"]
+}

@@ -1,5 +1,5 @@
 /**
- * What lets a server render several pages at once in one process (@earkeep/framework-ssr): a render queue per
+ * What lets a server render several pages at once in one process (src/ssr): a render queue per
  * page, element modules every page waits for, snapshots of the page's own overlays, errors at the element's
  * own window.
  */
@@ -10,7 +10,8 @@ import { reportError } from "../../../src/errors.ts";
 import { compiled, htmlCompiled, render } from "../../../src/template.ts";
 import { writeSnapshots } from "../../../src/container.ts";
 import { EMPTY_SPEC, Overlay } from "../../../src/overlay.ts";
-import { STATE_ID } from "../../../src/ssr.ts";
+import { STATE_ID } from "../../../src/server_render.ts";
+import { RUN } from "../../../src/server_protocol.ts";
 import { storyState } from "../../../src/server/story_state.ts";
 
 afterEach(() => {
@@ -21,7 +22,6 @@ afterEach(() => {
 
 describe("render queues", () => {
   it("keep one per document, each run entered through its document, so one page's run draws nothing of another's", async () => {
-    const RUN = Symbol.for("earkeep.run");
     const entered: string[] = [];
     const other = document.implementation.createHTMLDocument("other") as Document & { [RUN]?: (run: () => void) => void };
     other[RUN] = (run) => {
@@ -62,7 +62,6 @@ describe("render queues", () => {
 const documentConfigurable = Object.getOwnPropertyDescriptor(globalThis, "document")?.configurable ?? false;
 
 describe("effects", () => {
-  const RUN = Symbol.for("earkeep.run");
   type Entering = Document & { [RUN]?: (run: () => void) => void };
 
   /** A document whose run records where it is while it runs. */

@@ -106,6 +106,8 @@ const RESOLVED_GALLERY = "\0earkeep:gallery";
 const ANNOTATIONS_API = "/__earkeep/annotations";
 const INTERNAL = "@earkeep/framework/internal";
 const FRAMEWORK_SRC = filePath(fileURLToPath(new URL("..", import.meta.url)));
+/** The server renderer's modules (src/ssr): a build for the browser must hold none of them. */
+const SERVER_RENDERER = filePath(fileURLToPath(new URL("../ssr", import.meta.url))) + "/";
 
 export default function earkeep(options: EarkeepOptions = {}): Plugin {
   let config: ResolvedConfig;
@@ -158,7 +160,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   return {
     name: "earkeep",
     enforce: "pre",
-    /** For the earkeep command, and for @earkeep/framework-ssr's plugin, which refuses an app built without server rendering. */
+    /** For the earkeep command, and for the server renderer's plugin (src/ssr/vite.ts), which refuses an app built without server rendering. */
     api: { gallery, serverRender, report: () => report(get().analysis(), (f) => relative(config.root, f).split(sep).join("/")) },
 
     config(_, env) {
@@ -316,6 +318,17 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     generateBundle: {
       order: "post",
       handler(_, bundle) {
+        // The server's own build holds the renderer; any other bundle is the browser's. (The tests of this hook hand it a config without a build.)
+        if (config.build && !config.build.ssr) {
+          const leaked = Object.values(bundle).flatMap((chunk) =>
+            chunk.type === "chunk" ? Object.keys(chunk.modules).filter((id) => filePath(id).startsWith(SERVER_RENDERER)) : [],
+          );
+          if (leaked.length)
+            this.error(
+              `The server renderer is in a browser bundle (${leaked.map((id) => relative(FRAMEWORK_SRC, id)).join(", ")}). ` +
+                "Something imports @earkeep/framework/ssr from code the browser loads; only the server's entry may (docs/ssr.html#SSR-21).",
+            );
+        }
         const html = bundle["index.html"];
         const root = project?.analysis().root;
         if (!root || !html || html.type !== "asset" || typeof html.source !== "string") return;

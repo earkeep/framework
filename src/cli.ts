@@ -1,5 +1,5 @@
 /** The `earkeep` command. */
-/** Server rendering is @earkeep/framework-ssr's: its `earkeep-ssr render` and `earkeep-ssr prerender`. */
+/** Server rendering is src/ssr's: its `earkeep-ssr render` and `earkeep-ssr prerender` (bin/earkeep_ssr.js). */
 
 const USAGE = `Usage:
   earkeep screenshot <title>/<story> [--out <file.png>] [--<pick> <value>]... [--width <px>] [--root <dir>]

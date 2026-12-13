@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { serverState, STATE_ID } from "../../../src/ssr.ts";
+import { serverState, STATE_ID } from "../../../src/server_render.ts";
 
 afterEach(() => document.getElementById(STATE_ID)?.remove());
 

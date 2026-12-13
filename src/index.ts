@@ -25,7 +25,7 @@ export { html, css, repeat, choose, unsafeHTML, unsafeSVG, createRef } from "./t
 export type { Template, Ref } from "./template.ts";
 export { spread } from "./spread.ts";
 export type { SpreadProps, SpreadResult } from "./spread.ts";
-export { isServerRender } from "./ssr.ts";
+export { isServerRender } from "./server_render.ts";
 
 /** The props of the view element an instance is created for. Observable at runtime. */
 export type Props<P extends object> = Readonly<P> & RestProps & { readonly [PROPS_BRAND]: P };
