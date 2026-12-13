@@ -32,6 +32,7 @@
     [
       "Reference",
       [
+        ["antipatterns.html", "Antipatterns"],
         ["reference.html", "API reference"],
         ["spec.html", "Spec index"],
       ],

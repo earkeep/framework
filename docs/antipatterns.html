@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antipatterns · Earkeep framework</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="nav.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav></nav>
+<main>
+
+<p class="eyebrow">Reference</p>
+<h1>Antipatterns</h1>
+<p class="lead">Habits that compile and even work, but that the framework already has a better answer for. Each entry says what the habit is, what it costs, and what to write instead. They come from code written before the framework had the feature, or by hand from React, Lit and plain DOM habits, and they are listed by how often they turn up, most common first.</p>
+
+<p>The examples use template strings; in JSX the same changes apply with the names of <a href="templates.html#syntax">the JSX mapping</a>. This page has no rules of its own: each entry links the rules that guarantee the better way.</p>
+
+<ul>
+  <li><a href="#casts">Casting the event target</a></li>
+  <li><a href="#arrows">Arrow functions and data attributes where a method will do</a></li>
+  <li><a href="#modifiers">Calling <code>preventDefault</code> and <code>stopPropagation</code> by hand</a></li>
+  <li><a href="#query">Reaching into the DOM with <code>querySelector</code></a></li>
+  <li><a href="#lifetimes">Lifetimes kept by hand</a></li>
+  <li><a href="#signal"><code>start()</code> that ignores its signal</a></li>
+  <li><a href="#global-listeners">Document and window listeners added by hand</a></li>
+  <li><a href="#custom-events">Custom events built by hand, and the casts that follow</a></li>
+  <li><a href="#redispatch">Re-sending a child's event under the same name</a></li>
+  <li><a href="#act">One event that means many things</a></li>
+  <li><a href="#helpers">Markup helper functions</a></li>
+  <li><a href="#element-state">State kept in the element</a></li>
+  <li><a href="#async-state">Loading and error state rebuilt in every model</a></li>
+</ul>
+
+<h2 id="casts">Casting the event target</h2>
+<p><b>The habit.</b> <code>(e.target as HTMLInputElement).value</code> in a handler, and <code>(e as CustomEvent&lt;string&gt;).detail</code> for an event from another element.</p>
+<p><b>Why it hurts.</b> The cast is a promise the compiler cannot check. Most events bubble (<a href="templates.html#TPL-7">TPL-7</a>), so <code>target</code> is whatever element inside the listener's own was hit: the icon in a button, the option in a menu. For <code>@click=${(e) =&gt; use((e.target as HTMLButtonElement).dataset.id)}</code> a click on an icon inside the button reads <code>undefined</code>. The cast is right until someone adds a child, then <code>value</code> is <code>undefined</code> and nothing in the build says so.</p>
+<p><b>Instead.</b> <code>currentTarget</code> is the element that has the handler (<a href="templates.html#TPL-6">TPL-6</a>), so type it on the handler's parameter. For an element that declares its events, the handler is given the <code>CustomEvent</code> with the declared detail, and the build checks the handler against it (<a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>).</p>
+<pre><code><span class="c">// before</span>
+&lt;input @input=${(e: Event) =&gt; (vm.draft = (e.target as HTMLInputElement).value)}&gt;
+&lt;x-month-calendar @day=${(e: Event) =&gt; vm.pick((e as CustomEvent&lt;string&gt;).detail)}&gt;&lt;/x-month-calendar&gt;
+
+<span class="c">// after</span>
+&lt;input @input=${this.type}&gt;
+&lt;x-month-calendar @day=${this.picked}&gt;&lt;/x-month-calendar&gt;
+
+private vm!: FormViewModel;   <span class="c">// kept by render(vm) { this.vm = vm; … }</span>
+private type(e: Event &amp; { currentTarget: HTMLInputElement }) { this.vm.draft = e.currentTarget.value; }
+private picked(e: CustomEvent&lt;string&gt;) { this.vm.pick(e.detail); }</code></pre>
+<p>Rules: <a href="templates.html#TPL-6">TPL-6</a>, <a href="templates.html#TPL-21">TPL-21</a>, <a href="first_element.html#EL-11">EL-11</a>, <a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>.</p>
+
+<h2 id="arrows">Arrow functions and data attributes where a method will do</h2>
+<p><b>The habit.</b> <code>@click=${() =&gt; vm.close()}</code> for a handler that only forwards, and <code>data-act="save"</code> attributes read back by one big handler that switches on them.</p>
+<p><b>Why it hurts.</b> An arrow is a new function on every render, closing over the <code>vm</code> that render saw. A method passed by path is read when the event arrives, on the object it was read from, so a replaced method or object is the one used (<a href="templates.html#TPL-21">TPL-21</a>). The data-attribute switch is a second, untyped way to say which control was hit: a misspelt string is a handler that never runs, and the switch grows with every control.</p>
+<p><b>Instead.</b> One <code>@click</code> per control, passed a method as it is. When the handler needs something the event does not carry, such as a row's id, let the object that has it own the method (<code>@click=${item.remove}</code>). Keep an arrow only when no such object exists (<code>@click=${() =&gt; vm.remove(id)}</code>): any expression other than a path is passed as written.</p>
+<pre><code><span class="c">// before</span>
+&lt;button data-act="close" @click=${() =&gt; vm.close()}&gt;Close&lt;/button&gt;
+
+<span class="c">// after</span>
+&lt;button @click=${vm.close}&gt;Close&lt;/button&gt;</code></pre>
+<p>Rules: <a href="templates.html#TPL-21">TPL-21</a>.</p>
+
+<h2 id="modifiers">Calling <code>preventDefault</code> and <code>stopPropagation</code> by hand</h2>
+<p><b>The habit.</b> An arrow whose only job is <code>(e) =&gt; (e.preventDefault(), vm.save())</code>, or a method that opens with <code>e.preventDefault();</code>.</p>
+<p><b>Why it hurts.</b> It forces an arrow (and so the problems above) or puts event plumbing into a method that is otherwise a command. It is also easy to forget on one of two handlers that should behave alike.</p>
+<p><b>Instead.</b> A listener modifier: <code>.prevent</code>, <code>.stop</code>, <code>.self</code>, <code>.capture</code> and <code>.passive</code>, in any order. <code>.prevent</code> runs <code>preventDefault()</code> before the handler, <code>.stop</code> runs <code>stopPropagation()</code> before it, and the build rejects a misspelt one (<a href="templates.html#BLD-7">BLD-7</a>). <code>.self</code> replaces an <code>if (e.target !== e.currentTarget) return</code> guard.</p>
+<pre><code><span class="c">// before</span>
+&lt;form @submit=${(e: Event) =&gt; (e.preventDefault(), vm.save())}&gt;
+
+<span class="c">// after</span>
+&lt;form @submit.prevent=${vm.save}&gt;
+&lt;div class="backdrop" @click.self=${vm.dismiss}&gt;</code></pre>
+<p>Rules: <a href="templates.html#TPL-27">TPL-27</a>, <a href="templates.html#BLD-7">BLD-7</a>, <a href="templates.html#TPL-25">TPL-25</a>.</p>
+
+<h2 id="query">Reaching into the DOM with <code>querySelector</code></h2>
+<p><b>The habit.</b> <code>this.querySelector(".menu")</code> in a method, or in <code>rendered()</code>, to find an element the template drew.</p>
+<p><b>Why it hurts.</b> The selector is a string tied to a class name that styling can change, it finds the first match even when a nested component also draws one, and it runs whether or not the element is in the page yet. It returns <code>HTMLElement | null</code> with nothing saying which.</p>
+<p><b>Instead.</b> A ref. An object ref from <code>createRef()</code> holds the element while it is rendered and <code>null</code> otherwise; a callback ref is called with the element when it is in the page and with <code>null</code> when it goes (<a href="templates.html#TPL-16">TPL-16</a>). Refs are for focus, measuring and handing an element to a widget: what only changes how something looks belongs in a class or attribute the ViewModel drives.</p>
+<pre><code><span class="c">// before</span>
+openMenu() { this.querySelector&lt;HTMLElement&gt;(".menu")?.focus(); }
+
+<span class="c">// after</span>
+#menu = createRef&lt;HTMLElement&gt;();
+render(vm: MenuViewModel) { return html`&lt;div ref=${this.#menu} tabindex="-1"&gt;…&lt;/div&gt;`; }
+openMenu() { this.#menu.value?.focus(); }</code></pre>
+<p>Rules: <a href="templates.html#TPL-4">TPL-4</a>, <a href="templates.html#TPL-16">TPL-16</a>, <a href="reactivity.html#RX-14">RX-14</a>. See <a href="templates.html#refs">Refs</a>.</p>
+
+<h2 id="lifetimes">Lifetimes kept by hand</h2>
+<p><b>The habit.</b> Four shapes of one mistake:</p>
+<ul>
+  <li>a <code>#stops: (() =&gt; void)[]</code> field that collects the disposers of <code>watch</code> and <code>effect</code>, and a method that calls them all;</li>
+  <li>a callback ref cached with <code>??=</code> that sets up a subscription or timer when the element arrives and clears it when it goes;</li>
+  <li>a <code>setInterval</code> or <code>setTimeout</code> started in <code>start()</code> that nothing clears;</li>
+  <li>a flag such as <code>if (this.#stops.length) return</code> so setup runs once.</li>
+</ul>
+<p><b>Why it hurts.</b> Each one is a lifetime the framework already tracks, written a second time. The hand-written copy is wrong in the quiet cases: a timer that is never cleared keeps ticking after the overlay is gone, in a test it keeps the worker alive, and in a story it fires into a model nobody holds. A model that sets up in two places and tears down in a third loses one of them in the next edit.</p>
+<p><b>Instead.</b> Give the lifetime to the owner:</p>
+<ul>
+  <li><code>watch</code> and <code>effect</code> made in the synchronous part of a service's <code>start()</code> are disposed when it stops (<a href="lifecycle.html#LC-7">LC-7</a>, <a href="reactivity.html#RX-16">RX-16</a>). Those after an <code>await</code> return a dispose function to call in <code>stop()</code>.</li>
+  <li>Implement <code>OnStop</code> and clear the timer, close the socket, remove the listener there. Services stop in reverse build order and a <code>stop()</code> that throws is reported while the rest still stop (<a href="lifecycle.html#LC-6">LC-6</a>).</li>
+  <li>For something that must live exactly while a view is on the page, a ViewModel's <code>connected()</code> and <code>disconnected()</code> (<a href="lifecycle.html#LC-12">LC-12</a>), or <code>@document:</code> and <code>@window:</code> bindings that the template adds and removes itself (<a href="templates.html#TPL-9">TPL-9</a>).</li>
+</ul>
+<pre><code><span class="c">// before: nothing ever clears the interval</span>
+start() { setInterval(() =&gt; void this.check(), 60_000); }
+
+<span class="c">// after</span>
+#timer: ReturnType&lt;typeof setInterval&gt; | undefined;
+start() { this.#timer = setInterval(() =&gt; void this.check(), 60_000); }
+stop() { clearInterval(this.#timer); }
+
+<span class="c">// before: disposers collected by hand</span>
+start() { this.#stops = [watch(() =&gt; this.a.value, (v) =&gt; this.onA(v)), watch(() =&gt; this.b.value, (v) =&gt; this.onB(v))]; }
+stop() { for (const stop of this.#stops) stop(); }
+
+<span class="c">// after: made before the first await, they are the model's</span>
+start() { watch(() =&gt; this.a.value, (v) =&gt; this.onA(v)); watch(() =&gt; this.b.value, (v) =&gt; this.onB(v)); }</code></pre>
+<p>Rules: <a href="lifecycle.html#LC-5">LC-5</a>, <a href="lifecycle.html#LC-6">LC-6</a>, <a href="lifecycle.html#LC-7">LC-7</a>, <a href="reactivity.html#RX-16">RX-16</a>, <a href="lifecycle.html#LC-12">LC-12</a>, <a href="templates.html#TPL-16">TPL-16</a>. See <a href="lifecycle.html#start">Starting</a>.</p>
+
+<h2 id="signal"><code>start()</code> that ignores its signal</h2>
+<p><b>The habit.</b> <code>async start() { this.items = await this.api.list(); }</code>: a load that takes no <code>AbortSignal</code>.</p>
+<p><b>Why it hurts.</b> When the overlay is disposed while the load is out, the request carries on and then writes into a model that has stopped. A story or test that tears down early sees a late write, or a failure reported for a request nobody wants.</p>
+<p><b>Instead.</b> Take the signal and hand it on to <code>fetch</code> and anything like it. Disposing an overlay aborts the signal given to every <code>start()</code> it made, also while one is still running (<a href="lifecycle.html#LC-5">LC-5</a>).</p>
+<p>An aborted request rejects with an <code>AbortError</code>, which the framework reports like any failed <code>start()</code>: catch it in <code>start()</code> when the abort is expected.</p>
+<pre><code><span class="c">// before</span>
+async start() { this.items = await this.api.list(); }
+
+<span class="c">// after</span>
+async start(signal: AbortSignal) { this.items = await this.api.list({ signal }); }</code></pre>
+<p>Rules: <a href="lifecycle.html#LC-1">LC-1</a>, <a href="lifecycle.html#LC-5">LC-5</a>.</p>
+
+<h2 id="global-listeners">Document and window listeners added by hand</h2>
+<p><b>The habit.</b> <code>document.addEventListener("keydown", this.#onKey, true)</code> in <code>connectedCallback()</code> or in an <code>open()</code> method, with a matching <code>removeEventListener</code> somewhere else; or <code>this.addEventListener("keydown", …)</code> on the element itself in the constructor, to get a listener the template could not say.</p>
+<p><b>Why it hurts.</b> The add and the remove live in two methods, and the remove is missed when the element is torn down by a branch switching rather than by the method you thought. The element's own <code>addEventListener</code> is added once per instance, outside the template, so it does not follow a re-render and is invisible to the build's checks.</p>
+<p><b>Instead.</b> <code>@document:</code> and <code>@window:</code> bindings, which are added when their part is drawn and removed when it goes, with every modifier (<a href="templates.html#TPL-9">TPL-9</a>). A listener that exists only while a menu is open is a binding inside the <code>${vm.open ? html`…` : null}</code> branch, so it comes and goes with the menu. For the element's own events, bind them on the element the template draws.</p>
+<pre><code><span class="c">// before</span>
+open() { document.addEventListener("pointerdown", this.#outside, true); }
+close() { document.removeEventListener("pointerdown", this.#outside, true); }
+
+<span class="c">// after</span>
+render(vm: MenuViewModel) {
+  return html`${vm.open
+    ? html`&lt;div class="menu" @document:pointerdown.capture=${this.outside} @document:keydown=${vm.key}&gt;…&lt;/div&gt;`
+    : null}`;
+}</code></pre>
+<p>Rules: <a href="templates.html#TPL-9">TPL-9</a>, <a href="templates.html#TPL-25">TPL-25</a>, <a href="templates.html#TPL-27">TPL-27</a>.</p>
+
+<h2 id="custom-events">Custom events built by hand, and the casts that follow</h2>
+<p><b>The habit.</b> <code>this.dispatchEvent(new CustomEvent("pick", { detail: id, bubbles: true }))</code> for an event the element sends, and <code>new Event("change", { bubbles: true })</code> to pose as a native one.</p>
+<p><b>Why it hurts.</b> The name and the detail are untyped, so the parent needs <code>(e as CustomEvent&lt;string&gt;)</code>; a typo in either side is a handler that never runs; and the flags (<code>bubbles</code>, <code>composed</code>, <code>cancelable</code>) are written differently in every file.</p>
+<p><b>Instead.</b> Declare the events as the last type parameter (with a name of their own: a DOM name such as <code>change</code> is refused, <a href="first_element.html#EL-11">EL-11</a>) and send them with <code>this.emit(type, detail?, init?)</code>, or bind <code>this.emits(type, detail)</code> straight to the control that triggers them. Name and detail are checked, the event bubbles, is cancelable and composed like a native UI event, and the parent's handler gets a typed <code>CustomEvent</code>.</p>
+<pre><code><span class="c">// before</span>
+this.dispatchEvent(new CustomEvent("pick", { detail: id, bubbles: true }));
+
+<span class="c">// after</span>
+type RowEvents = { pick: string; remove: void };
+export class RowElement extends UIElement&lt;RowProps, RowEvents&gt; {
+  render(props: RowProps) {
+    return html`&lt;button @click=${this.emits("pick", props.id)}&gt;${props.name}&lt;/button&gt;`;
+  }
+}</code></pre>
+<p>Rules: <a href="first_element.html#EL-11">EL-11</a>, <a href="first_element.html#EL-12">EL-12</a>, <a href="first_element.html#EL-13">EL-13</a>, <a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>.</p>
+
+<h2 id="redispatch">Re-sending a child's event under the same name</h2>
+<p><b>The habit.</b> A wrapper element that listens to its child's <code>choose</code> event and calls <code>this.emit("choose", e.detail)</code>, so that its own parent can hear it.</p>
+<p><b>Why it hurts.</b> Events bubble (<a href="first_element.html#EL-12">EL-12</a>). The parent hears the child's own event as it passes through the wrapper, and then the wrapper's copy: the handler runs twice, and a command behind it runs twice.</p>
+<p><b>Instead.</b> Often nothing: leave the child's event to bubble, and have the parent bind it on the wrapper, which the build accepts because the child declares the name (<a href="first_element.html#EL-14">EL-14</a>). If the wrapper must act first (close its menu, say), bind the child's event in the wrapper with <code>.stop</code> and then emit, or send the inner event with <code>{ bubbles: false }</code> in <code>init</code> so that only the wrapper's copy leaves. When the wrapper means something different, give the event a different name.</p>
+<pre><code><span class="c">// before: the parent gets "choose" twice</span>
+&lt;x-menu @choose=${(e: CustomEvent&lt;string&gt;) =&gt; { this.open = false; this.emit("choose", e.detail); }}&gt;&lt;/x-menu&gt;
+
+<span class="c">// after: stop the child's copy, send one of its own</span>
+&lt;x-menu @choose.stop=${this.chosen}&gt;&lt;/x-menu&gt;
+
+private chosen(e: CustomEvent&lt;string&gt;) { this.open = false; this.emit("choose", e.detail); }
+
+<span class="c">// or in the child: its event is meant for its wrapper only</span>
+&lt;button @click=${this.emits("choose", id, { bubbles: false })}&gt;</code></pre>
+<p>Rules: <a href="first_element.html#EL-12">EL-12</a>, <a href="first_element.html#EL-14">EL-14</a>, <a href="templates.html#TPL-27">TPL-27</a>.</p>
+
+<h2 id="act">One event that means many things</h2>
+<p><b>The habit.</b> A single <code>act</code> event whose detail says which action it was (<code>{ act: "install", agent }</code>), or event names built at run time (<code>this.emit(`x-${act}`, …)</code>), with a switch on the other side.</p>
+<p><b>Why it hurts.</b> It throws away what declared events give: one name with one detail type. The compiler cannot tell the actions apart, a dynamic name cannot be checked by the build at all, and the switch is a second list of actions to keep in step.</p>
+<p><b>Instead.</b> One declared event per meaning, each with its own detail, each bound to the control that causes it with <code>emits</code>. The parent binds the ones it cares about and the build checks every name.</p>
+<pre><code><span class="c">// before</span>
+type Events = { act: { act: "install" | "sign-in" | "cancel"; agent: string } };
+
+<span class="c">// after</span>
+type Events = { install: string; "sign-in": string; dismiss: string };</code></pre>
+<p>Rules: <a href="first_element.html#EL-11">EL-11</a>, <a href="first_element.html#EL-12">EL-12</a>, <a href="first_element.html#EL-14">EL-14</a>.</p>
+
+<h2 id="helpers">Markup helper functions</h2>
+<p><b>The habit.</b> A module-level <code>function menu(label, on: Actions): Template</code> that returns <code>html`…`</code> and has grown logic of its own, called from <code>render()</code>. Because it is not an element it cannot emit, so it is handed a bag of callbacks. (<a href="templates.html#TPL-26">TPL-26</a> allows a function for markup without logic; this is about the ones that outgrew that.)</p>
+<p><b>Why it hurts.</b> A function is not a unit of the gallery, so it cannot have a story, and it cannot declare events, so a callback bag stands in for them. Moved to another file it also stops counting for what the view needs and for lazy loading. The templates grow, and the helper's inputs are whatever the caller happened to pass.</p>
+<p><b>Instead.</b> A component. A <code>UIElement</code> for something that draws only its props, a <code>ViewElement</code> when it draws a ViewModel. Content goes in as props and events come out with <code>emit</code>, so the parent binds <code>@pick=${…}</code> instead of passing callbacks. The <a href="templates.html#helpers">helpers</a> the framework ships are the short fixed set; anything more belongs in a component or the ViewModel.</p>
+<pre><code><span class="c">// before</span>
+function menu(label: string | null, on: { pause(min: number): void }): Template { return html`…`; }
+render(props: PanelProps) { return html`${menu(props.label, this.#on)}`; }
+
+<span class="c">// after</span>
+type MenuEvents = { "pause-for": number };
+export class MenuElement extends UIElement&lt;{ label: string | null }, MenuEvents&gt; { … }
+render(props: PanelProps) { return html`&lt;x-menu .label=${props.label} @pause-for=${this.paused}&gt;&lt;/x-menu&gt;`; }</code></pre>
+<p>Rules: <a href="first_element.html#EL-6">EL-6</a>, <a href="first_element.html#EL-11">EL-11</a>, <a href="templates.html#TPL-26">TPL-26</a>, <a href="first_element.html#BLD-2">BLD-2</a>.</p>
+
+<h2 id="element-state">State kept in the element</h2>
+<p><b>The habit.</b> A view element with its own observable fields for what the screen is doing (<code>open</code>, <code>composing</code>, <code>selected</code>), written by its handlers, while its ViewModel holds the rest.</p>
+<p><b>Why it hurts.</b> The element is the one place a test or a story does not reach without mounting it: a ViewModel is a plain class, the element is a custom element. State in the element is also lost to the model: the ViewModel cannot react to it, and two views of one ViewModel (<a href="views.html#VW-5">VW-5</a>) disagree.</p>
+<p><b>Instead.</b> Put state that other code reads, or that a test should drive, in the ViewModel, as a field and a command. Keep in the element only what is about the DOM itself (a ref, a measured size). A UI element that draws only its props may keep a small private field such as "is this popover open", because nothing outside could meaningfully set it.</p>
+<p>Rules: <a href="views.html#VW-5">VW-5</a>, <a href="views.html#VW-6">VW-6</a>, <a href="views.html#VW-13">VW-13</a>, <a href="reactivity.html#RX-1">RX-1</a>. See <a href="reactivity.html">Reactivity</a> for where state lives.</p>
+
+<h2 id="async-state">Loading and error state rebuilt in every model</h2>
+<p><b>The habit.</b> Every model that loads has its own <code>loading</code> and <code>error</code> fields, set to <code>true</code> before the call and cleared after it, and every template starts with <code>if (vm.loading) return …</code>.</p>
+<p><b>Why it hurts.</b> The same eight lines in each model, with a path that forgets to clear the flag when the call throws. The template does the waiting by hand as well.</p>
+<p><b>Instead.</b> Know what the framework covers. <code>renderLoading()</code> and <code>renderError(error)</code> are for a ViewModel whose code is still being imported when the view connects (<a href="views.html#VW-10">VW-10</a>); they do not wait for <code>start()</code>. Data loaded in <code>start(signal)</code> (<a href="lifecycle.html#LC-5">LC-5</a>) is state the view reads, and a failed <code>start()</code> is reported and named for you (<a href="lifecycle.html#LC-4">LC-4</a>) but not drawn. So write the <code>try</code> and <code>finally</code> once, in one small class your models share, rather than in each model, and let the template read its fields (<a href="templates.html#TPL-18">TPL-18</a>).</p>
+<pre><code><span class="c">// before</span>
+async load() { this.loading = true; try { this.items = await this.api.list(); } catch (e) { this.error = String(e); } this.loading = false; }
+
+<span class="c">// after: one shared class holds the state, written once</span>
+readonly items = new Loaded(() =&gt; this.api.list());   <span class="c">// Loaded: your class with value, loading, error</span></code></pre>
+<p>Rules: <a href="views.html#VW-10">VW-10</a>, <a href="lifecycle.html#LC-4">LC-4</a>, <a href="lifecycle.html#LC-5">LC-5</a>, <a href="templates.html#TPL-18">TPL-18</a>. See <a href="templates.html#helpers">Helpers</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

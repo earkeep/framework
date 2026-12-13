@@ -67,3 +67,4 @@ If none fits, read `reactivity.html#consistency` and `templates.html#compiled` (
 - Calling `structuredClone` or `postMessage` on observable data: it is a proxy. Copy the fields you need into a plain object first.
 - Starting an `effect` in a constructor: nothing stops it. Use `start()`.
 - Using a UI element's `effect`/`watch`: UI elements may not import the reactivity API (BLD-2). Move the logic to a ViewModel.
+- Collecting `watch` disposers in a field to call later: made in the synchronous part of `start()` they are the model's and are disposed for it (LC-7, RX-16); see `antipatterns.html#lifetimes`.

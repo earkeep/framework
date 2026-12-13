@@ -43,6 +43,7 @@ Skills cite sections as `page.html#id` and rules as IDs such as `RX-2`. A rule I
 - **Data read from an observable field is a proxy.** `structuredClone` and `postMessage` fail on it; `JSON.stringify` works (`reactivity.html#observable-classes`).
 - **A one-word view name is a build error** (`List`, `Editor`; BLD-4), and so are two classes with one tag (BLD-3), except in different apps of one scan (`appFolders`).
 - **Styles are plain CSS scoped with the tag name** (`x-tag-chip .tag { … }`), because components render into light DOM unless `static shadow` is set (EL-8).
+- **Before writing handlers, timers, listeners or helper functions, skim `antipatterns.html`**: the habits (target casts, `preventDefault` arrows, `querySelector`, `#stops` arrays, hand-added document listeners, re-sent events, markup helper functions) and what replaces each.
 
 ## The skills
 

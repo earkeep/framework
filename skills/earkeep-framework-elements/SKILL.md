@@ -152,3 +152,4 @@ Put `<slot>` and `<slot name="x">` in a light-DOM component; given children move
 - Computing display strings in `render()` that several views need: put them in the ViewModel, where stories can show them.
 - Putting a loading flag in the template with `await`: there is no async support; model it as a ViewModel field.
 - Reaching into a child element right after render when it is lazily loaded: it may not be upgraded yet (SSR-15).
+- Event casts (`e.target as HTMLInputElement`), `preventDefault` arrows, `querySelector`, re-emitting a child's event under the same name, markup helper functions: each has a better form in `antipatterns.html` (`currentTarget`, modifiers, refs, `emit`, components).

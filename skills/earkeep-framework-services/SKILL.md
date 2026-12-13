@@ -101,3 +101,4 @@ A class with `static eager = true` is built and started when its overlay is read
 - Creating a model with `new` inside a ViewModel instead of taking it as a constructor parameter.
 - Fetching in a constructor: the test or story cannot decide when it runs. Use `start()`.
 - Two ViewModels that implement one interface on the same path (DI-6).
+- Hand-kept lifetimes (`#stops` arrays, timers nothing clears, a `start()` that ignores its signal): see `antipatterns.html#lifetimes` and `#signal` (LC-5, LC-7).
