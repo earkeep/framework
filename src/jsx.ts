@@ -31,6 +31,19 @@ export type Events<T> = EventKeys<T, "on:"> &
     [name: `window:${string}`]: unknown;
   };
 
+/** What an element that declares events takes for listeners: the DOM's by name, `document:` and `window:` as before, and
+ * `on:name` for each declared event only, its handler given the `CustomEvent` with that detail. A name declared nowhere
+ * is a type error, which `on:${string}` on any other element is not. */
+export type DeclaredEvents<T, D> = EventKeys<T, "on:"> &
+  EventKeys<T, "document:"> &
+  EventKeys<T, "window:"> & {
+    [name: `document:${string}`]: unknown;
+    [name: `window:${string}`]: unknown;
+  } & { [K in keyof D & string as `on:${K}`]?: EventHandler<CustomEvent<D[K]>, T> };
+
+/** The events a framework element declares, `{}` for one that declares none. */
+type EventsOf<I> = I extends { readonly "~types"?: infer Types } ? (NonNullable<Types> extends { events: infer E } ? E : {}) : {};
+
 type Primitive = string | number | boolean | null | undefined;
 type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false;
 /** Properties of the DOM that are not attributes, or are written another way. */
@@ -128,7 +141,7 @@ export type ComponentAttributes<C> = C extends abstract new (...args: never) => 
           ? PropAttributes<P>
           : unknown
         : unknown) &
-        Events<I> &
+        ([keyof EventsOf<I>] extends [never] ? Events<I> : DeclaredEvents<I, EventsOf<I>>) &
         Shared<I> &
         Attributes<HTMLElement>
     : never

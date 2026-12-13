@@ -17,7 +17,7 @@ import { UIElement, html } from "@earkeep/framework";
 
 export interface TagChipProps { label: string; removable?: boolean }
 
-export class TagChip extends UIElement<TagChipProps> {
+export class TagChip extends UIElement<TagChipProps, { remove: void }> {
   render({ label, removable }: TagChipProps) {
     return html`
       <span class="tag">
@@ -28,7 +28,7 @@ export class TagChip extends UIElement<TagChipProps> {
   }
 
   private dismiss() {
-    this.dispatchEvent(new CustomEvent("remove", { bubbles: true }));
+    this.emit("remove");
   }
 }
 ```
@@ -47,6 +47,14 @@ export class TodoItem extends ViewElement<TodoItemViewModel, { todo: Todo }> {
   }
 }
 ```
+
+## Events an element sends
+
+Declare them as the last type parameter, a type alias of name to `detail` type (`void` for none, no `ek-` or other prefix, native names such as `close` refused): `UIElement<Props, { pick: string; back: void }>`, `ViewElement<VM, Props, Events>`. Never `new CustomEvent` and `dispatchEvent` by hand in an element that can declare.
+
+- `this.emit("pick", id)` sends a `CustomEvent` that bubbles, is cancelable and composed like `click`; the third argument overrides them (`this.emit("back", undefined, { bubbles: false })`). It returns what `dispatchEvent` returns. A wrong name or detail is a type error (EL-11, EL-12).
+- `@click=${this.emits("back")}` (`on:click={this.emits("pick", i.id)}` in JSX) is the listener for a markup button: a call, so it is passed as it is, and the new function each render replaces the handler without adding a listener (EL-13). The detail is fixed when it is made; to send something read from the event, write a method that calls `this.emit`.
+- The parent writes `@pick=${(e: CustomEvent<string>) => …}` or `on:pick={(e) => e.detail}`. On an element that declares events an undeclared name or a handler that cannot take the declared `CustomEvent` is an error: a type error in JSX, a build error in `html` (EL-14, BLD-6). An element that declares none takes any name. Details in `first_element.html#declared-events`.
 
 ## Tags and props
 

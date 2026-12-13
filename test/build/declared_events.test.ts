@@ -1,0 +1,118 @@
+/** Events an element declares, bound in an `html` template: the build checks the name and the handler's event. */
+import { describe, it, expect, afterAll } from "vitest";
+import { build } from "vite";
+import earkeep from "../../src/vite/index.ts";
+import { cleanup, viteConfig, writeProject } from "./helpers.ts";
+
+afterAll(cleanup);
+
+const tsconfig = JSON.stringify({
+  compilerOptions: {
+    target: "ES2022",
+    module: "ESNext",
+    moduleResolution: "bundler",
+    strict: true,
+    allowImportingTsExtensions: true,
+    paths: { "@earkeep/framework": [`${new URL("../../src/index.ts", import.meta.url).pathname}`] },
+  },
+});
+
+/** A `Picker` that declares `pick` (a string), `back` and a native-looking `count`, drawn by a `Main` whose template is `body`. */
+function project(body: string, preamble = "") {
+  return writeProject({
+    "index.html": `<!doctype html><html><body><x-main-panel></x-main-panel></body></html>`,
+    "tsconfig.json": tsconfig,
+    "src/picker.ts": `
+import { UIElement, html } from "@earkeep/framework";
+type PickerEvents = { pick: string; back: void };
+export class Picker extends UIElement<{}, PickerEvents> {
+  render() { return html\`<b @click=\${this.emits("back")}></b>\`; }
+}
+export class Plain extends UIElement {
+  render() { return html\`<i></i>\`; }
+}`,
+    "src/main.ts": `
+import { container, ViewElement, html } from "@earkeep/framework";
+import { Picker, Plain } from "./picker.ts";
+void [Picker, Plain];
+export interface MainPanelViewModel {}
+const vm = { pick(id: string) { void id; }, pickEvent(e: CustomEvent<string>) { void e; }, back() {} };
+${preamble}
+@container<[], [MainPanelViewModel]>()
+export class MainPanel extends ViewElement<MainPanelViewModel> {
+  render() { return ${body}; }
+}`,
+  });
+}
+
+async function built(root: string) {
+  await build({
+    ...viteConfig(root, { external: ["MainPanelViewModel"] }),
+    mode: "production",
+    build: { write: false, minify: false },
+  });
+}
+
+describe("events bound on an element that declares events", () => {
+  it("accepts a declared event with a handler that takes its CustomEvent, or any wider event", async () => {
+    const root = project(
+      `html\`
+      <x-picker @pick=\${(e: CustomEvent<string>) => e.detail} @back=\${vm.back}></x-picker>
+      <x-picker @pick=\${vm.pickEvent}></x-picker>
+      <x-picker @pick=\${(e: Event) => e.type}></x-picker>
+      <x-picker @back=\${() => 1}></x-picker>
+      <x-picker @pick=\${{ handleEvent(e: CustomEvent<string>) { e.detail; } }}></x-picker>
+      <x-picker @pick=\${null}></x-picker>
+      <x-picker @pick=\${(...all: unknown[]) => all}></x-picker>
+      <x-picker @pick=\${logAny}></x-picker>
+      <x-picker @pick=\${union}></x-picker>
+      <x-picker @pick=\${(e: CustomEvent<string> & { currentTarget: HTMLElement }) => e.detail}></x-picker>\``,
+      "function logAny<T>(x: T) { void x; }\ndeclare const union: ((e: CustomEvent<string>) => void) | ((e: Event, x: number) => void);",
+    );
+    await expect(built(root)).resolves.toBeUndefined();
+  });
+
+  it("still takes the events of the DOM, and a listener on the document or window", async () => {
+    const root = project(
+      `html\`<x-picker @click=\${(e: MouseEvent) => e.button} @document:keydown=\${(e: KeyboardEvent) => e.key}></x-picker>\``,
+    );
+    await expect(built(root)).resolves.toBeUndefined();
+  });
+
+  it("refuses an event the element does not declare, naming the ones it does", async () => {
+    const root = project(`html\`<x-picker @pik=\${() => 1}></x-picker>\``);
+    await expect(built(root)).rejects.toThrow(/<x-picker> emits no "pik": the events it declares are pick, back\./);
+  });
+
+  it("refuses a handler that cannot take the event's CustomEvent", async () => {
+    for (const handler of [
+      "(e: CustomEvent<number>) => e.detail",
+      "(e: MouseEvent) => e.button",
+      "vm.pick",
+      "{ handleEvent(e: KeyboardEvent) {} }",
+    ]) {
+      const root = project(`html\`<x-picker @pick=\${${handler}}></x-picker>\``);
+      await expect(built(root)).rejects.toThrow(/The handler of @pick on <x-picker> does not take the CustomEvent it declares/);
+    }
+  });
+
+  it("leaves an element that declares no events as it was", async () => {
+    const root = project(`html\`<x-plain @anything=\${(e: MouseEvent) => e.button} @pick=\${vm.pick}></x-plain>\``);
+    await expect(built(root)).resolves.toBeUndefined();
+  });
+
+  it("leaves a handler unchecked when another plugin changed the file first", async () => {
+    const root = project(`html\`<x-picker @pick=\${(e: MouseEvent) => e.button}></x-picker>\``);
+    const earlier = {
+      name: "earlier",
+      enforce: "pre" as const,
+      transform: (c: string, id: string) => (id.endsWith("main.ts") ? c + "\n// earlier" : null),
+    };
+    const config = viteConfig(
+      root,
+      { external: ["MainPanelViewModel"] },
+      { plugins: [earlier, earkeep({ external: ["MainPanelViewModel"] })] },
+    );
+    await expect(build({ ...config, mode: "production", build: { write: false, minify: false } })).resolves.toBeDefined();
+  });
+});

@@ -541,8 +541,20 @@ class Analyzer {
       vmToken: vm?.kind === "token" ? vm.token : undefined,
       propsToken: propsSpec?.kind === "token" ? propsSpec.token : undefined,
       props: propsNode ? this.propKinds(propsNode) : {},
+      events: this.declaredEvents(node),
       templateTags,
     };
+  }
+
+  /** The events a component declares, each as the `CustomEvent` a parent's handler receives: read off the type-only
+   * `"~events"` member its base gives it, through whatever generic bases lie between. */
+  private declaredEvents(node: ts.ClassDeclaration): Record<string, ts.Type> {
+    const member = this.checker.getTypeAtLocation(node).getProperty("~events");
+    const out: Record<string, ts.Type> = {};
+    if (!member) return out;
+    const map = this.checker.getNonNullableType(this.checker.getTypeOfSymbolAtLocation(member, node));
+    for (const prop of map.getProperties()) out[prop.name] = this.checker.getTypeOfSymbolAtLocation(prop, node);
+    return out;
   }
 
   private propKinds(node: ts.TypeNode): Record<string, PropKind> {

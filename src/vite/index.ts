@@ -623,20 +623,74 @@ function importedHere(source: ts.SourceFile, file: string, options: ts.CompilerO
   return out;
 }
 
+/** The node of the checker's tree that is at the same place as `node` of the plugin's own parse. */
+function typedNodeAt(typed: ts.SourceFile, node: ts.Node): ts.Node | undefined {
+  const start = node.getStart();
+  let found: ts.Node | undefined;
+  const walk = (n: ts.Node) => {
+    if (n.getStart(typed) === start && n.end === node.end) found = n;
+    if (n.pos <= start && node.end <= n.end) ts.forEachChild(n, walk);
+  };
+  walk(typed);
+  return found;
+}
+
+/** What the build knows to check the events bound on an element that declares some (`@pick=${fn}` in an `html` template). */
+interface EventCheck {
+  /** The events the element with this tag declares, each as its `CustomEvent` type; null when it declares none. */
+  declared(tag: string): { events: Record<string, ts.Type>; class: ts.ClassDeclaration } | null;
+  /** Whether the DOM has an event of this name: a declaring element still takes those. `at` is any element class. */
+  native(name: string, at: ts.Node): boolean;
+  /** Whether a handler expression accepts this event: a function whose first parameter takes it, an object with a
+   * `handleEvent` that does, or anything whose type does not say (it is left to run). */
+  accepts(handler: ts.Expression, event: ts.Type): boolean;
+}
+
+function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string): EventCheck {
+  const checker = () => p.program().getTypeChecker();
+  /** The names of `HTMLElementEventMap`: the keys `addEventListener` of an element is generic over. */
+  const nativeNames = (at: ts.Node) => {
+    const c = checker();
+    const element = c.getTypeAtLocation(at).getProperty("addEventListener")!;
+    const constraint = c.getTypeOfSymbolAtLocation(element, at).getCallSignatures()[0].typeParameters![0].getConstraint()!;
+    return (constraint as ts.UnionType).types.map((t) => (t as ts.StringLiteralType).value);
+  };
+  return {
+    declared: (tag) => {
+      const found = a.componentForTag(tag, typed.fileName);
+      return found && Object.keys(found.events).length ? { events: found.events, class: found.cls.node } : null;
+    },
+    native: (name, at) => nativeNames(at).includes(name),
+    accepts: (handler, event) => {
+      // Another plugin changed the file first: the checker's tree is not this one, and the handler is left to run.
+      const at = typed.text === code ? typedNodeAt(typed, handler) : undefined;
+      if (!at) return true;
+      const c = checker();
+      const type = c.getNonNullableType(c.getTypeAtLocation(at));
+      const takes = (fn: ts.Type): boolean => {
+        const signatures = fn.getCallSignatures();
+        if (!signatures.length) return true;
+        return signatures.some((sig) => {
+          const [first] = sig.parameters;
+          if (!first) return true;
+          // A union's signatures have parameters with no declaration; a rest parameter takes anything.
+          if ((first.valueDeclaration as ts.ParameterDeclaration | undefined)?.dotDotDotToken) return true;
+          const param = c.getTypeOfSymbolAtLocation(first, at);
+          // A type parameter is whatever it is called with; a narrower event type (`CustomEvent<string> & { currentTarget }`) is
+          // one the declared event is a kind of, in the other direction.
+          return !!(param.flags & ts.TypeFlags.TypeParameter) || c.isTypeAssignableTo(event, param) || c.isTypeAssignableTo(param, event);
+        });
+      };
+      const handleEvent = type.getProperty("handleEvent");
+      return handleEvent ? takes(c.getTypeOfSymbolAtLocation(handleEvent, at)) : takes(type);
+    },
+  };
+}
+
 /** The components JSX tags name, found by the type checker: the class a tag expression is, whatever it was imported as. */
 function jsxContext(p: Project, a: Analysis, typed: ts.SourceFile, code: string): JsxContext {
   const propsOf = (c: ComponentInfo) => new Set(Object.keys(c.props));
-  /** The node of the checker's tree that is at the same place as `node` of the plugin's own parse. */
-  const typedAt = (node: ts.Node): ts.Node | undefined => {
-    const start = node.getStart();
-    let found: ts.Node | undefined;
-    const walk = (n: ts.Node) => {
-      if (n.getStart(typed) === start && n.end === node.end) found = n;
-      if (n.pos <= start && node.end <= n.end) ts.forEachChild(n, walk);
-    };
-    walk(typed);
-    return found;
-  };
+  const typedAt = (node: ts.Node) => typedNodeAt(typed, node);
   const used = new Set<string>();
   return {
     used,
@@ -672,6 +726,8 @@ interface TemplateEnv {
   lazy: LazyPlan | null;
   imported: Set<string>;
   jsx: JsxContext | null;
+  /** Checks what is bound to the events of the elements an `html` template draws. */
+  events: EventCheck | null;
 }
 
 function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, env: TemplateEnv): string | undefined {
@@ -698,12 +754,37 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
   /** Hoists the template the strings make and rewrites `node` into a call with its values. `gaps` are the stretches of
    * the node between its values (the markup around them), which become the commas of the array: one more than there
    * are values, or the whole node when there are none. */
-  const emit = (node: ts.Node, strings: string[], expressions: ts.Expression[], gaps: [number, number][]) => {
+  const emit = (node: ts.Node, strings: string[], expressions: ts.Expression[], gaps: [number, number][], checked = false) => {
     let planned;
     try {
       planned = planMarkup(scan(strings));
     } catch (e) {
       return fail(e, node);
+    }
+    // What is bound to an event of an element that declares events must be one it declares, taking its CustomEvent. JSX is
+    // left to the type checker, which says the same of its `on:name`.
+    if (checked && env.events) {
+      for (const [i, part] of planned.parts.entries()) {
+        const name = part[3];
+        if (typeof name !== "string" || name[0] !== "@" || name.includes(":") || part[4]?.length !== 2) continue;
+        const tag = planned.tags[i];
+        const declared = env.events.declared(tag);
+        const type = name.slice(1);
+        if (!declared) continue;
+        if (!(type in declared.events)) {
+          if (env.events.native(type, declared.class)) continue;
+          const names = Object.keys(declared.events).join(", ");
+          return fail(new ScanError(`<${tag}> emits no "${type}": the events it declares are ${names}.`), expressions[part[1]]);
+        }
+        if (!env.events.accepts(expressions[part[1]], declared.events[type])) {
+          return fail(
+            new ScanError(
+              `The handler of @${type} on <${tag}> does not take the CustomEvent it declares: its first parameter must accept it.`,
+            ),
+            expressions[part[1]],
+          );
+        }
+      }
     }
     const name = `__ekT${hoisted.length}`;
     // The values bound to an event: a method read off an object is called on that object (bind.ts).
@@ -770,7 +851,7 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       const gaps: [number, number][] = plain
         ? [[node.getStart(), node.end]]
         : [[node.getStart(), tpl.head.end], ...tpl.templateSpans.map((span): [number, number] => [span.expression.end, span.literal.end])];
-      return emit(node, strings, expressions, gaps);
+      return emit(node, strings, expressions, gaps, true);
     }
     if (jsx && isJsx(node)) {
       let lowered;
@@ -906,6 +987,7 @@ function transformSource(
       lazy: options.lazy,
       imported: options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
       jsx: file.endsWith(".tsx") ? jsxContext(p, a, typed, code) : null,
+      events: eventCheck(p, a, typed, code),
     });
   const swappable = hotSwappable(source, instrumented);
   if (inSources && options.hot && swappable) {

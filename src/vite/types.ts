@@ -40,6 +40,8 @@ export interface ComponentInfo {
   vmToken?: string;
   propsToken?: string;
   props: Record<string, PropKind>;
+  /** The events it declares (`UIElement<Props, Events>`), each as the `CustomEvent` type a handler receives. */
+  events: Record<string, ts.Type>;
   templateTags: string[];
   /** The `@container<Provides, Needs>()` declaration, when the view has one (the overlay design). */
   declared?: Declared;

@@ -1,5 +1,6 @@
 import { UIElement, createRef } from "@earkeep/framework";
 import { JsxTagChip } from "../src/jsx/jsx_tag_chip";
+import { DeclaredPicker } from "../src/events/declared_events";
 import { JsxFeatures } from "../src/jsx/jsx_features";
 
 export const ok = <JsxTagChip label="a" removable data-x="1" class={["a"]} on:click={(e) => e.currentTarget.localName} />;
@@ -80,3 +81,20 @@ export const twoMissing2 = <Two prop:b={[]} />;
 export const twoMissing3 = <Two a="x" prop:b={[]} />;
 // Enumerated and numeric attributes take their text.
 export const text = <div spellcheck="false" draggable="true" tabindex="1" hidden />;
+
+// Declared events: a parent handler gets the CustomEvent of the declared detail.
+export const declaredOk = (
+  <DeclaredPicker
+    label="a"
+    on:pick={(e) => e.detail.length}
+    on:pick-two={(e) => e.detail.a + 1}
+    on:back={(e) => e.type}
+    on:click={(e) => e.currentTarget.localName}
+  />
+);
+// @ts-expect-error not declared
+export const declaredUnknown = <DeclaredPicker label="a" on:pik={() => 1} />;
+// @ts-expect-error pick's detail is a string
+export const declaredWrong = <DeclaredPicker label="a" on:pick={(e: CustomEvent<number>) => e.detail} />;
+// An element that declares none still takes any on:name.
+export const undeclared = <JsxTagChip label="a" on:remove={() => 1} />;

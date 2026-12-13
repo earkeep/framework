@@ -69,7 +69,36 @@ export function refreshLive(ctor?: Function) {
   for (const el of live) if (!ctor || el instanceof ctor) el.hotUpdate();
 }
 
-abstract class BaseElement extends HTMLElement {
+/** The events an element declares: a map of name to detail type (`void` for none), written as a type alias. A name the DOM
+ * already has (`click`, `close`) is refused, so a declared event is never one a native element also sends. */
+export type EventMap = { [name: string]: unknown } & { [K in keyof HTMLElementEventMap]?: never };
+
+/** What a call to `emit` may override of its `CustomEvent`: the options a native UI event has. */
+export interface EmitInit {
+  bubbles?: boolean;
+  cancelable?: boolean;
+  composed?: boolean;
+}
+
+/** The arguments after the name: the detail (none for a `void` event, which only takes `undefined` there) and the options. */
+export type EmitArgs<D> = [D] extends [void] ? [detail?: undefined, init?: EmitInit] : [detail: D, init?: EmitInit];
+
+abstract class BaseElement<E extends EventMap = {}> extends HTMLElement {
+  /** Type-only: each declared event as the `CustomEvent` a parent's handler receives. */
+  declare readonly "~events"?: { [K in keyof E]: CustomEvent<E[K]> };
+
+  /** Send a declared event from this element: a `CustomEvent` with `detail`, which bubbles, can be cancelled and crosses
+   * shadow roots like a native UI event (`click`); `init` overrides any of the three. Returns what `dispatchEvent` returns. */
+  protected emit<K extends keyof E & string>(type: K, ...[detail, init]: EmitArgs<E[K]>): boolean {
+    return this.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, composed: true, ...init, detail }));
+  }
+
+  /** The listener that sends a declared event, for markup: `@click=${this.emits("back")}`. Takes `emit`'s arguments. The
+   * function is new on every render, which a part allows: it keeps its one listener and calls the newest handler. */
+  protected emits<K extends keyof E & string>(type: K, ...args: EmitArgs<E[K]>): () => void {
+    return () => void this.emit(type, ...args);
+  }
+
   /** Render into a shadow root instead of light DOM. Default: false. */
   static shadow?: boolean | ShadowRootInit;
   /** Stylesheets adopted by the shadow root. Only used when `shadow` is set. */
@@ -370,9 +399,9 @@ abstract class BaseElement extends HTMLElement {
 const connections = new WeakMap<object, number>();
 
 /** A component that renders a ViewModel and its props. */
-export abstract class ViewElement<VM extends object, P extends object = {}> extends BaseElement {
-  /** Type-only: lets TypeScript infer VM and P from a view element class. */
-  declare readonly "~types"?: { vm: VM; props: P };
+export abstract class ViewElement<VM extends object, P extends object = {}, E extends EventMap = {}> extends BaseElement<E> {
+  /** Type-only: lets TypeScript infer VM, P and E from a view element class. */
+  declare readonly "~types"?: { vm: VM; props: P; events: E };
 
   #vm: VM | null = null;
   #release: (() => void) | undefined;
@@ -526,9 +555,9 @@ export abstract class ViewElement<VM extends object, P extends object = {}> exte
 }
 
 /** A component that renders only its props, like a native control. */
-export abstract class UIElement<P extends object = {}> extends BaseElement {
-  /** Type-only: lets TypeScript infer P from a UI element class. */
-  declare readonly "~types"?: { props: P };
+export abstract class UIElement<P extends object = {}, E extends EventMap = {}> extends BaseElement<E> {
+  /** Type-only: lets TypeScript infer P and E from a UI element class. */
+  declare readonly "~types"?: { props: P; events: E };
 
   abstract render(props: P & RestProps): Template;
 
@@ -559,6 +588,6 @@ export interface OnDisconnect {
   disconnected(): void;
 }
 
-export type ViewElementClass<VM extends object = object, P extends object = {}> = abstract new () => ViewElement<VM, P>;
-export type UIElementClass<P extends object = {}> = abstract new () => UIElement<P>;
+export type ViewElementClass<VM extends object = object, P extends object = {}> = abstract new () => ViewElement<VM, P, any>;
+export type UIElementClass<P extends object = {}> = abstract new () => UIElement<P, any>;
 export type ComponentClass = ViewElementClass<any, any> | UIElementClass<any>;

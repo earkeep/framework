@@ -23,7 +23,7 @@
 
 <h4 id="api-view-element"><code>ViewElement</code></h4>
 <p>A component that renders a ViewModel and its props. The plugin generates one element property per key of <code>P</code>, and an observed attribute for each string, number or boolean prop. The ViewModel and the element's services can read the props as <code>Props&lt;P&gt;</code>. See <a href="views.html">Views</a>.</p>
-<pre><code>export abstract class ViewElement&lt;VM extends object, P extends object = {}&gt; extends HTMLElement {
+<pre><code>export abstract class ViewElement&lt;VM extends object, P extends object = {}, E extends EventMap = {}&gt; extends HTMLElement {
   <span class="c">/** Render into a shadow root instead of light DOM. Default: false. */</span>
   static shadow?: boolean | ShadowRootInit;
   <span class="c">/** Stylesheets adopted by the shadow root. Only used when `shadow` is set. */</span>
@@ -39,17 +39,29 @@
   renderError?(error: unknown, waiting: HTMLElement): Template;
   <span class="c">/** After each render has committed, a whole one or one part of it, once the updates under way are done. Handed what `render` was. */</span>
   protected rendered?(vm: VM, props: P): void;
-}</code></pre>
+  <span class="c">/** Send a declared event: bubbles, cancelable and composed unless `init` says otherwise (EL-12). */</span>
+  protected emit&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): boolean;
+  <span class="c">/** The listener that sends it, for markup: `@click=${this.emits("back")}` (EL-13). */</span>
+  protected emits&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): () =&gt; void;
+}
+
+<span class="c">/** The events an element declares: a map of name to detail type (`void` for none); a name of the DOM is refused. */</span>
+type EventMap = { [name: string]: unknown } &amp; { [K in keyof HTMLElementEventMap]?: never };
+<span class="c">/** What follows the name: `[detail, init?]`, or `[undefined?, init?]` for a `void` event. */</span>
+type EmitArgs&lt;D&gt; = [D] extends [void] ? [detail?: undefined, init?: EmitInit] : [detail: D, init?: EmitInit];
+interface EmitInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean }</code></pre>
 
 <h4 id="api-ui-element"><code>UIElement</code></h4>
-<p>A component that renders only its props. Props are generated the same way as for <code>ViewElement</code>. See <a href="first_element.html">Your first element</a>.</p>
-<pre><code>export abstract class UIElement&lt;P extends object = {}&gt; extends HTMLElement {
+<p>A component that renders only its props. Props are generated the same way as for <code>ViewElement</code>. Both take the events they send as a last type parameter (<a href="first_element.html#declared-events">Declared events</a>). See <a href="first_element.html">Your first element</a>.</p>
+<pre><code>export abstract class UIElement&lt;P extends object = {}, E extends EventMap = {}&gt; extends HTMLElement {
   static shadow?: boolean | ShadowRootInit;
   static styles?: CSSStyleSheet[];
   static tag?: string;
 
   abstract render(props: P): Template;
   protected rendered?(props: P): void;
+  protected emit&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): boolean;
+  protected emits&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): () =&gt; void;
 }</code></pre>
 
 <h4 id="api-component-classes"><code>ViewElementClass</code>, <code>UIElementClass</code> and <code>ComponentClass</code></h4>

@@ -1,7 +1,7 @@
 /** Plans templates at build time on parse5's tree, which is the tree a browser builds from the same markup. */
 
 import { parseFragment, serialize, type DefaultTreeAdapterMap } from "parse5";
-import { plan, type Plan, type Tree } from "../plan.ts";
+import { plan, type Planned, type Tree } from "../plan.ts";
 import type { Scanned } from "../scan.ts";
 
 type Node = DefaultTreeAdapterMap["node"];
@@ -35,7 +35,7 @@ const tree: Tree<Node> = {
 /** A <template> to parse in: the context template.innerHTML parses its markup in, so tables parse the same. */
 let context: Element | null = null;
 
-export function planMarkup(scanned: Scanned): Plan {
+export function planMarkup(scanned: Scanned): Planned {
   context ??= parseFragment("<template></template>").childNodes[0] as Element;
   const root = parseFragment(context, scanned.html, {}) as unknown as Node;
   return plan(tree, root, scanned);

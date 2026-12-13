@@ -1,5 +1,16 @@
 export { ViewElement, UIElement } from "./element.ts";
-export type { OnConnect, OnDisconnect, ViewElementClass, UIElementClass, ComponentClass, Rest, RestProps } from "./element.ts";
+export type {
+  OnConnect,
+  OnDisconnect,
+  ViewElementClass,
+  UIElementClass,
+  ComponentClass,
+  Rest,
+  RestProps,
+  EventMap,
+  EmitInit,
+  EmitArgs,
+} from "./element.ts";
 import type { PROPS_BRAND } from "./di.ts";
 import type { RestProps } from "./element.ts";
 export { container } from "./decorator.ts";

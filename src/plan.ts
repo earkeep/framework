@@ -28,6 +28,12 @@ export interface Plan {
   single: 0 | 1;
 }
 
+/** A plan with the tag of the element each part sits on (an empty string for a part of child content), one per part:
+ * the build reads it to check the events bound on an element; a compiled template does not carry it. */
+export interface Planned extends Plan {
+  tags: string[];
+}
+
 /** What plan() needs of a tree: the DOM's and parse5's both fit. */
 export interface Tree<N> {
   nodeType(node: N): number;
@@ -53,7 +59,7 @@ const TEXT = 3;
 const COMMENT = 8;
 
 /** Plan the template `root` holds, parsed from `scanned.html`. Changes the tree. */
-export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
+export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Planned {
   const isMarker = (n: N | undefined, data: string) => n !== undefined && t.nodeType(n) === COMMENT && t.data(n) === data;
   condenseWhitespace(t, root);
 
@@ -81,6 +87,7 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
 
   // Elements and comments in document order, as a TreeWalker visits them (not into <template> content).
   const parts: PartPlan[] = [];
+  const tags: string[] = [];
   const offsets = valueOffsets(scanned);
   let index = 0;
   let nameIndex = 0;
@@ -107,14 +114,19 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
               .map(bare)
               .join(" ");
           parts.push([index, offsets.next(statics.length - 1), [...path], name, statics]);
+          tags.push(t.localName(node));
         });
         // Its content comes after its attributes, in value order too.
-        if (sole.has(node)) parts.push([index, offsets.next(1), [...path], 1]);
+        if (sole.has(node)) {
+          parts.push([index, offsets.next(1), [...path], 1]);
+          tags.push("");
+        }
         index++;
         visit(node);
       } else if (type === COMMENT) {
         if (t.data(node) === START) {
           parts.push([index, offsets.next(1), [...path]]);
+          tags.push("");
           // The instance has an empty text node after the marker, ready for text.
           position++;
         }
@@ -129,7 +141,7 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Plan {
   const top = t.children(root);
   const single = top.length === 1 && t.nodeType(top[0]) === ELEMENT ? 1 : 0;
   if (single) for (const part of parts) part[2].shift();
-  return { html: t.serialize(root), parts, single };
+  return { html: t.serialize(root), parts, tags, single };
 }
 
 /** A binding's name as the DOM knows the attribute: without its `.`, `?` or `@`, in lower case. */
