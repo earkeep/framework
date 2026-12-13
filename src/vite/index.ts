@@ -644,7 +644,7 @@ interface EventCheck {
   bubbled(name: string): ts.Type[];
   /** Whether the DOM has an event of this name: a declaring element still takes those. `at` is any element class. */
   native(name: string, at: ts.Node): boolean;
-  /** Whether a handler expression accepts each of these events: a function whose first parameter takes it, an object
+  /** Whether a handler expression accepts at least one of these events: a function whose first parameter takes it, an object
    * with a `handleEvent` that does, or anything whose type does not say (it is left to run). */
   accepts(handler: ts.Expression, events: ts.Type[]): boolean;
 }
@@ -704,7 +704,7 @@ function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string)
       };
       const handleEvent = type.getProperty("handleEvent");
       const fn = handleEvent ? c.getTypeOfSymbolAtLocation(handleEvent, at) : type;
-      return events.every((event) => takes(fn, event));
+      return events.some((event) => takes(fn, event));
     },
   };
 }

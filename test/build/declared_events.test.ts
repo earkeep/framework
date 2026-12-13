@@ -34,6 +34,9 @@ export class Picker extends UIElement<{}, PickerEvents> {
 export class Row extends UIElement<{}, { act: string }> {
   render() { return html\`<b @click=\${this.emits("act", "x")}></b>\`; }
 }
+export class Count extends UIElement<{}, { act: number }> {
+  render() { return html\`<b></b>\`; }
+}
 export class Loud extends UIElement<{}, { loud: void }> {
   addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void {
     super.addEventListener(type, listener, options);
@@ -45,8 +48,8 @@ export class Plain extends UIElement {
 }`,
     "src/main.ts": `
 import { container, ViewElement, html } from "@earkeep/framework";
-import { Picker, Plain, Row, Loud } from "./picker.ts";
-void [Picker, Plain, Row, Loud];
+import { Picker, Plain, Row, Loud, Count } from "./picker.ts";
+void [Picker, Plain, Row, Loud, Count];
 export interface MainPanelViewModel {}
 const vm = { pick(id: string) { void id; }, pickEvent(e: CustomEvent<string>) { void e; }, back() {} };
 ${preamble}
@@ -116,7 +119,10 @@ describe("events bound on an element that declares events", () => {
   it("takes an event a descendant sends up when some element declares it, checking the handler against it", async () => {
     const ok = project(`html\`<x-picker @act=\${(e: CustomEvent<string>) => e.detail}><x-row></x-row></x-picker>\``);
     await expect(built(ok)).resolves.toBeUndefined();
-    const wrong = project(`html\`<x-picker @act=\${(e: CustomEvent<number>) => e.detail}><x-row></x-row></x-picker>\``);
+    // Another element declaring the name with another detail does not make this handler wrong.
+    const other = project(`html\`<x-picker @act=\${(e: CustomEvent<number>) => e.detail}><x-count></x-count></x-picker>\``);
+    await expect(built(other)).resolves.toBeUndefined();
+    const wrong = project(`html\`<x-picker @act=\${(e: CustomEvent<boolean>) => e.detail}><x-row></x-row></x-picker>\``);
     await expect(built(wrong)).rejects.toThrow(/The handler of @act on <x-picker> does not take the CustomEvent declared for it/);
     const nobody = project(`html\`<x-picker @nobody=\${() => 1}></x-picker>\``);
     await expect(built(nobody)).rejects.toThrow(/emits no "nobody".*No element of the project declares it either/);
