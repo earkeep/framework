@@ -7,7 +7,7 @@ export interface Template {
   readonly __template: unique symbol;
 }
 
-import { END, SPREAD, START, scan } from "./scan.ts";
+import { END, SPREAD, START, scan, splitModifiers, type Modifier } from "./scan.ts";
 import { attributeText, isMapped } from "./attrs.ts";
 import { SpreadState, setProperty, snapshot } from "./spread.ts";
 import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
@@ -382,6 +382,10 @@ class AttrPart implements Observer {
   /** A spread's hold on its element, made on its first value. */
   private spreading: SpreadState | null = null;
   private key: string;
+  /** The modifiers of a listener (`@click.prevent.stop`): what it does before the handler. */
+  private mods: readonly Modifier[] = [];
+  /** The options of a listener that asks for capture or passive: it is its own, never delegated. */
+  private listenerOptions: AddEventListenerOptions | undefined;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
   private el: Element;
@@ -397,8 +401,15 @@ class AttrPart implements Observer {
     if (name.startsWith(SPREAD)) ((this.kind = "spread"), (this.key = name));
     else if (prefix === ".") ((this.kind = "prop"), (this.key = name.slice(1)));
     else if (prefix === "?") ((this.kind = "bool"), (this.key = name.slice(1)));
-    else if (prefix === "@") ((this.kind = /^@(document|window):/.test(name) ? "global" : "event"), (this.key = name.slice(1)));
-    else if (name === "ref") ((this.kind = "ref"), (this.key = name));
+    else if (prefix === "@") {
+      const split = splitModifiers(name);
+      this.kind = /^@(document|window):/.test(split.name) ? "global" : "event";
+      this.key = split.name.slice(1);
+      this.mods = split.mods;
+      if (this.mods.includes("capture") || this.mods.includes("passive")) {
+        this.listenerOptions = { capture: this.mods.includes("capture"), passive: this.mods.includes("passive") || undefined };
+      }
+    } else if (name === "ref") ((this.kind = "ref"), (this.key = name));
     else ((this.kind = "attr"), (this.key = name));
   }
 
@@ -451,7 +462,7 @@ class AttrPart implements Observer {
       }
       case "event":
         this.handler = value;
-        if (this.options.delegate && DELEGATED.has(this.key)) {
+        if (this.options.delegate && DELEGATED.has(this.key) && !this.listenerOptions) {
           if (!this.listener && value) {
             this.listener = dispatchDelegated;
             const el = this.el as Element & { [HANDLERS]?: Record<string, AttrPart> };
@@ -473,7 +484,7 @@ class AttrPart implements Observer {
               flushNow();
             }
           };
-          this.el.addEventListener(this.key, this.listener);
+          this.el.addEventListener(this.key, this.listener, this.listenerOptions);
         }
         return;
       case "global":
@@ -491,7 +502,7 @@ class AttrPart implements Observer {
               flushNow();
             }
           };
-          target?.addEventListener(type, this.listener);
+          target?.addEventListener(type, this.listener, this.listenerOptions);
           this.globalTarget = target;
         }
         return;
@@ -513,8 +524,13 @@ class AttrPart implements Observer {
   /** Call the event handler: a function (with the host as `this`) or an object with handleEvent(). */
   handle(e: Event) {
     const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
+    // A handler that went null leaves the listener inert: the modifiers do nothing either.
+    if (!h) return;
+    if (this.mods.includes("self") && e.target !== e.currentTarget) return;
+    if (this.mods.includes("prevent")) e.preventDefault();
+    if (this.mods.includes("stop")) e.stopPropagation();
     if (typeof h === "function") h.call(this.options.host, e);
-    else h?.handleEvent(e);
+    else h.handleEvent(e);
   }
 
   /** Take values[offset..offset+count), some of them thunks, and keep them up to date. */
@@ -580,7 +596,8 @@ class AttrPart implements Observer {
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
     // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
     // One on the document or the window outlives that DOM, so it goes.
-    if (this.globalTarget && this.listener) this.globalTarget.removeEventListener(this.key.split(":")[1], this.listener);
+    if (this.globalTarget && this.listener)
+      this.globalTarget.removeEventListener(this.key.split(":")[1], this.listener, this.listenerOptions);
     this.globalTarget = null;
     this.handler = null;
     this.spreading?.dispose();

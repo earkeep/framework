@@ -31,6 +31,24 @@ describe("bindingName", () => {
     expect(() => bindingName("div", "attr:x", null)).toThrow(/none of on:/);
   });
 
+  it("writes the modifiers after a $ as the template's dotted ones, for an event of any target", () => {
+    expect(bindingName("form", "on:submit$prevent", null)).toBe("@submit.prevent");
+    expect(bindingName("form", "on:click$prevent$stop", null)).toBe("@click.prevent.stop");
+    expect(bindingName("div", "on:pick-conversion$stop", null)).toBe("@pick-conversion.stop");
+    expect(bindingName("div", "document:pointerdown$capture", null)).toBe("@document:pointerdown.capture");
+    expect(bindingName("div", "window:wheel$passive$self", null)).toBe("@window:wheel.passive.self");
+  });
+
+  it("refuses an unknown, repeated, empty or capitalised modifier, and passive with prevent, in the JSX spelling", () => {
+    expect(() => bindingName("div", "on:click$esc", null)).toThrow(
+      /<div on:click\$esc=…>: .*"\$esc" is no listener modifier.*\$prevent, \$stop/,
+    );
+    expect(() => bindingName("div", "on:click$", null)).toThrow(/an empty one is no listener modifier/);
+    expect(() => bindingName("div", "on:click$Stop", null)).toThrow(/is no listener modifier/);
+    expect(() => bindingName("div", "on:click$stop$stop", null)).toThrow(/"\$stop" is written twice/);
+    expect(() => bindingName("div", "document:wheel$passive$prevent", null)).toThrow(/"\$passive" and "\$prevent" do not go together/);
+  });
+
   it("refuses onClick and says the name to write", () => {
     expect(() => bindingName("button", "onPointerDown", null)).toThrow(/on:pointerdown=\{…\} \(the template's @pointerdown\)/);
     expect(() => bindingName("div", "document:onKeyDown", null)).toThrow(/document:keydown=\{…\} \(the template's @document:keydown\)/);

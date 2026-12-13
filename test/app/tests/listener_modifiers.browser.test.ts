@@ -1,0 +1,267 @@
+/**
+ * Listener modifiers (`@click.prevent.stop`, TPL-27): what each does at run time, for the delegated types (one listener
+ * per type on the root) and for the others, and that `.capture` and `.passive` leave delegation. Capture order, passive
+ * listeners and propagation across a delegated root are real browser behavior, so the browser project is the one that
+ * checks them; the happy-dom project runs the same code for the parts that do not need it.
+ */
+import { describe, it, expect, afterEach } from "vitest";
+import { html, render, unrender } from "../../../src/template.ts";
+import { scan, ScanError, splitModifiers } from "../../../src/scan.ts";
+
+const inBrowser = !navigator.userAgent.includes("HappyDOM");
+/** Delegated types go through one listener on the document, as in an app. */
+const options = { host: null, delegate: document as Node };
+
+function box() {
+  const el = document.createElement("div");
+  document.body.append(el);
+  return el;
+}
+
+afterEach(() => document.body.replaceChildren());
+
+describe("reading modifiers", () => {
+  it("splits a listener's name from its modifiers, in any order", () => {
+    expect(splitModifiers("@click")).toEqual({ name: "@click", mods: [] });
+    expect(splitModifiers("@click.prevent.stop")).toEqual({ name: "@click", mods: ["prevent", "stop"] });
+    expect(splitModifiers("@document:pointerdown.capture.self")).toEqual({ name: "@document:pointerdown", mods: ["capture", "self"] });
+    expect(splitModifiers("click$stop", "$")).toEqual({ name: "click", mods: ["stop"] });
+  });
+
+  it("refuses an unknown, repeated, empty or capitalised modifier, and passive with prevent", () => {
+    expect(() => splitModifiers("@click.enter")).toThrow(
+      /"\.enter" is no listener modifier.*\.prevent, \.stop, \.self, \.capture, \.passive/,
+    );
+    expect(() => splitModifiers("@click.once")).toThrow(/"\.once" is no listener modifier/);
+    expect(() => splitModifiers("@click.Prevent")).toThrow(/is no listener modifier/);
+    expect(() => splitModifiers("@click.")).toThrow(/an empty one is no listener modifier/);
+    expect(() => splitModifiers("@click.stop.stop")).toThrow(/"\.stop" is written twice/);
+    expect(() => splitModifiers("@wheel.passive.prevent")).toThrow(/"\.passive" and "\.prevent" do not go together/);
+    expect(() => splitModifiers("click$stop$stop", "$")).toThrow(/"\$stop" is written twice/);
+  });
+
+  it("makes each of those an error of the scanner, and a modifier on anything but a listener", () => {
+    expect(() => scan(["<a @click.enter=", "></a>"])).toThrow(ScanError);
+    expect(() => scan(["<a @click.stop.stop=", "></a>"])).toThrow(/written twice/);
+    expect(() => scan(["<a class.prevent=", "></a>"])).toThrow(/belong on a listener/);
+    expect(() => scan(["<a .items.stop=", "></a>"])).toThrow(/belong on a listener/);
+    expect(scan(["<a @click.prevent.stop=", " @document:keydown.capture=", "></a>"]).names).toEqual([
+      "@click.prevent.stop",
+      "@document:keydown.capture",
+    ]);
+    // Not bound, so not a listener: left as markup.
+    expect(() => scan(['<a @click.enter="x"></a>'])).not.toThrow();
+  });
+});
+
+describe(".prevent, .stop and .self", () => {
+  it("calls preventDefault() before the handler, on a delegated and on a direct listener", () => {
+    const el = box();
+    const seen: boolean[] = [];
+    const record = (e: Event) => seen.push(e.defaultPrevented);
+    render(html`<a @click.prevent=${record}>x</a><i @my-event.prevent=${record}></i>`, el, options);
+    el.querySelector("a")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    const mine = new Event("my-event", { cancelable: true });
+    el.querySelector("i")!.dispatchEvent(mine);
+    expect(seen).toEqual([true, true]);
+    expect(mine.defaultPrevented).toBe(true);
+    // Without the modifier the handler sees an event that is not prevented.
+    unrender(el);
+    render(html`<a @click=${record}>x</a>`, el, options);
+    el.querySelector("a")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(seen).toEqual([true, true, false]);
+  });
+
+  it("stops the handlers above a delegated one and the root's own propagation, as stopPropagation() does", () => {
+    const el = box();
+    const calls: string[] = [];
+    const outer: string[] = [];
+    window.addEventListener("click", () => outer.push("window"), { once: true });
+    render(html`<div @click=${() => calls.push("outer")}><button @click.stop=${() => calls.push("inner")}>x</button></div>`, el, options);
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["inner"]);
+    // The event never left the document: the window's listener did not run.
+    expect(outer).toEqual([]);
+    window.dispatchEvent(new Event("click"));
+    expect(outer).toEqual(["window"]);
+  });
+
+  it("stops the native listeners above a direct one", () => {
+    const el = box();
+    const calls: string[] = [];
+    el.addEventListener("my-event", () => calls.push("native"));
+    render(html`<i @my-event.stop=${() => calls.push("handler")}></i>`, el, options);
+    // The wrapper div is the box; the part sits on the <i>.
+    el.querySelector("i")!.dispatchEvent(new Event("my-event", { bubbles: true }));
+    expect(calls).toEqual(["handler"]);
+  });
+
+  it("takes the modifiers in any order, and runs both", () => {
+    const el = box();
+    const seen: string[] = [];
+    render(html`<a @click.stop.prevent=${(e: Event) => seen.push(`${e.defaultPrevented}`)}>x</a>`, el, options);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    el.querySelector("a")!.dispatchEvent(click);
+    expect(seen).toEqual(["true"]);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("calls an object handler through the modifiers, and nothing for a null one", () => {
+    const el = box();
+    const seen: string[] = [];
+    render(html`<a @click.prevent=${{ handleEvent: (e: Event) => seen.push(e.type) }}>x</a><b @click.stop=${null}>y</b>`, el, options);
+    el.querySelector("a")!.click();
+    el.querySelector("b")!.click();
+    expect(seen).toEqual(["click"]);
+  });
+
+  it("does nothing once a handler becomes null, modifiers included", () => {
+    const el = box();
+    let on = true;
+    const view = () => html`<a @click.prevent.stop=${on ? () => {} : null}>x</a><i @document:keydown.prevent=${on ? () => {} : null}></i>`;
+    render(view(), el, options);
+    on = false;
+    render(view(), el, options);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    el.querySelector("a")!.dispatchEvent(click);
+    const key = new KeyboardEvent("keydown", { bubbles: true, cancelable: true });
+    document.dispatchEvent(key);
+    expect([click.defaultPrevented, key.defaultPrevented]).toEqual([false, false]);
+  });
+
+  it("skips the handler for an event of a descendant with .self, and still prevents nothing", () => {
+    const el = box();
+    const calls: string[] = [];
+    render(
+      html`<div class="p" @click.self.prevent=${(e: Event) => calls.push(`self:${e.defaultPrevented}`)}><button>x</button></div>
+        <section @scroll.self=${() => calls.push("scroll")}><button>y</button></section>`,
+      el,
+      options,
+    );
+    const child = new MouseEvent("click", { bubbles: true, cancelable: true });
+    el.querySelector("button")!.dispatchEvent(child);
+    expect(calls).toEqual([]);
+    expect(child.defaultPrevented).toBe(false);
+    const own = new MouseEvent("click", { bubbles: true, cancelable: true });
+    el.querySelector(".p")!.dispatchEvent(own);
+    expect(calls).toEqual(["self:true"]);
+    // A direct listener too.
+    el.querySelectorAll("button")[1].dispatchEvent(new Event("scroll", { bubbles: true }));
+    expect(calls).toEqual(["self:true"]);
+    el.querySelector("section")!.dispatchEvent(new Event("scroll"));
+    expect(calls).toEqual(["self:true", "scroll"]);
+  });
+
+  it("works in a shadow root's delegation too", () => {
+    const host = box();
+    const root = host.attachShadow({ mode: "open" });
+    const calls: string[] = [];
+    render(
+      html`<div @click.self=${() => calls.push("div")}><button @click.stop=${() => calls.push("button")}>x</button></div>`,
+      root as unknown as Element,
+      {
+        host: null,
+        delegate: root,
+      },
+    );
+    root.querySelector("button")!.click();
+    expect(calls).toEqual(["button"]);
+  });
+});
+
+describe(".capture and .passive", () => {
+  it("listens in the capture phase: before a descendant's own listener, and a part with it is not delegated", () => {
+    const el = box();
+    const calls: string[] = [];
+    render(
+      html`<div @click.capture=${() => calls.push("capture")} @pointerdown=${() => calls.push("delegated")}><button>x</button></div>`,
+      el,
+      options,
+    );
+    const button = el.querySelector("button")!;
+    button.addEventListener("click", () => calls.push("target"));
+    button.click();
+    expect(calls).toEqual(["capture", "target"]);
+    // It is its own listener: a delegated type with the modifier is not in the root's table of handlers.
+    button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(calls).toEqual(["capture", "target", "delegated"]);
+  });
+
+  it("hears an event a descendant stops, and one that does not bubble", () => {
+    const el = box();
+    const calls: string[] = [];
+    render(
+      html`<div @click.capture=${() => calls.push("capture")} @scroll.capture=${() => calls.push("scroll")}><button>x</button></div>`,
+      el,
+      options,
+    );
+    const button = el.querySelector("button")!;
+    button.addEventListener("click", (e) => e.stopPropagation());
+    button.click();
+    // `scroll` does not bubble: only the capture phase of an ancestor sees it.
+    button.dispatchEvent(new Event("scroll"));
+    expect(calls).toEqual(["capture", "scroll"]);
+  });
+
+  it("applies .stop and .prevent to a capturing listener, stopping the event before it reaches the target", () => {
+    const el = box();
+    const calls: string[] = [];
+    render(
+      html`<div @click.capture.stop.prevent=${(e: Event) => calls.push(`capture:${e.defaultPrevented}`)}><button>x</button></div>`,
+      el,
+      options,
+    );
+    const button = el.querySelector("button")!;
+    button.addEventListener("click", () => calls.push("target"));
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    button.dispatchEvent(click);
+    expect(calls).toEqual(["capture:true"]);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("adds a passive listener, whose handler cannot prevent the default", () => {
+    const el = box();
+    const calls: string[] = [];
+    render(
+      html`<div @wheel.passive=${(e: Event) => (e.preventDefault(), calls.push("passive"))}></div>
+        <p @wheel=${(e: Event) => (e.preventDefault(), calls.push("active"))}></p>`,
+      el,
+      options,
+    );
+    const passive = new WheelEvent("wheel", { bubbles: true, cancelable: true });
+    el.querySelector("div")!.dispatchEvent(passive);
+    const active = new WheelEvent("wheel", { bubbles: true, cancelable: true });
+    el.querySelector("p")!.dispatchEvent(active);
+    expect(calls).toEqual(["passive", "active"]);
+    if (inBrowser) expect([passive.defaultPrevented, active.defaultPrevented]).toEqual([false, true]);
+  });
+
+  it("passes passive to a delegated type, which then has its own listener", () => {
+    const el = box();
+    const calls: string[] = [];
+    render(html`<button @click.passive=${() => calls.push("click")}>x</button>`, el, options);
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["click"]);
+  });
+
+  it("listens on the document or window in the capture phase while drawn, and takes the listener off", () => {
+    const el = box();
+    const calls: string[] = [];
+    let on = true;
+    const view = () =>
+      html`<p>${on ? html`<i @document:pointerdown.capture=${(e: Event) => calls.push(`doc:${e.eventPhase}`)} @window:resize.passive=${() => calls.push("win")}></i>` : null}</p>`;
+    render(view(), el, options);
+    const stopper = document.createElement("button");
+    el.append(stopper);
+    stopper.addEventListener("pointerdown", (e) => e.stopPropagation());
+    stopper.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    window.dispatchEvent(new Event("resize"));
+    // The document saw it in the capture phase (1), though the button stopped it at the target.
+    expect(calls).toEqual(["doc:1", "win"]);
+    on = false;
+    render(view(), el, options);
+    stopper.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    window.dispatchEvent(new Event("resize"));
+    expect(calls).toEqual(["doc:1", "win"]);
+  });
+});

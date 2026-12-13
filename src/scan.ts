@@ -24,6 +24,35 @@ export interface Scanned {
 
 export class ScanError extends Error {}
 
+/** The modifiers a listener takes after its event name (`@click.prevent.stop`), in any order. */
+export const MODIFIERS = ["prevent", "stop", "self", "capture", "passive"] as const;
+export type Modifier = (typeof MODIFIERS)[number];
+
+/**
+ * A listener binding's name (`@click.prevent`, `@document:pointerdown.capture`) as the name without its modifiers
+ * (`@click`) and the modifiers. An unknown, repeated or empty modifier, or `.passive` with `.prevent`, is a ScanError.
+ */
+export function splitModifiers(name: string, sep = "."): { name: string; mods: Modifier[] } {
+  const [bare, ...words] = name.split(sep);
+  const mods: Modifier[] = [];
+  for (const word of words) {
+    if (!(MODIFIERS as readonly string[]).includes(word)) {
+      const shown = word === "" ? "an empty one" : `"${sep}${word}"`;
+      throw new ScanError(
+        `${name}: ${shown} is no listener modifier. They are ${MODIFIERS.map((m) => sep + m).join(", ")}, lower case; a check of the key belongs in the handler.`,
+      );
+    }
+    if (mods.includes(word as Modifier)) throw new ScanError(`${name}: the modifier "${sep}${word}" is written twice.`);
+    mods.push(word as Modifier);
+  }
+  if (mods.includes("passive") && mods.includes("prevent")) {
+    throw new ScanError(
+      `${name}: a "${sep}passive" listener may not call preventDefault, so "${sep}passive" and "${sep}prevent" do not go together.`,
+    );
+  }
+  return { name: bare, mods };
+}
+
 // Scanner states. Plain numbers, so the file runs with Node's type stripping.
 const S = { Text: 0, Comment: 1, TagName: 2, Tag: 3, AfterEq: 4, Quoted: 5, Unquoted: 6, RawText: 7 } as const;
 
@@ -44,6 +73,10 @@ export function scan(strings: readonly string[]): Scanned {
 
   const bindAttr = () => {
     if (!bound) {
+      if (attrName[0] === "@") splitModifiers(attrName);
+      else if (attrName.slice(1).includes(".")) {
+        throw new ScanError(`${attrName}: modifiers (.prevent, .stop…) belong on a listener, written @name.modifier=\${…}.`);
+      }
       out = out.slice(0, nameEnd) + ATTR_SUFFIX + out.slice(nameEnd);
       names.push(attrName);
       bound = true;

@@ -102,3 +102,26 @@ export const undeclared = <JsxTagChip label="a" on:remove={() => 1} />;
 export const looseDetail = (
   <OptionalDetails on:loose={(e) => e.detail.a} on:opt={(e) => e.detail?.length} on:some={(e) => e.detail?.length} />
 );
+
+// Listener modifiers follow the event name after a `$`; the event stays typed through them.
+export const modifiersOk = (
+  <form
+    on:submit$prevent={(e) => e.currentTarget.localName}
+    document:pointerdown$capture={(e) => e.clientX}
+    window:resize$passive={() => 1}
+  >
+    <input on:input$stop$self={(e) => e.currentTarget.value.length} />
+  </form>
+);
+export const declaredModifiers = (
+  <DeclaredPicker
+    label="a"
+    on:pick$stop={(e) => e.detail.length}
+    on:pick-two$stop$self={(e) => e.detail.a + 1}
+    on:click$stop={(e) => e.clientX}
+  />
+);
+// @ts-expect-error a keyboard event is not an input event, modifiers or not
+export const wrongModifiersHandler = <input on:input$stop={(e: KeyboardEvent) => e.key} />;
+// @ts-expect-error pick's detail is a string, with a modifier too
+export const declaredModifiersWrong = <DeclaredPicker label="a" on:pick$stop={(e: CustomEvent<number>) => e.detail} />;

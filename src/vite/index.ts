@@ -3,7 +3,7 @@ import { dirname, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
-import { scan, ScanError } from "../scan.ts";
+import { scan, ScanError, splitModifiers } from "../scan.ts";
 import { boundHandler } from "./bind.ts";
 import { planMarkup } from "./plan.ts";
 import { isJsx, lowerJsx, JsxNodeError, type JsxContext } from "./jsx.ts";
@@ -791,7 +791,7 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
         if (typeof name !== "string" || name[0] !== "@" || name.includes(":") || part[4]?.length !== 2) continue;
         const tag = planned.tags[i];
         const declared = env.events.declared(tag);
-        const type = name.slice(1);
+        const type = splitModifiers(name).name.slice(1);
         if (!declared) continue;
         let types = type in declared.events ? [declared.events[type]] : [];
         if (!types.length) {

@@ -131,6 +131,28 @@ describe("a .tsx file", () => {
     expect(out).toContain("@document:keydown");
   });
 
+  it("lowers the modifiers after a $ to the template's dotted ones, and fails the build for a bad one (BLD-7)", async () => {
+    const root = project(
+      `<form on:submit$prevent={vm.go} document:pointerdown$capture={vm.go} on:click$stop$self={vm.go}></form>`,
+      {},
+      "go(): void",
+    );
+    const out = await code(root);
+    expect(out).toContain("@submit.prevent");
+    expect(out).toContain("@document:pointerdown.capture");
+    expect(out).toContain("@click.stop.self");
+    const message = async (body: string) => {
+      const bad = project(body);
+      return build({ ...viteConfig(bad, { external: options.external }), build: { write: false } }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    };
+    expect(await message(`<p on:click$esc={() => {}} />`)).toMatch(/"\$esc" is no listener modifier[\s\S]*src\/main\.tsx:\d+:\d+/);
+    expect(await message(`<p on:click$stop$stop={() => {}} />`)).toMatch(/written twice/);
+    expect(await message(`<p on:click$ />`)).toMatch(/needs a value|empty one/);
+  });
+
   it("finds a component by its class name when another plugin changed the file first", async () => {
     const build1 = async (body: string) => {
       const root = project(body);

@@ -3,6 +3,8 @@
  * same plan an `html` template has, and for `jsx-runtime`, which builds the same strings at run time. DOM-free.
  */
 
+import { type ScanError, splitModifiers } from "./scan.ts";
+
 /** Elements with no end tag and no children. */
 export const VOID = new Set([
   "area",
@@ -23,6 +25,17 @@ export const VOID = new Set([
 
 export class JsxError extends Error {}
 
+/** `click$prevent$stop` as the template's `click.prevent.stop`: a JSX listener's modifiers follow its event name after a `$`. */
+function listener(tag: string, name: string, local: string): string {
+  try {
+    const { name: event, mods } = splitModifiers(local, "$");
+    return [event, ...mods].join(".");
+  } catch (e) {
+    // splitModifiers throws nothing but a ScanError.
+    throw new JsxError(`<${tag} ${name}=…>: ${(e as ScanError).message}`);
+  }
+}
+
 /** `onClick` was the name of an event once; it is `on:click` now, so the old spelling is refused, not bound as an attribute. */
 const OLD_EVENT = /^(?:document:|window:)?on[A-Z]/;
 
@@ -30,7 +43,8 @@ const OLD_EVENT = /^(?:document:|window:)?on[A-Z]/;
  * The template-syntax name a JSX attribute written `name` is bound as, for a value that is an expression. The
  * namespaces are the sigils: `on:click` is `@click`, `prop:items` is `.items`, `bool:disabled` is `?disabled`;
  * `document:keydown` and `window:resize` are `@document:keydown` and `@window:resize` (a JSX name takes one colon, so
- * the event's target is the namespace, as it is the prefix of the event in a template). A plain name is the attribute
+ * the event's target is the namespace, as it is the prefix of the event in a template). A listener's modifiers follow its
+ * event after a `$` (`on:click$prevent$stop` is `@click.prevent.stop`) and are checked here. A plain name is the attribute
  * of that name, as it is in a template: the markup lower-cases it, so a prop the component declares is written in
  * the kebab case the element observes.
  */
@@ -47,8 +61,8 @@ export function bindingName(tag: string, name: string, declared: ReadonlySet<str
     const local = name.slice(colon + 1);
     if (ns === "prop") return `.${local}`;
     if (ns === "bool") return `?${local}`;
-    if (ns === "on") return `@${local}`;
-    if (ns === "document" || ns === "window") return `@${ns}:${local}`;
+    if (ns === "on") return `@${listener(tag, name, local)}`;
+    if (ns === "document" || ns === "window") return `@${ns}:${listener(tag, name, local)}`;
     throw new JsxError(`<${tag} ${name}=…>: "${ns}:" is none of on:, prop:, bool:, document: and window:.`);
   }
   return kebab(name, declared);

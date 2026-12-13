@@ -17,8 +17,19 @@ export type StyleValue = string | { readonly [property: string]: string | number
 export type EventHandler<E extends Event, T> =
   ((event: E & { readonly currentTarget: T }) => unknown) | { handleEvent(event: E): unknown } | null | undefined;
 
-type EventKeys<T, Prefix extends string> = {
+/** A listener that is a function only. */
+type FunctionHandler<E extends Event, T> = ((event: E & { readonly currentTarget: T }) => unknown) | null | undefined;
+
+/** The event names, each also with modifiers after a `$` (`on:click$prevent$stop`); the build checks the modifiers.
+ * Where a catch-all `on:${string}` listener type also matches the modified names (`FnOnly`), they take functions only: two
+ * index signatures that apply to one name are intersected, and TypeScript cannot type a handler's parameter from an
+ * intersection of an `any` handler and a typed one when an object with `handleEvent` is among the alternatives. */
+type EventKeys<T, Prefix extends string, FnOnly extends boolean = false> = {
   [K in keyof HTMLElementEventMap as `${Prefix}${K & string}`]?: EventHandler<HTMLElementEventMap[K], T>;
+} & {
+  [K in keyof HTMLElementEventMap as `${Prefix}${K & string}$${string}`]?: FnOnly extends true
+    ? FunctionHandler<HTMLElementEventMap[K], T>
+    : EventHandler<HTMLElementEventMap[K], T>;
 };
 
 /** `on:click={fn}` and the rest of the events, named as the DOM names them; `document:keydown` and `window:resize`
@@ -35,14 +46,18 @@ export type Events<T> = EventKeys<T, "on:"> &
 /** What an element that declares events takes for listeners: the DOM's by name, `document:` and `window:` as before, and
  * `on:name` for each declared event, its handler given the `CustomEvent` with that detail. Any other `on:name` is an event
  * of a descendant that bubbles up (an event bubbles by default), and is not one this element can name: its handler is
- * given an `any` event, so a misspelt name is not caught here (the build catches it in `html`, EL-14). */
-export type DeclaredEvents<T, D> = EventKeys<T, "on:"> &
+ * given an `any` event, so a misspelt name is not caught here (the build catches it in `html`, EL-14). That catch-all, and
+ * every name with modifiers (`on:pick$stop`), take a function only, not an object with `handleEvent` (see `EventKeys`);
+ * the catch-all is an index signature, so an object is refused for every `on:` name on such an element. */
+export type DeclaredEvents<T, D> = EventKeys<T, "on:", true> &
   EventKeys<T, "document:"> &
   EventKeys<T, "window:"> & {
     [name: `document:${string}`]: unknown;
     [name: `window:${string}`]: unknown;
-    [name: `on:${string}`]: ((event: any) => unknown) | { handleEvent(event: any): unknown } | null | undefined;
-  } & { [K in keyof D & string as `on:${K}`]?: EventHandler<DeclaredEvent<D[K]>, T> };
+    [name: `on:${string}`]: ((event: any) => unknown) | null | undefined;
+  } & { [K in keyof D & string as `on:${K}`]?: EventHandler<DeclaredEvent<D[K]>, T> } & {
+    [K in keyof D & string as `on:${K}$${string}`]?: FunctionHandler<DeclaredEvent<D[K]>, T>;
+  };
 
 /** The events a framework element declares, `{}` for one that declares none. */
 type EventsOf<I> = I extends { readonly "~types"?: infer Types } ? (NonNullable<Types> extends { events: infer E } ? E : {}) : {};
