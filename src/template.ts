@@ -344,8 +344,9 @@ function dispatchDelegated(this: Node, event: Event) {
     }
   }
   // The document's own listeners of this type, called after the walk and not when it was stopped: they run here, not
-  // in a listener of their own, so that a stop inside the walk reaches them whichever was bound first. A part drawn
-  // by a handler of this event is not called for it, as a listener added during a dispatch is not.
+  // in a listener of their own, so that a stop inside the walk reaches them whichever was bound first. The walk's
+  // changes are drawn first, as before a listener of the document, so a part the walk's handler removed (a closed
+  // menu's click-outside) does not run and the others see current values; a part drawn by this event is not called for it.
   const globals = GLOBALS.get(this)?.get(event.type);
   const parts = globals ? [...globals] : [];
   try {
@@ -358,13 +359,18 @@ function dispatchDelegated(this: Node, event: Event) {
         part.handle(event);
         if (event.cancelBubble) break;
       }
+    } catch (error) {
+      // The rest of the walk is lost, as with any listener that throws, but the document's listeners still hear it.
+      reportError(error, null);
     } finally {
       delete (event as { currentTarget?: unknown }).currentTarget;
     }
+    if (parts.length) flushNow();
     if (!event.cancelBubble) {
       Object.defineProperty(event, "currentTarget", { configurable: true, value: this });
       // As listeners of their own would be: one that throws is reported and the others still hear the event.
       for (const part of parts) {
+        if (!globals!.has(part)) continue;
         try {
           part.handle(event);
         } catch (error) {

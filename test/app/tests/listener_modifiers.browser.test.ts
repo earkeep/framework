@@ -9,6 +9,20 @@ import { html, render, unrender } from "../../../src/template.ts";
 import { spread } from "../../../src/spread.ts";
 import { scan, ScanError, splitModifiers } from "../../../src/scan.ts";
 
+import { type Template } from "../../../src/template.ts";
+import { TemplateHost } from "../src/templates/template_host";
+import { render as renderHost } from "./helpers";
+
+/** A view element drawing a template over `state`; changing `state` re-renders it. */
+function shown<S extends object>(state: S, template: (s: S) => Template) {
+  const vm = Object.assign(state, {
+    render(this: S) {
+      return template(this);
+    },
+  });
+  return { el: renderHost(TemplateHost, vm), vm };
+}
+
 const inBrowser = !navigator.userAgent.includes("HappyDOM");
 /** Delegated types go through one listener on the document, as in an app. */
 const options = { host: null, delegate: document as Node };
@@ -143,6 +157,44 @@ describe(".prevent, .stop and .self", () => {
     expect(calls).toContain("late");
     unrender(el);
     window.removeEventListener("error", onError);
+  });
+
+  it("still calls the @document: listeners when a handler of the walk throws, reporting the error", () => {
+    const el = box();
+    const calls: string[] = [];
+    const errors: string[] = [];
+    const onError = (e: ErrorEvent) => (errors.push((e.error as Error).message), e.preventDefault());
+    window.addEventListener("error", onError);
+    render(
+      html`<button
+          @click=${() => {
+            throw new Error("walk");
+          }}
+        >
+          x</button
+        ><p @document:click=${() => calls.push("outside")}></p>`,
+      el,
+      options,
+    );
+    el.querySelector("button")!.click();
+    unrender(el);
+    window.removeEventListener("error", onError);
+    expect(calls).toEqual(["outside"]);
+    expect(errors).toEqual(["walk"]);
+  });
+
+  it("draws what the walk changed before the @document: listeners, so a part it removed does not run", () => {
+    const calls: string[] = [];
+    const { el } = shown({ open: true, tag: "a" }, (s) => {
+      const tag = s.tag;
+      return html`<button @click=${() => ((s.open = false), (s.tag = "b"))}>x</button
+        >${s.open ? html`<p @document:click=${() => calls.push(`outside:${tag}`)}></p>` : null}<i @document:click=${() => calls.push(`always:${tag}`)}></i>`;
+    });
+    el.querySelector("button")!.click();
+    // The menu closed in the walk and its listener went with it; the other one sees the state the walk left.
+    expect(calls).toEqual(["always:b"]);
+    document.body.click();
+    expect(calls).toEqual(["always:b", "always:b"]);
   });
 
   it("stops the native listeners above a direct one", () => {
