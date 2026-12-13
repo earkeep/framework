@@ -639,35 +639,48 @@ function typedNodeAt(typed: ts.SourceFile, node: ts.Node): ts.Node | undefined {
 interface EventCheck {
   /** The events the element with this tag declares, each as its `CustomEvent` type; null when it declares none. */
   declared(tag: string): { events: Record<string, ts.Type>; class: ts.ClassDeclaration } | null;
+  /** The events of this name that any element of the project declares: the ones a descendant may send up through an
+   * element that does not declare them (an event bubbles by default). */
+  bubbled(name: string): ts.Type[];
   /** Whether the DOM has an event of this name: a declaring element still takes those. `at` is any element class. */
   native(name: string, at: ts.Node): boolean;
-  /** Whether a handler expression accepts this event: a function whose first parameter takes it, an object with a
-   * `handleEvent` that does, or anything whose type does not say (it is left to run). */
-  accepts(handler: ts.Expression, event: ts.Type): boolean;
+  /** Whether a handler expression accepts each of these events: a function whose first parameter takes it, an object
+   * with a `handleEvent` that does, or anything whose type does not say (it is left to run). */
+  accepts(handler: ts.Expression, events: ts.Type[]): boolean;
 }
 
 function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string): EventCheck {
   const checker = () => p.program().getTypeChecker();
-  /** The names of `HTMLElementEventMap`: the keys `addEventListener` of an element is generic over. */
+  /** The names of `HTMLElementEventMap`, whatever an element class does to `addEventListener`. */
   const nativeNames = (at: ts.Node) => {
     const c = checker();
-    const element = c.getTypeAtLocation(at).getProperty("addEventListener")!;
-    const constraint = c.getTypeOfSymbolAtLocation(element, at).getCallSignatures()[0].typeParameters![0].getConstraint()!;
-    return (constraint as ts.UnionType).types.map((t) => (t as ts.StringLiteralType).value);
+    const map = c.getSymbolsInScope(at, ts.SymbolFlags.Interface).find((s) => s.name === "HTMLElementEventMap");
+    return map
+      ? c
+          .getDeclaredTypeOfSymbol(map)
+          .getProperties()
+          .map((prop) => prop.name)
+      : [];
   };
+  const voidLike = (t: ts.Type) => !!(t.flags & (ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Null));
   return {
     declared: (tag) => {
       const found = a.componentForTag(tag, typed.fileName);
       return found && Object.keys(found.events).length ? { events: found.events, class: found.cls.node } : null;
     },
+    bubbled: (name) => a.components.flatMap((c) => (Object.hasOwn(c.events, name) ? [c.events[name]] : [])),
     native: (name, at) => nativeNames(at).includes(name),
-    accepts: (handler, event) => {
+    accepts: (handler, events) => {
       // Another plugin changed the file first: the checker's tree is not this one, and the handler is left to run.
       const at = typed.text === code ? typedNodeAt(typed, handler) : undefined;
       if (!at) return true;
       const c = checker();
       const type = c.getNonNullableType(c.getTypeAtLocation(at));
-      const takes = (fn: ts.Type): boolean => {
+      const detailOf = (t: ts.Type) => {
+        const detail = t.getProperty("detail");
+        return detail && c.getTypeOfSymbolAtLocation(detail, at);
+      };
+      const takes = (fn: ts.Type, event: ts.Type): boolean => {
         const signatures = fn.getCallSignatures();
         if (!signatures.length) return true;
         return signatures.some((sig) => {
@@ -676,13 +689,22 @@ function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string)
           // A union's signatures have parameters with no declaration; a rest parameter takes anything.
           if ((first.valueDeclaration as ts.ParameterDeclaration | undefined)?.dotDotDotToken) return true;
           const param = c.getTypeOfSymbolAtLocation(first, at);
-          // A type parameter is whatever it is called with; a narrower event type (`CustomEvent<string> & { currentTarget }`) is
-          // one the declared event is a kind of, in the other direction.
-          return !!(param.flags & ts.TypeFlags.TypeParameter) || c.isTypeAssignableTo(event, param) || c.isTypeAssignableTo(param, event);
+          // A type parameter is whatever it is called with; a narrower event type (`CustomEvent<string> & { currentTarget }`)
+          // is one the declared event is a kind of, in the other direction; an event with no detail has `null` for it, which
+          // a handler may write as `undefined` or `void`.
+          const noDetail = detailOf(event);
+          const paramDetail = detailOf(param);
+          return (
+            !!(param.flags & ts.TypeFlags.TypeParameter) ||
+            c.isTypeAssignableTo(event, param) ||
+            c.isTypeAssignableTo(param, event) ||
+            (!!noDetail && !!paramDetail && noDetail.flags & ts.TypeFlags.Null && voidLike(paramDetail))
+          );
         });
       };
       const handleEvent = type.getProperty("handleEvent");
-      return handleEvent ? takes(c.getTypeOfSymbolAtLocation(handleEvent, at)) : takes(type);
+      const fn = handleEvent ? c.getTypeOfSymbolAtLocation(handleEvent, at) : type;
+      return events.every((event) => takes(fn, event));
     },
   };
 }
@@ -771,15 +793,25 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
         const declared = env.events.declared(tag);
         const type = name.slice(1);
         if (!declared) continue;
-        if (!(type in declared.events)) {
+        let types = type in declared.events ? [declared.events[type]] : [];
+        if (!types.length) {
           if (env.events.native(type, declared.class)) continue;
-          const names = Object.keys(declared.events).join(", ");
-          return fail(new ScanError(`<${tag}> emits no "${type}": the events it declares are ${names}.`), expressions[part[1]]);
+          // Not this element's own: an event of a descendant that bubbles up, if some element declares it.
+          types = env.events.bubbled(type);
+          if (!types.length) {
+            const names = Object.keys(declared.events).join(", ");
+            return fail(
+              new ScanError(
+                `<${tag}> emits no "${type}": the events it declares are ${names}. No element of the project declares it either.`,
+              ),
+              expressions[part[1]],
+            );
+          }
         }
-        if (!env.events.accepts(expressions[part[1]], declared.events[type])) {
+        if (!env.events.accepts(expressions[part[1]], types)) {
           return fail(
             new ScanError(
-              `The handler of @${type} on <${tag}> does not take the CustomEvent it declares: its first parameter must accept it.`,
+              `The handler of @${type} on <${tag}> does not take the CustomEvent declared for it: its first parameter must accept it.`,
             ),
             expressions[part[1]],
           );

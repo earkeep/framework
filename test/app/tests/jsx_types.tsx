@@ -1,6 +1,6 @@
 import { UIElement, createRef } from "@earkeep/framework";
 import { JsxTagChip } from "../src/jsx/jsx_tag_chip";
-import { DeclaredPicker } from "../src/events/declared_events";
+import { DeclaredPicker, OptionalDetails } from "../src/events/declared_events";
 import { JsxFeatures } from "../src/jsx/jsx_features";
 
 export const ok = <JsxTagChip label="a" removable data-x="1" class={["a"]} on:click={(e) => e.currentTarget.localName} />;
@@ -88,13 +88,17 @@ export const declaredOk = (
     label="a"
     on:pick={(e) => e.detail.length}
     on:pick-two={(e) => e.detail.a + 1}
-    on:back={(e) => e.type}
+    on:back={(e) => e.detail === null}
     on:click={(e) => e.currentTarget.localName}
   />
 );
-// @ts-expect-error not declared
-export const declaredUnknown = <DeclaredPicker label="a" on:pik={() => 1} />;
+// A descendant's event that bubbles up is not declared here: its handler is given an any event.
+export const declaredBubbled = <DeclaredPicker label="a" on:act={(e) => e.detail} />;
 // @ts-expect-error pick's detail is a string
 export const declaredWrong = <DeclaredPicker label="a" on:pick={(e: CustomEvent<number>) => e.detail} />;
 // An element that declares none still takes any on:name.
 export const undeclared = <JsxTagChip label="a" on:remove={() => 1} />;
+// An any detail stays any; undefined among the values arrives as null.
+export const looseDetail = (
+  <OptionalDetails on:loose={(e) => e.detail.a} on:opt={(e) => e.detail?.length} on:some={(e) => e.detail?.length} />
+);

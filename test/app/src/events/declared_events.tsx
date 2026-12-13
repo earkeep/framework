@@ -16,6 +16,9 @@ export class DeclaredPicker extends UIElement<{ label: string }, PickerEvents> {
         <button class="quiet" on:click={() => this.emit("back", undefined, { bubbles: false, composed: false, cancelable: false })}>
           quiet
         </button>
+        <button class="partial" on:click={() => this.emit("back", undefined, { bubbles: undefined, composed: false })}>
+          partial
+        </button>
       </div>
     );
   }
@@ -46,5 +49,25 @@ export class DeclaredPicker extends UIElement<{ label: string }, PickerEvents> {
 export class NativeName extends UIElement<{}, { close: void }> {
   render() {
     return <p />;
+  }
+}
+
+/** Details that may be left out: `undefined` among the values makes them optional, `any` takes anything. */
+export class OptionalDetails extends UIElement<{}, { opt: string | undefined; some: string | void; loose: any; need: string }> {
+  render() {
+    return <p />;
+  }
+
+  check() {
+    this.emit("opt");
+    this.emit("opt", "a");
+    this.emit("some");
+    this.emit("some", "a", { bubbles: false });
+    this.emit("loose", 5);
+    this.emit("loose");
+    // @ts-expect-error a required detail
+    this.emit("need");
+    // @ts-expect-error not a string
+    this.emit("opt", 1);
   }
 }

@@ -7,7 +7,7 @@ void DeclaredPicker;
 export class DeclaredParent extends UIElement {
   log: string[] = [];
 
-  onBack(e: CustomEvent<void>) {
+  onBack(e: CustomEvent<null>) {
     this.log.push(`back:${e.detail}`);
   }
 

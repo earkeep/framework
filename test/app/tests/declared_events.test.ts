@@ -29,10 +29,21 @@ describe("declared events", () => {
     el.addEventListener("back", (e) => flags.push([e.bubbles, e.cancelable, e.composed]));
     button(el, "back").click();
     button(el, "quiet").click();
+    // A key that is undefined takes its default.
+    button(el, "partial").click();
     expect(flags).toEqual([
       [true, true, true],
       [false, false, false],
+      [true, true, false],
     ]);
+  });
+
+  it("emit of a void event has null as its detail", () => {
+    const el = mount<Picker>("x-declared-picker");
+    const details: unknown[] = [];
+    el.addEventListener("back", (e) => details.push((e as CustomEvent).detail));
+    button(el, "back").click();
+    expect(details).toEqual([null]);
   });
 
   it("emits is a listener that sends the event with its detail", async () => {

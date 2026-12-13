@@ -80,17 +80,41 @@ export interface EmitInit {
   composed?: boolean;
 }
 
-/** The arguments after the name: the detail (none for a `void` event, which only takes `undefined` there) and the options. */
-export type EmitArgs<D> = [D] extends [void] ? [detail?: undefined, init?: EmitInit] : [detail: D, init?: EmitInit];
+/** The arguments after the name: the detail and the options. The detail is left out of a `void` event (which only takes
+ * `undefined` there) and optional when `undefined` is one of its values; `any` takes anything. */
+export type EmitArgs<D> = 0 extends 1 & D
+  ? [detail?: any, init?: EmitInit]
+  : [D] extends [void]
+    ? [detail?: undefined, init?: EmitInit]
+    : [undefined] extends [D]
+      ? [detail?: D, init?: EmitInit]
+      : [detail: D, init?: EmitInit];
 
-abstract class BaseElement<E extends EventMap = {}> extends HTMLElement {
+/** The event a parent's handler receives for a declared detail. A `CustomEvent` made with no detail has `null` as its
+ * `detail`, so that is what a `void` event's is, and what `undefined` among the values of another becomes. */
+export type DeclaredEvent<D> = 0 extends 1 & D
+  ? CustomEvent<any>
+  : [D] extends [void]
+    ? CustomEvent<null>
+    : [undefined] extends [D]
+      ? CustomEvent<Exclude<D, undefined | void> | null>
+      : CustomEvent<D>;
+
+abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
   /** Type-only: each declared event as the `CustomEvent` a parent's handler receives. */
-  declare readonly "~events"?: { [K in keyof E]: CustomEvent<E[K]> };
+  declare readonly "~events"?: { [K in keyof E]: DeclaredEvent<E[K]> };
 
   /** Send a declared event from this element: a `CustomEvent` with `detail`, which bubbles, can be cancelled and crosses
    * shadow roots like a native UI event (`click`); `init` overrides any of the three. Returns what `dispatchEvent` returns. */
   protected emit<K extends keyof E & string>(type: K, ...[detail, init]: EmitArgs<E[K]>): boolean {
-    return this.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, composed: true, ...init, detail }));
+    return this.dispatchEvent(
+      new CustomEvent(type, {
+        bubbles: init?.bubbles ?? true,
+        cancelable: init?.cancelable ?? true,
+        composed: init?.composed ?? true,
+        detail,
+      }),
+    );
   }
 
   /** The listener that sends a declared event, for markup: `@click=${this.emits("back")}`. Takes `emit`'s arguments. The

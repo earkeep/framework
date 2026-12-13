@@ -4,6 +4,7 @@
  * `style` taking what a binding takes. Types only; the names a JSX attribute becomes are in `jsx_names.ts`.
  */
 
+import type { DeclaredEvent } from "./element.ts";
 import type { Ref, Template } from "./template.ts";
 
 /** A `class` value: a string, or an array or object that maps the way a binding's does (TPL-20). */
@@ -32,14 +33,16 @@ export type Events<T> = EventKeys<T, "on:"> &
   };
 
 /** What an element that declares events takes for listeners: the DOM's by name, `document:` and `window:` as before, and
- * `on:name` for each declared event only, its handler given the `CustomEvent` with that detail. A name declared nowhere
- * is a type error, which `on:${string}` on any other element is not. */
+ * `on:name` for each declared event, its handler given the `CustomEvent` with that detail. Any other `on:name` is an event
+ * of a descendant that bubbles up (an event bubbles by default), and is not one this element can name: its handler is
+ * given an `any` event, so a misspelt name is not caught here (the build catches it in `html`, EL-14). */
 export type DeclaredEvents<T, D> = EventKeys<T, "on:"> &
   EventKeys<T, "document:"> &
   EventKeys<T, "window:"> & {
     [name: `document:${string}`]: unknown;
     [name: `window:${string}`]: unknown;
-  } & { [K in keyof D & string as `on:${K}`]?: EventHandler<CustomEvent<D[K]>, T> };
+    [name: `on:${string}`]: ((event: any) => unknown) | { handleEvent(event: any): unknown } | null | undefined;
+  } & { [K in keyof D & string as `on:${K}`]?: EventHandler<DeclaredEvent<D[K]>, T> };
 
 /** The events a framework element declares, `{}` for one that declares none. */
 type EventsOf<I> = I extends { readonly "~types"?: infer Types } ? (NonNullable<Types> extends { events: infer E } ? E : {}) : {};

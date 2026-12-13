@@ -1,5 +1,7 @@
 /** Events an element declares, bound in an `html` template: the build checks the name and the handler's event. */
 import { describe, it, expect, afterAll } from "vitest";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { build } from "vite";
 import earkeep from "../../src/vite/index.ts";
 import { cleanup, viteConfig, writeProject } from "./helpers.ts";
@@ -28,13 +30,23 @@ type PickerEvents = { pick: string; back: void };
 export class Picker extends UIElement<{}, PickerEvents> {
   render() { return html\`<b @click=\${this.emits("back")}></b>\`; }
 }
+/** A row that sends \`act\` up through whatever it is drawn in, and a picker that overrides addEventListener. */
+export class Row extends UIElement<{}, { act: string }> {
+  render() { return html\`<b @click=\${this.emits("act", "x")}></b>\`; }
+}
+export class Loud extends UIElement<{}, { loud: void }> {
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener, options);
+  }
+  render() { return html\`<b></b>\`; }
+}
 export class Plain extends UIElement {
   render() { return html\`<i></i>\`; }
 }`,
     "src/main.ts": `
 import { container, ViewElement, html } from "@earkeep/framework";
-import { Picker, Plain } from "./picker.ts";
-void [Picker, Plain];
+import { Picker, Plain, Row, Loud } from "./picker.ts";
+void [Picker, Plain, Row, Loud];
 export interface MainPanelViewModel {}
 const vm = { pick(id: string) { void id; }, pickEvent(e: CustomEvent<string>) { void e; }, back() {} };
 ${preamble}
@@ -92,13 +104,42 @@ describe("events bound on an element that declares events", () => {
       "{ handleEvent(e: KeyboardEvent) {} }",
     ]) {
       const root = project(`html\`<x-picker @pick=\${${handler}}></x-picker>\``);
-      await expect(built(root)).rejects.toThrow(/The handler of @pick on <x-picker> does not take the CustomEvent it declares/);
+      await expect(built(root)).rejects.toThrow(/The handler of @pick on <x-picker> does not take the CustomEvent declared for it/);
     }
   });
 
   it("leaves an element that declares no events as it was", async () => {
     const root = project(`html\`<x-plain @anything=\${(e: MouseEvent) => e.button} @pick=\${vm.pick}></x-plain>\``);
     await expect(built(root)).resolves.toBeUndefined();
+  });
+
+  it("takes an event a descendant sends up when some element declares it, checking the handler against it", async () => {
+    const ok = project(`html\`<x-picker @act=\${(e: CustomEvent<string>) => e.detail}><x-row></x-row></x-picker>\``);
+    await expect(built(ok)).resolves.toBeUndefined();
+    const wrong = project(`html\`<x-picker @act=\${(e: CustomEvent<number>) => e.detail}><x-row></x-row></x-picker>\``);
+    await expect(built(wrong)).rejects.toThrow(/The handler of @act on <x-picker> does not take the CustomEvent declared for it/);
+    const nobody = project(`html\`<x-picker @nobody=\${() => 1}></x-picker>\``);
+    await expect(built(nobody)).rejects.toThrow(/emits no "nobody".*No element of the project declares it either/);
+  });
+
+  it("knows the events of the DOM when the element overrides addEventListener", async () => {
+    const root = project(`html\`<x-loud @click=\${(e: MouseEvent) => e.button} @loud=\${() => 1}></x-loud>\``);
+    await expect(built(root)).resolves.toBeUndefined();
+  });
+
+  it("takes a handler that writes the detail of an event with none as null, undefined or void", async () => {
+    const root = project(
+      `html\`<x-picker @back=\${(e: CustomEvent<null>) => e.detail}></x-picker>
+      <x-picker @back=\${(e: CustomEvent<void>) => e.detail}></x-picker>
+      <x-picker @back=\${(e: CustomEvent<undefined>) => e.detail}></x-picker>\``,
+    );
+    await expect(built(root)).resolves.toBeUndefined();
+  });
+
+  it("does not crash when the project's lib has no DOM: the events of the DOM are then unknown", async () => {
+    const root = project(`html\`<x-picker @click=\${() => 1}></x-picker>\``);
+    writeFileSync(join(root, "tsconfig.json"), tsconfig.replace('"strict":true', '"strict":true,"lib":["ES2022"]'));
+    await expect(built(root)).rejects.toThrow(/emits no "click"/);
   });
 
   it("leaves a handler unchecked when another plugin changed the file first", async () => {
