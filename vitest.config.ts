@@ -14,9 +14,11 @@ const wsEndpoint = await ensureChrome();
 const maxWorkers = Number(process.env.EARKEEP_TEST_WORKERS) || Math.max(2, Math.floor(availableParallelism() / 3));
 
 // The runtimes project builds the server renderer's test app, runs it in Node, Bun and workerd and hydrates it in Chrome. It is
-// opt in (`npm run test:runtimes` sets this), so the everyday loop and the coverage run need none of those runtimes; the
-// pre-commit hook runs it whenever the framework changes.
-const runtimes = process.env.EARKEEP_RUNTIMES === "1";
+// opt in, so the everyday loop and the coverage run need none of those runtimes; the pre-commit hook runs it whenever the
+// framework changes. Naming the project on the command line (`npm run test:runtimes` is `vitest run --project ssr-runtimes`,
+// the same in every shell) turns it on; `EARKEEP_RUNTIMES=1` does too.
+const runtimes =
+  process.env.EARKEEP_RUNTIMES === "1" || process.argv.some((arg) => arg === "ssr-runtimes" || arg === "--project=ssr-runtimes");
 
 export default defineConfig({
   test: {

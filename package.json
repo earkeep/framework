@@ -28,7 +28,7 @@
     "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json && tsc --noEmit -p test/ssr/tsconfig.json",
     "dev": "vite test/app",
-    "test:runtimes": "EARKEEP_RUNTIMES=1 vitest run --project ssr-runtimes"
+    "test:runtimes": "vitest run --project ssr-runtimes"
   },
   "dependencies": {
     "parse5": "^8.1.0",
