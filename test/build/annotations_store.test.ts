@@ -1,6 +1,6 @@
 /** The annotation files (src/vite/annotations.ts) directly, without the dev server. */
 import { describe, it, expect, afterAll, vi } from "vitest";
-import { existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, writeFileSync, mkdirSync, symlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { AnnotationStore, formatAnnotation, parseAnnotation, type AnnotationInput } from "../../src/vite/annotations.ts";
 import { cleanup, writeProject } from "./helpers.ts";
@@ -46,6 +46,22 @@ describe("annotation files", () => {
 });
 
 describe("the store", () => {
+  // The watcher reports files under the real path of the project (/private/var/... for /var/... on macOS).
+  it("knows its files by their real path, deleted or not, with or without the folder", () => {
+    const root = writeProject({});
+    const link = `${root}-link`;
+    symlinkSync(root, link);
+    const store = new AnnotationStore(link, ".earkeep");
+    const gone = join(root, ".earkeep", "gone.md");
+    expect(store.contains(gone)).toBe(true);
+    mkdirSync(join(root, ".earkeep"));
+    writeFileSync(gone, "x");
+    expect(store.contains(gone)).toBe(true);
+    expect(store.contains(join(link, ".earkeep", "gone.md"))).toBe(true);
+    expect(store.contains(join(root, "src", "a.ts"))).toBe(false);
+    rmSync(link);
+  });
+
   it("lists nothing without a folder", () => {
     expect(new AnnotationStore(writeProject({}), ".earkeep").list()).toEqual([]);
   });

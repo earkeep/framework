@@ -227,9 +227,6 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         );
       if (gallery) {
         store = new AnnotationStore(config.root, gallery.annotations);
-        // Watched once it exists: chokidar can miss the events of a directory that is created after the watch began,
-        // and a comment deleted by hand then keeps its pin until the page is reloaded.
-        mkdirSync(store.dir, { recursive: true });
         server.watcher.add(store.dir);
         const notify = (file: string) => {
           if (store?.contains(filePath(file))) server.ws.send({ type: "custom", event: "earkeep:annotations" });

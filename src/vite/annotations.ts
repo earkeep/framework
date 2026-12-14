@@ -1,6 +1,6 @@
 /** Annotations from the gallery, one Markdown file each in `.earkeep/`. Deleting a file resolves it. */
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 import { filePath } from "./paths.ts";
 import { randomBytes } from "node:crypto";
 
@@ -72,6 +72,17 @@ export function parseAnnotation(text: string): Annotation | null {
   }
 }
 
+/** A path with its symlinks resolved as far as it exists, the rest (a folder not made yet, a file just deleted) kept. */
+function realPath(path: string): string {
+  let rest = "";
+  let base = path;
+  while (base !== dirname(base) && !existsSync(base)) {
+    rest = join(basename(base), rest);
+    base = dirname(base);
+  }
+  return join(realpathSync(base), rest);
+}
+
 export class AnnotationStore {
   readonly dir: string;
   readonly root: string;
@@ -111,7 +122,11 @@ export class AnnotationStore {
   }
 
   contains(file: string): boolean {
-    const dir = filePath(this.dir);
-    return file.startsWith(dir + "/") || file === dir;
+    // The watcher reports a file under the real path of the folder (/private/var/... for /var/... on macOS), so both
+    // sides are compared resolved, the folder possibly not existing yet.
+    const dir = filePath(realPath(this.dir));
+    // The file itself is not resolved: a link to a file elsewhere is still the folder's.
+    const real = filePath(realPath(dirname(file)), basename(file));
+    return real.startsWith(dir + "/") || real === dir;
   }
 }
