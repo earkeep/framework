@@ -66,7 +66,9 @@ const live = new Set<BaseElement>();
 
 /** After hot code changes: give live elements their new styles and render them again. */
 export function refreshLive(ctor?: Function) {
-  for (const el of live) if (!ctor || el instanceof ctor) el.hotUpdate();
+  // A copy, and only what is in the page: an element a render makes meanwhile is new, one removed and waiting for
+  // its teardown is not to be connected again.
+  for (const el of [...live]) if (el.isConnected && (!ctor || el instanceof ctor)) el.hotUpdate();
 }
 
 /** The events an element declares: a map of name to detail type (`void` for none), written as a type alias. A name the DOM
@@ -316,7 +318,7 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
       // the element back keeps it: it connects again with a new signal.
       const lifetime = this.#lifetime;
       this.#lifetime = null;
-      lifetime?.abort();
+      abortLifetime(lifetime, this);
       if (this.isConnected) {
         this.#connect();
         return;
@@ -338,7 +340,12 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
   hotUpdate() {
     const ctor = this.constructor as typeof BaseElement;
     if (ctor.shadow && this.#shadowRoot) this.#shadowRoot.adoptedStyleSheets = [...(ctor.styles ?? [])];
+    // The class may have a new `connected`: what the old one started ends, and the new one starts what it starts.
+    const lifetime = this.#lifetime;
+    this.#lifetime = null;
+    abortLifetime(lifetime, this);
     this.#update();
+    if (lifetime) this.#connect();
   }
 
   /** Whether this element has connected and rendered. */
@@ -451,6 +458,15 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
 
 const connections = new WeakMap<object, number>();
 const lifetimes = new WeakMap<object, AbortController>();
+
+/** Aborts a lifetime. A listener that throws is reported, and what comes next in a teardown still happens. */
+function abortLifetime(lifetime: AbortController | null | undefined, host: Element) {
+  try {
+    lifetime?.abort();
+  } catch (error) {
+    reportError(error, host);
+  }
+}
 
 /** A component that renders a ViewModel and its props. */
 export abstract class ViewElement<VM extends object, P extends object = {}, E extends EventMap = {}> extends BaseElement<E> {
@@ -580,7 +596,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
       const count = connections.get(vm)! - 1;
       connections.set(vm, count);
       if (count === 0) {
-        lifetimes.get(vm)?.abort();
+        abortLifetime(lifetimes.get(vm), this);
         lifetimes.delete(vm);
         (vm as Partial<OnDisconnect>).disconnected?.();
       }

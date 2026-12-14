@@ -9,7 +9,7 @@ import { CustomTagged } from "../src/components/custom_tagged";
 import { ProfileCard, profileCardRenders } from "../src/components/profile_card";
 import { LatePicker } from "../src/components/late_picker";
 import { CounterPanel, counterPanelRenders } from "../src/components/counter_panel";
-import { presenceLog } from "../src/components/presence_badge_view_model";
+import { presenceLog, presenceFaults } from "../src/components/presence_badge_view_model";
 import { captureErrors, mount, mountRoot, render, settle, text } from "./helpers";
 
 beforeEach(() => {
@@ -267,6 +267,25 @@ describe("view elements", () => {
     b.remove();
     await settle();
     expect(presenceLog).toEqual(["connected", "aborted", "disconnected"]);
+  });
+
+  it("reports an abort listener that throws and still calls disconnected()", async () => {
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => (errors.push(e.error), e.preventDefault());
+    window.addEventListener("error", onError);
+    presenceFaults.abort = true;
+    try {
+      const root = mountRoot();
+      const a = mount("x-presence-badge", undefined, root);
+      await settle();
+      a.remove();
+      await settle();
+    } finally {
+      presenceFaults.abort = false;
+      window.removeEventListener("error", onError);
+    }
+    expect(presenceLog).toEqual(["connected", "aborted", "disconnected"]);
+    expect(errors.map((e) => (e as Error).message)).toEqual(["abort listener failed"]);
   });
 
   it("fails to connect, naming the element, when nothing provides its ViewModel", () => {

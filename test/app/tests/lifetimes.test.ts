@@ -3,6 +3,7 @@ import { InjectEvent } from "@earkeep/framework/container";
 import { metaOf } from "@earkeep/framework/element";
 import { reactive } from "@earkeep/framework/reactivity";
 import { watch, effect, every, after, flush } from "@earkeep/framework";
+import { refreshLive } from "../../../src/element.ts";
 import { LifetimeView, LifetimeThrows, lifetimeLog, signals } from "../src/lifetimes/views";
 import { captureErrors, mount, render, settle } from "./helpers";
 
@@ -114,6 +115,55 @@ describe("a view's connected(vm, props, signal)", () => {
     release({ title: "never" });
     await settle();
     expect(lifetimeLog).toEqual([]);
+  });
+});
+
+describe("an abort listener that throws", () => {
+  it("is reported, and the teardown goes on", async () => {
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => (errors.push(e.error), e.preventDefault());
+    window.addEventListener("error", onError);
+    try {
+      const el = render(LifetimeView, { title: "T" }, { label: "a" });
+      await settle();
+      signals[0].addEventListener("abort", () => {
+        throw new Error("listener failed");
+      });
+      el.remove();
+      await settle();
+      expect((el as unknown as { isSetUp: boolean }).isSetUp).toBe(false);
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+    expect(errors.map((e) => (e as Error).message)).toEqual(["listener failed"]);
+  });
+});
+
+describe("a hot update", () => {
+  it("ends what connected started and calls it again with a new signal", async () => {
+    const el = render(LifetimeView, { title: "T" }, { label: "a" });
+    await settle();
+    refreshLive(LifetimeView);
+    await settle();
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    expect(connects()).toHaveLength(2);
+    el.remove();
+    await settle();
+  });
+});
+
+describe("a hot update", () => {
+  it("skips an element that was removed and waits for its teardown", async () => {
+    const el = render(LifetimeView, { title: "T" }, { label: "a" });
+    await settle();
+    el.remove();
+    refreshLive(LifetimeView);
+    expect(signals).toHaveLength(1);
+    await settle();
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
   });
 });
 
