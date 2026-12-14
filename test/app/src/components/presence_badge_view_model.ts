@@ -6,7 +6,8 @@ export const presenceLog: string[] = [];
 export class PresenceBadgeViewModel implements ViewModel, OnConnect, OnDisconnect {
   online = false;
 
-  connected() {
+  connected(signal: AbortSignal) {
+    signal.addEventListener("abort", () => presenceLog.push("aborted"));
     this.online = true;
     presenceLog.push("connected");
   }

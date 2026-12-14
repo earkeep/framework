@@ -45,6 +45,7 @@ export default defineConfig({
         "@earkeep/framework/test/app/src/asyncinject/*",
         "@earkeep/framework/test/app/src/templates/*",
         "@earkeep/framework/test/app/src/jsx/*",
+        "@earkeep/framework/test/app/src/lifetimes/*",
       ],
     }),
     todoApi(),

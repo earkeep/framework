@@ -266,7 +266,7 @@ describe("view elements", () => {
     expect(presenceLog).toEqual(["connected"]);
     b.remove();
     await settle();
-    expect(presenceLog).toEqual(["connected", "disconnected"]);
+    expect(presenceLog).toEqual(["connected", "aborted", "disconnected"]);
   });
 
   it("fails to connect, naming the element, when nothing provides its ViewModel", () => {

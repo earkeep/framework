@@ -142,6 +142,8 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
   #observer = createObserver(() => scheduleRender(this.#update, this));
   #connected = false;
   #teardown: Promise<void> | null = null;
+  /** The lifetime `connected()` was given: aborted in teardown. */
+  #lifetime: AbortController | null = null;
 
   constructor() {
     super();
@@ -310,6 +312,15 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
     const pending = (this.#teardown = Promise.resolve().then(() => {
       if (this.#teardown !== pending || this.isConnected) return;
       this.#teardown = null;
+      // After the move grace period, before the ViewModel is let go of (LC-16). An abort listener that puts
+      // the element back keeps it: it connects again with a new signal.
+      const lifetime = this.#lifetime;
+      this.#lifetime = null;
+      lifetime?.abort();
+      if (this.isConnected) {
+        this.#connect();
+        return;
+      }
       this.#connected = false;
       live.delete(this);
       stopObserver(this.#observer);
@@ -414,13 +425,32 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
   /** What `rendered()` is handed: the ViewModel and props, or the props. */
   protected abstract renderedArgs(): unknown[] | null;
 
+  /** Called once the element is set up and has committed its first render with what it needs (a ViewElement:
+   * once its ViewModel is there), with that and a signal that aborts when the element is torn down: not on
+   * a move within the page. Listen, watch and start timers here with the signal and there is nothing to stop. */
+  protected connected?(...args: never[]): void;
+
   [RENDERED]() {
     const args = this.renderedArgs();
-    if (args) (this.rendered as ((...a: unknown[]) => void) | undefined)?.(...args);
+    if (!args) return;
+    this.#connect(args);
+    (this.rendered as ((...a: unknown[]) => void) | undefined)?.(...args);
+  }
+
+  /** Calls `connected` with a new lifetime, once per lifetime. */
+  #connect(args = this.renderedArgs()) {
+    if (!args || this.#lifetime || !this.#connected || !this.connected || (SERVER_RENDER && isServerRender())) return;
+    const lifetime = (this.#lifetime = new AbortController());
+    try {
+      (this.connected as (...a: unknown[]) => void)(...args, lifetime.signal);
+    } catch (error) {
+      reportError(error, this);
+    }
   }
 }
 
 const connections = new WeakMap<object, number>();
+const lifetimes = new WeakMap<object, AbortController>();
 
 /** A component that renders a ViewModel and its props. */
 export abstract class ViewElement<VM extends object, P extends object = {}, E extends EventMap = {}> extends BaseElement<E> {
@@ -495,7 +525,11 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
     this.#release = event.release;
     const count = connections.get(this.#vm) ?? 0;
     connections.set(this.#vm, count + 1);
-    if (count === 0) (this.#vm as Partial<OnConnect>).connected?.();
+    if (count === 0) {
+      const lifetime = new AbortController();
+      lifetimes.set(this.#vm, lifetime);
+      (this.#vm as Partial<OnConnect>).connected?.(lifetime.signal);
+    }
   }
 
   /** The answer is a promise: draw the loading content, and set up when it resolves. */
@@ -545,7 +579,11 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
       // Counted as it connected (setup()).
       const count = connections.get(vm)! - 1;
       connections.set(vm, count);
-      if (count === 0) (vm as Partial<OnDisconnect>).disconnected?.();
+      if (count === 0) {
+        lifetimes.get(vm)?.abort();
+        lifetimes.delete(vm);
+        (vm as Partial<OnDisconnect>).disconnected?.();
+      }
     }
     this.#release?.();
     this.#vm = null;
@@ -573,6 +611,10 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
    * `render` was handed (see `BaseElement.rendered`). */
   protected rendered?(vm: VM, props: P): void;
 
+  /** Called once the ViewModel is there and the first render has committed (see `BaseElement.connected`).
+   * `props` is the live props object: read in a `watch`, a change to a prop is seen. */
+  protected connected?(vm: VM, props: P, signal: AbortSignal): void;
+
   protected renderedArgs(): unknown[] | null {
     return this.#vm ? [this.#vm, this[PROPS]] : null;
   }
@@ -599,13 +641,18 @@ export abstract class UIElement<P extends object = {}, E extends EventMap = {}> 
    * handed (see `BaseElement.rendered`). */
   protected rendered?(props: P): void;
 
+  /** Called once the first render has committed (see `BaseElement.connected`). `props` is the live props object. */
+  protected connected?(props: P, signal: AbortSignal): void;
+
   protected renderedArgs(): unknown[] {
     return [this[PROPS]];
   }
 }
 
 export interface OnConnect {
-  connected(): void;
+  /** The first view using this ViewModel connected. `signal` aborts as `disconnected()` is called (the last one
+   * disconnected): what is given it needs no stopping in `disconnected()`. */
+  connected(signal: AbortSignal): void;
 }
 
 export interface OnDisconnect {

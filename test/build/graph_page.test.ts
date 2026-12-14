@@ -20,7 +20,7 @@ beforeAll(async () => {
   root = writeProject({});
   cpSync(join(app, "src"), join(root, "src"), { recursive: true });
   cpSync(join(app, "index.html"), join(root, "index.html"));
-  const external = ["asyncinject/*", "templates/*", "jsx/*"];
+  const external = ["asyncinject/*", "templates/*", "jsx/*", "lifetimes/*"];
   server = await startDev(root, { external, gallery: {} });
   // The graph without the gallery, on a route of its own, and switched off.
   bare = await startDev(root, { external, gallery: false, graph: { route: "/g" } });

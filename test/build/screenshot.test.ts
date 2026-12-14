@@ -43,7 +43,7 @@ export default defineConfig({
       { find: /^@earkeep\\/framework\\/(.*)$/, replacement: ${JSON.stringify(framework)} + "$1.ts" },
     ],
   },
-  plugins: [earkeep({ external: ["asyncinject/*", "templates/*", "jsx/*"] })],
+  plugins: [earkeep({ external: ["asyncinject/*", "templates/*", "jsx/*", "lifetimes/*"] })],
 });`,
     );
     const file = await screenshot({ story: "UI/Noisy/Loud", picks: {}, root });

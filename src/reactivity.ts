@@ -422,14 +422,31 @@ class Effect implements Observer {
   };
 }
 
-export function effect(fn: () => void): Dispose {
-  const e = new Effect(fn);
-  currentScope?.push(e.dispose);
-  e.run();
-  return e.dispose;
+export interface LifetimeOptions {
+  /** Disposes when aborted. Already aborted: nothing is made. */
+  signal?: AbortSignal;
 }
 
-export function watch<T>(read: () => T, onChange: (value: T, previous: T) => void): Dispose {
+export function effect(fn: () => void, options?: LifetimeOptions): Dispose {
+  const signal = options?.signal;
+  if (signal?.aborted) return () => {};
+  const e = new Effect(fn);
+  if (!signal) {
+    currentScope?.push(e.dispose);
+    e.run();
+    return e.dispose;
+  }
+  const dispose = () => {
+    signal.removeEventListener("abort", dispose);
+    e.dispose();
+  };
+  currentScope?.push(dispose);
+  signal.addEventListener("abort", dispose, { once: true });
+  e.run();
+  return dispose;
+}
+
+export function watch<T>(read: () => T, onChange: (value: T, previous: T) => void, options?: LifetimeOptions): Dispose {
   let first = true;
   let previous: T;
   return effect(() => {
@@ -444,7 +461,7 @@ export function watch<T>(read: () => T, onChange: (value: T, previous: T) => voi
       previous = value;
       untracked(() => onChange(value, old));
     }
-  });
+  }, options);
 }
 
 /**
