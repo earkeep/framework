@@ -210,7 +210,7 @@ describe("a spread on a DOM without createAttribute", () => {
     const stand = Object.create(li, { ownerDocument: { value: {} } }) as HTMLElement;
     stand.setAttribute = li.setAttribute.bind(li);
     stand.getAttribute = li.getAttribute.bind(li);
-    new SpreadState(stand, new Set(), null).set({ "data-a": "1" });
+    new SpreadState(stand, new Set(), null, () => null).set({ "data-a": "1" });
     expect(li.getAttribute("data-a")).toBe("1");
   });
 });

@@ -71,7 +71,7 @@ export class SpreadState {
   /** By key as written: what it did and the last value it wrote (not for listeners). */
   private applied = new Map<string, { kind: Kind; last: unknown }>();
   /** By key as written (`@click.capture`): one type may have several, with other modifiers. */
-  private listeners = new Map<string, { handler: unknown; fn: (e: Event) => void; type: string; options?: AddEventListenerOptions }>();
+  private listeners = new Map<string, { handler: unknown; off?: () => void }>();
   /** By attribute name: its text before a key first wrote it (null: it had none), put back when no key holds it. */
   private attributes = new Map<string, string | null>();
   /** By property name: what it was before a key first wrote it. */
@@ -82,6 +82,8 @@ export class SpreadState {
     /** Names a binding later in the same tag sets: they win over this spread, whenever it runs. */
     private later: ReadonlySet<string>,
     private host: unknown,
+    /** Adds a handler to the delegated listener of a type, as a template's own listener on a tag is; null for a type that has none. */
+    private route: (type: string, handler: { handle(event: Event): void }) => (() => void) | null,
   ) {}
 
   set(value: unknown) {
@@ -146,41 +148,56 @@ export class SpreadState {
 
   private listen(key: string, type: string, mods: readonly Modifier[], handler: unknown) {
     const have = this.listeners.get(key);
-    if (have) have.handler = handler;
-    else {
-      const entry = {
-        handler,
-        type,
-        // Capture and passive are options of the listener; one that may prevent is not passive, as a part's is. A spread's
-        // listener is never delegated, so they leave nothing out.
-        options:
-          mods.includes("capture") || mods.includes("passive") || mods.includes("prevent")
-            ? {
-                capture: mods.includes("capture"),
-                passive: mods.includes("passive") ? true : mods.includes("prevent") ? false : undefined,
-              }
-            : undefined,
-        fn: (e: Event) => {
-          try {
-            const h = entry.handler as ((e: Event) => void) | { handleEvent(e: Event): void };
-            if (mods.includes("self") && e.target !== e.currentTarget) return;
-            if (mods.includes("prevent")) e.preventDefault();
-            if (mods.includes("stop")) e.stopPropagation();
-            if (typeof h === "function") h.call(this.host, e);
-            else h.handleEvent(e);
-          } finally {
-            flushNow();
-          }
-        },
+    if (have) return void (have.handler = handler);
+    // Capture and passive are options of the listener, so such a listener is its own; one that may prevent is not passive,
+    // as a part's is. Any other is a handler of the delegated listener of its type where there is one, as a listener on
+    // a tag is, so that `.stop` and `.prevent` come in the order the tag's do, among the handlers of the elements.
+    const own = mods.includes("capture") || mods.includes("passive");
+    const options: AddEventListenerOptions | undefined =
+      own || mods.includes("prevent")
+        ? { capture: mods.includes("capture"), passive: mods.includes("passive") ? true : mods.includes("prevent") ? false : undefined }
+        : undefined;
+    const entry = {
+      handler: handler as unknown,
+      off: undefined as (() => void) | undefined,
+      /** What a template part's `handle` does; the walk of the delegated listener draws afterwards. */
+      handle: (e: Event) => {
+        // A key taken off the record while the event is on its way is as a listener taken off: it does not run.
+        const h = entry.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
+        if (!h) return;
+        if (mods.includes("self") && e.target !== e.currentTarget) return;
+        if (mods.includes("prevent")) e.preventDefault();
+        if (mods.includes("stop")) e.stopPropagation();
+        if (typeof h === "function") h.call(this.host, e);
+        else h.handleEvent(e);
+      },
+    };
+    const routed = own ? null : this.route(type, entry);
+    if (routed) {
+      entry.off = () => {
+        entry.handler = null;
+        routed();
       };
-      this.listeners.set(key, entry);
-      this.el.addEventListener(type, entry.fn, entry.options);
+    } else {
+      // A listener of its own draws what it changed when it is done.
+      const fn = (e: Event) => {
+        try {
+          entry.handle(e);
+        } finally {
+          flushNow();
+        }
+      };
+      this.el.addEventListener(type, fn, options);
+      entry.off = () => {
+        entry.handler = null;
+        this.el.removeEventListener(type, fn, options);
+      };
     }
+    this.listeners.set(key, entry);
   }
 
   private unlisten(key: string) {
-    const { type, fn, options } = this.listeners.get(key)!;
-    this.el.removeEventListener(type, fn, options);
+    this.listeners.get(key)!.off!();
     this.listeners.delete(key);
   }
 
@@ -245,7 +262,7 @@ export class SpreadState {
   }
 
   dispose() {
-    for (const { type, fn, options } of this.listeners.values()) this.el.removeEventListener(type, fn, options);
+    for (const { off } of this.listeners.values()) off!();
     this.listeners.clear();
   }
 }

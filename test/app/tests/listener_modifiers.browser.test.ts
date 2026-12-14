@@ -312,13 +312,16 @@ describe(".prevent, .stop and .self", () => {
     render(view(), el, options);
     const div = el.querySelector("div")!;
     const outer: string[] = [];
-    el.addEventListener("click", () => outer.push("outer"));
+    // The stop is the delegated walk's, at the document: a native listener on an ancestor has run, one above the document has not.
+    const onWindow = () => outer.push("window");
+    window.addEventListener("click", onWindow);
     // A click on the child: .self skips its listener, .stop.prevent runs, and the stop keeps it from the parent.
     const click = new MouseEvent("click", { bubbles: true, cancelable: true });
     div.querySelector("b")!.dispatchEvent(click);
     expect(calls).toEqual(["stop:true"]);
     expect(click.defaultPrevented).toBe(true);
     expect(outer).toEqual([]);
+    window.removeEventListener("click", onWindow);
     // On the element itself .self runs too.
     div.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(calls).toEqual(["stop:true", "self", "stop:true"]);
@@ -343,6 +346,87 @@ describe(".prevent, .stop and .self", () => {
     calls.length = 0;
     div.querySelector("b")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
     expect(calls).toEqual(["child"]);
+  });
+
+  it("runs a spread's listener among the handlers of the elements, in the order the same listener on the tag does", () => {
+    /** What a click on the button calls, for a spread of `record` on the div and for the tag written with `attr`. */
+    const clicks = (spreadView: (calls: string[]) => Template, tagView: (calls: string[]) => Template) =>
+      [spreadView, tagView].map((view) => {
+        const el = box();
+        const calls: string[] = [];
+        render(view(calls), el, options);
+        el.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        unrender(el);
+        el.remove();
+        return calls;
+      });
+    // A stop on an ancestor does not keep the descendants' delegated handlers from running.
+    const [stopSpread, stopTag] = clicks(
+      (c) => html`<div ${spread({ "@click.stop": () => c.push("div") })}><button @click=${() => c.push("button")}>x</button></div>`,
+      (c) => html`<div @click.stop=${() => c.push("div")}><button @click=${() => c.push("button")}>x</button></div>`,
+    );
+    expect(stopTag).toEqual(["button", "div"]);
+    expect(stopSpread).toEqual(stopTag);
+    // Beside a binding of the same event on the element, both run.
+    const [besideSpread, besideTag] = clicks(
+      (c) => html`<div ${spread({ "@click.stop": () => c.push("a") })} @click=${() => c.push("b")}><button>x</button></div>`,
+      (c) => html`<div @click.stop=${() => c.push("a")} @click=${() => c.push("b")}><button>x</button></div>`,
+    );
+    expect(besideTag).toEqual(["a", "b"]);
+    expect(besideSpread).toEqual(besideTag);
+    // A prevent on an ancestor comes after the handlers below it, which see the default as it was.
+    const [preventSpread, preventTag] = clicks(
+      (c) =>
+        html`<div ${spread({ "@click.prevent": () => c.push("div") })}><button @click=${(e: Event) => c.push(`button:${e.defaultPrevented}`)}>x</button></div>`,
+      (c) =>
+        html`<div @click.prevent=${() => c.push("div")}><button @click=${(e: Event) => c.push(`button:${e.defaultPrevented}`)}>x</button></div>`,
+    );
+    expect(preventTag).toEqual(["button:false", "div"]);
+    expect(preventSpread).toEqual(preventTag);
+    // What a handler changes is drawn after the walk, not in the middle of it: a menu closed by an item's handler still hears
+    // the click on its own handler, whichever way the item's handler was written.
+    const [closeSpread, closeTag] = [true, false].map((viaSpread) => {
+      const calls: string[] = [];
+      const { el } = shown({ open: true }, (s) => {
+        const close = () => {
+          calls.push("item");
+          s.open = false;
+        };
+        const item = viaSpread ? html`<button ${spread({ "@click": close })}>x</button>` : html`<button @click=${close}>x</button>`;
+        return html`<section @click=${() => calls.push("section")}>${s.open ? html`<div @click=${() => calls.push("menu")}>${item}</div>` : null}</section>`;
+      });
+      el.querySelector("button")!.click();
+      return calls;
+    });
+    expect(closeTag).toEqual(["item", "menu", "section"]);
+    expect(closeSpread).toEqual(closeTag);
+    // A key taken off the record while the event is on its way does not run, as a listener taken off does not.
+    const gone = box();
+    const ran: string[] = [];
+    let both = true;
+    const pair = () =>
+      html`<p ${spread({
+        "@click": () => {
+          ran.push("first");
+          both = false;
+          render(pair(), gone, options);
+        },
+        ...(both ? { "@click.self": () => ran.push("second") } : {}),
+      })}>x</p>`;
+    render(pair(), gone, options);
+    gone.querySelector("p")!.click();
+    expect(ran).toEqual(["first"]);
+    // Taking the key off the record takes the handler off the element.
+    const el = box();
+    const calls: string[] = [];
+    let on = true;
+    const view = () => html`<div ${spread(on ? { "@click.stop": () => calls.push("div") } : {})}><button>x</button></div>`;
+    render(view(), el, options);
+    el.querySelector("button")!.click();
+    on = false;
+    render(view(), el, options);
+    el.querySelector("button")!.click();
+    expect(calls).toEqual(["div"]);
   });
 
   it("refuses a spread's unknown modifier, as a tag's, and keeps listeners of one type with other modifiers apart", () => {

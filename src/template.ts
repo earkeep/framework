@@ -303,7 +303,13 @@ const DELEGATED = new Set([
   "focusin",
   "focusout",
 ]);
+/** What a delegated event calls on the elements of its path: a part of a template, or a listener of a spread. */
+export interface Handler {
+  handle(event: Event): void;
+}
 const HANDLERS = Symbol("earkeep.handlers");
+/** On an element: its handlers for each delegated type, in the order they were added. */
+type Handlers = { [HANDLERS]?: Record<string, Handler[]> };
 const delegatedRoots = new WeakMap<Node, Set<string>>();
 /** The `@document:` parts of a delegated type, by document: called by the document's delegated listener after the walk. */
 const GLOBALS = new WeakMap<Node, Map<string, Set<AttrPart>>>();
@@ -318,14 +324,31 @@ function delegate(root: Node, type: string) {
   root.addEventListener(type, dispatchToTarget, true);
 }
 
+/**
+ * Adds `handler` to the handlers the delegated listener of `options.delegate` calls for `type` on `el`. Returns the
+ * function that takes it off, or null when the type is not delegated here (it needs a listener of its own).
+ */
+export function route(options: RenderOptions, el: Element, type: string, handler: Handler): (() => void) | null {
+  if (!options.delegate || !DELEGATED.has(type)) return null;
+  const list = (((el as Element & Handlers)[HANDLERS] ??= {})[type] ??= []);
+  list.push(handler);
+  // Registered once per root and type; the options remember it for the parts that share them.
+  const done = (options.delegated ??= new Set());
+  if (!done.has(type)) {
+    done.add(type);
+    delegate(options.delegate, type);
+  }
+  return () => void list.splice(list.indexOf(handler), 1);
+}
+
 function dispatchToTarget(this: Node, event: Event) {
   if (event.bubbles) return;
-  const target = event.composedPath()[0] as Node & { [HANDLERS]?: Record<string, AttrPart> };
-  const part = target?.[HANDLERS]?.[event.type];
-  if (!part || target.getRootNode() !== this) return;
+  const target = event.composedPath()[0] as Node & Handlers;
+  const handlers = target?.[HANDLERS]?.[event.type];
+  if (!handlers?.length || target.getRootNode() !== this) return;
   try {
     Object.defineProperty(event, "currentTarget", { configurable: true, value: target });
-    part.handle(event);
+    for (const handler of [...handlers]) handler.handle(event);
   } finally {
     delete (event as { currentTarget?: unknown }).currentTarget;
     flushNow();
@@ -394,11 +417,12 @@ function dispatchDelegated(this: Node, event: Event) {
   try {
     try {
       for (let i = start; i < end; i++) {
-        const node = path[i] as Node & { [HANDLERS]?: Record<string, AttrPart> };
-        const part = node[HANDLERS]?.[event.type];
-        if (!part) continue;
+        const node = path[i] as Node & Handlers;
+        const handlers = node[HANDLERS]?.[event.type];
+        if (!handlers?.length) continue;
         Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
-        part.handle(event);
+        // Several on one element are as several listeners are: a stop keeps the event from the next element, not from these.
+        for (const handler of [...handlers]) handler.handle(event);
         if (stopped) break;
       }
     } catch (error) {
@@ -532,7 +556,12 @@ class AttrPart implements Observer {
       }
       case "spread":
         // The names the key lists, after "...", are bindings later in the tag, which win.
-        (this.spreading ??= new SpreadState(this.el, new Set(this.key.slice(SPREAD.length).split(" ")), this.options.host)).set(value);
+        (this.spreading ??= new SpreadState(
+          this.el,
+          new Set(this.key.slice(SPREAD.length).split(" ")),
+          this.options.host,
+          (type, handler) => route(this.options, this.el, type, handler),
+        )).set(value);
         return;
       case "bool": {
         const on = !!value;
@@ -546,14 +575,7 @@ class AttrPart implements Observer {
         if (this.options.delegate && DELEGATED.has(this.key) && !this.ownListener) {
           if (!this.listener && value) {
             this.listener = dispatchDelegated;
-            const el = this.el as Element & { [HANDLERS]?: Record<string, AttrPart> };
-            (el[HANDLERS] ??= {})[this.key] = this;
-            // Registered once per root and type; the options remember it for the parts that share them.
-            const done = (this.options.delegated ??= new Set());
-            if (!done.has(this.key)) {
-              done.add(this.key);
-              delegate(this.options.delegate, this.key);
-            }
+            route(this.options, this.el, this.key, this);
           }
           return;
         }
