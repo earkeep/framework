@@ -1,7 +1,7 @@
 /** The minimal ViewModel interface (VW-13): what the analysis says each view does with its ViewModel. */
 import { describe, it, expect, afterAll } from "vitest";
 import { Project } from "../../src/vite/analyze.ts";
-import { cleanup, writeProject, type Files } from "./helpers.ts";
+import { cleanup, framework, writeProject, type Files } from "./helpers.ts";
 
 afterAll(cleanup);
 
@@ -228,6 +228,47 @@ export abstract class Shared extends ViewElement<MainViewModel> { render(vm: Mai
     });
     expect(errors).toEqual([]);
     expect(use.read).toEqual(["a", "b"]);
+  });
+});
+
+/** A project that resolves the framework's types, which `this.vm` needs: it is the getter `ViewElement` declares. */
+const typed: Files = {
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: {
+      experimentalDecorators: true,
+      paths: { "@earkeep/framework": [`${framework}index.ts`], "@earkeep/framework/*": [`${framework}*.ts`] },
+    },
+  }),
+};
+
+describe("a view that reaches the ViewModel through this.vm", () => {
+  it("follows the uses in its methods, and in the methods of a view it extends", () => {
+    const { use, errors } = run({
+      extra: typed,
+      head: `export class Base<V extends object> extends ViewElement<V> {
+        render(): never { throw new Error(); }
+        protected baseB() { return (this.vm as MainViewModel).b; }
+      }`,
+      base: "Base<MainViewModel>",
+      vm: `readonly a: string; readonly b: string; go(): void; draft: string`,
+      body: `render(vm: MainViewModel) { return html\`\${vm.a}<b @click=\${this.go}></b>\`; }
+      protected go() { this.vm.go(); this.vm.draft = "x"; }`,
+    });
+    expect(errors).toEqual([]);
+    expect(use.read).toEqual(["a", "b"]);
+    expect(use.called).toEqual(["go"]);
+    expect(use.written).toEqual(["draft"]);
+  });
+
+  it("is not a use of a member of a vm field the view declares itself", () => {
+    const { use } = run({
+      extra: typed,
+      vm: `readonly a: string; readonly b: string`,
+      body: `vm!: MainViewModel;
+      render(vm: MainViewModel) { return html\`\${vm.a}\`; }
+      other() { return this.vm.b; }`,
+    });
+    expect(use.read).toEqual(["a"]);
   });
 });
 

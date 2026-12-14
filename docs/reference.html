@@ -32,6 +32,9 @@
   static tag?: string;
 
   abstract render(vm: VM, props: P): Template;
+  <span class="c">/** The ViewModel and the props as they are now, for the view's own methods (VW-14). `vm` throws before the ViewModel is there; `isSetUp` says. */</span>
+  protected get vm(): VM;
+  protected get props(): P & RestProps;
   <span class="c">/** Drawn in place of `render` while the ViewModel is loading. A view without it uses the nearest view
       above that has one; with none on the way, it draws nothing. Handed the view that is waiting. */</span>
   renderLoading?(waiting: HTMLElement): Template;
@@ -59,6 +62,8 @@ interface EmitInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean
   static tag?: string;
 
   abstract render(props: P): Template;
+  <span class="c">/** The props as they are now, for the element's own methods (EL-15). */</span>
+  protected get props(): P & RestProps;
   protected rendered?(props: P): void;
   protected emit&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): boolean;
   protected emits&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): () =&gt; void;

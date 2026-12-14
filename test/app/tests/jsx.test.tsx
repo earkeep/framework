@@ -98,7 +98,7 @@ describe("a view written in JSX", () => {
     // The items each list draws are views too: they get a ViewModel from the host.
     const host = document.createElement("div");
     document.body.append(host);
-    provide(host, view as ViewElementClass<typeof vm, object>, mock(vm));
+    provide(host, view as unknown as ViewElementClass<typeof vm, object>, mock(vm));
     provide(host, itemView as ViewElementClass<object, object>, mock({ title: "i", done: false, tags: [], toggle() {}, edit() {} }));
     const el = document.createElement((view as unknown as { tag: string }).tag);
     host.append(el);

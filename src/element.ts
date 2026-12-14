@@ -497,6 +497,20 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
     return super.isSetUp && this.#phase.state === "ready";
   }
 
+  /** The ViewModel this view is drawn over, for a method of the view (an event handler passed by path, a public method
+   * something outside calls), so the view keeps no field of its own for it. Throws before the ViewModel is there (while
+   * it loads, and after teardown): a method that may be called then asks `isSetUp` first. In `render`, read the
+   * parameter, which is the tracked read. */
+  protected get vm(): VM {
+    if (!this.#vm) throw new Error(`<${this.localName}>: this.vm was read before its ViewModel is there. Check isSetUp first.`);
+    return this.#vm;
+  }
+
+  /** The element's props as they are now, live and tracked like the `props` of `connected`. */
+  protected get props(): P & RestProps {
+    return this[PROPS] as P & RestProps;
+  }
+
   protected setup() {
     const ctor = this.constructor as typeof ViewElement;
     const meta = metaOf(ctor);
@@ -642,6 +656,12 @@ export abstract class UIElement<P extends object = {}, E extends EventMap = {}> 
   declare readonly "~types"?: { props: P; events: E };
 
   abstract render(props: P & RestProps): Template;
+
+  /** The element's props as they are now, live and tracked like the `props` of `connected`: for a method of the
+   * element (an event handler passed by path) that needs them. */
+  protected get props(): P & RestProps {
+    return this[PROPS] as P & RestProps;
+  }
 
   protected setup() {
     void this.renderRoot;

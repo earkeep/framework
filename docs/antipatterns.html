@@ -49,7 +49,7 @@
 &lt;input @input=${this.type}&gt;
 &lt;x-month-calendar @day=${this.picked}&gt;&lt;/x-month-calendar&gt;
 
-private vm!: FormViewModel;   <span class="c">// kept by render(vm) { this.vm = vm; … }</span>
+<span class="c">// this.vm is the view's own, held by the framework (VW-14): no field, no assignment in render</span>
 private type(e: Event &amp; { currentTarget: HTMLInputElement }) { this.vm.draft = e.currentTarget.value; }
 private picked(e: CustomEvent&lt;string&gt;) { this.vm.pick(e.detail); }</code></pre>
 <p>Rules: <a href="templates.html#TPL-6">TPL-6</a>, <a href="templates.html#TPL-21">TPL-21</a>, <a href="first_element.html#EL-11">EL-11</a>, <a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>.</p>

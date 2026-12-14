@@ -145,6 +145,16 @@ class Follower {
     this.followField(this.checker.getSymbolAtLocation(access.name)!, access.name.text, ts.findAncestor(access, ts.isClassLike)!);
   }
 
+  /** The view reaches its ViewModel through `this.vm`, the getter the framework's `ViewElement` holds it with (a handler
+   * passed by path, a public method): follow every use of it in `cls`, the class of the view or one it extends. A class
+   * that declares a `vm` of its own has another symbol, and keeps the field's own treatment. */
+  held(cls: ts.ClassDeclaration) {
+    const type = this.checker.getDeclaredTypeOfSymbol(this.checker.getSymbolAtLocation(cls.name!)!);
+    const symbol = this.checker.getPropertyOfType(type, "vm");
+    const owner = symbol?.declarations?.find(ts.isGetAccessorDeclaration)?.parent as ts.ClassDeclaration | undefined;
+    if (symbol && owner?.name?.text === "ViewElement") this.followField(symbol, "vm", cls);
+  }
+
   /** Every use of the property `symbol` of the class `cls` through `this`: `this.vm`, `(this as X).vm`, `const { vm } = this`. */
   private followField(symbol: ts.Symbol, name: string, cls: ts.ClassLikeDeclaration) {
     if (!this.first(symbol, "")) return;
@@ -162,7 +172,7 @@ class Follower {
         return ts.isPropertyAccessExpression(node) &&
           this.isThis(node.expression) &&
           node.name.text === name &&
-          this.checker.getSymbolAtLocation(node.name) === symbol
+          this.sameMember(this.checker.getSymbolAtLocation(node.name), symbol)
           ? node
           : undefined;
       },
@@ -174,6 +184,11 @@ class Follower {
           ts.isFunctionDeclaration(node) ||
           ((ts.isMethodDeclaration(node) || ts.isAccessor(node)) && ts.isObjectLiteralExpression(node.parent))),
     );
+  }
+
+  /** Whether two symbols are one member: a member of a generic class is a new symbol for each instantiation, with the same declaration. */
+  private sameMember(a: ts.Symbol | undefined, b: ts.Symbol) {
+    return a === b || (!!a?.declarations?.[0] && a.declarations[0] === b.declarations?.[0]);
   }
 
   /** `this`, possibly cast or parenthesised. */
@@ -460,6 +475,7 @@ export function analyzeViewModelUse(
       const param = entry.parameters[0];
       if (param) follower.parameter(param, entry.body!);
     }
+    for (const cls of chain) follower.held(cls.node);
 
     const names = Object.keys(members);
     const used = (name: string) => [follower.read, follower.written, follower.called, follower.passed].some((s) => s.has(name));

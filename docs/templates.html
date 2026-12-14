@@ -35,10 +35,7 @@
   <tr><td>Ref</td><td><code>ref=${r}</code></td><td><code>ref={r}</code></td><td>Gives code the element (see <a href="#refs">Refs</a>)</td></tr>
 </table>
 <p class="jsx">In JSX the namespaces are the sigils, one to one, and a plain name is always an attribute, as it is in a template string: <code>value</code>, <code>checked</code> and <code>disabled</code> on an element are attributes, so the live value of a field is <code>prop:value</code> and a boolean attribute is <code>bool:disabled</code>. A JSX name takes one colon, so the target of a document or window listener is its namespace, the way <code>@document:</code> is its prefix in a template. <a href="#TPL-25">TPL-25</a> has the rule.</p>
-<div class="syntax"><pre class="ts"><code>private vm!: TodoListViewModel;
-
-render(vm: TodoListViewModel) {
-  this.vm = vm;
+<div class="syntax"><pre class="ts"><code>render(vm: TodoListViewModel) {
   return html`
     &lt;form @submit=${this.add}&gt;
       &lt;input .value=${vm.draft} @input=${this.type}&gt;
@@ -55,10 +52,7 @@ private add(e: Event) {
 
 private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
   this.vm.draft = e.currentTarget.value;
-}</code></pre><pre class="jsx"><code>private vm!: TodoListViewModel;
-
-render(vm: TodoListViewModel) {
-  this.vm = vm;
+}</code></pre><pre class="jsx"><code>render(vm: TodoListViewModel) {
   return (
     &lt;&gt;
       &lt;form on:submit={this.add}&gt;
@@ -98,7 +92,7 @@ private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
 </ul>
 
 <h2 id="events">Events</h2>
-<p><span class="ts"><code>@click=${fn}</code></span><span class="jsx"><code>on:click={fn}</code></span> calls <code>fn(event)</code>. Pass a method as it is, <span class="ts"><code>@click=${this.save}</code> or <code>@click=${vm.save}</code></span><span class="jsx"><code>on:click={this.save}</code> or <code>on:click={vm.save}</code></span>: it is called on the object it was read from. Any other function is called with the component as <code>this</code>, so an arrow function works too, but prefer a method: write the handler as a method of the component (<code>private add(e: Event) { … }</code>) or the ViewModel and pass it by its path. A method needs no binding and gives the handler a name a stack trace and a reader can find; an arrow function hides it inside the markup. Type the event parameter with its element (<code>e: Event &amp; { currentTarget: HTMLInputElement }</code>), which an inline arrow would have been given. Mark it with TypeScript's <code>private</code> rather than <code>#</code>: a class with <code>#private</code> members reloads the page instead of swapping in place (<a href="tooling.html#HMR-3">HMR-3</a>). A handler that needs the ViewModel reads it from a field the view keeps (<code>this.vm = vm</code> in <code>render</code>, <a href="views.html#VW-13">VW-13</a>), and one that needs an argument the event does not carry belongs to the object that has it, as <span class="ts"><code>@remove=${tag.remove}</code></span><span class="jsx"><code>on:remove={tag.remove}</code></span> does.</p>
+<p><span class="ts"><code>@click=${fn}</code></span><span class="jsx"><code>on:click={fn}</code></span> calls <code>fn(event)</code>. Pass a method as it is, <span class="ts"><code>@click=${this.save}</code> or <code>@click=${vm.save}</code></span><span class="jsx"><code>on:click={this.save}</code> or <code>on:click={vm.save}</code></span>: it is called on the object it was read from. Any other function is called with the component as <code>this</code>, so an arrow function works too, but prefer a method: write the handler as a method of the component (<code>private add(e: Event) { … }</code>) or the ViewModel and pass it by its path. A method needs no binding and gives the handler a name a stack trace and a reader can find; an arrow function hides it inside the markup. Type the event parameter with its element (<code>e: Event &amp; { currentTarget: HTMLInputElement }</code>), which an inline arrow would have been given. Mark it with TypeScript's <code>private</code> rather than <code>#</code>: a class with <code>#private</code> members reloads the page instead of swapping in place (<a href="tooling.html#HMR-3">HMR-3</a>). A handler that needs the ViewModel reads <code>this.vm</code>, which the framework holds for the view (<a href="views.html#VW-14">VW-14</a>), and one that needs an argument the event does not carry belongs to the object that has it, as <span class="ts"><code>@remove=${tag.remove}</code></span><span class="jsx"><code>on:remove={tag.remove}</code></span> does.</p>
 <div class="syntax"><pre class="ts"><code>html`&lt;button @click=${this.save}&gt;Save&lt;/button&gt; &lt;button @click=${vm.remove}&gt;Remove&lt;/button&gt;`</code></pre><pre class="jsx"><code>&lt;&gt;&lt;button on:click={this.save}&gt;Save&lt;/button&gt; &lt;button on:click={vm.remove}&gt;Remove&lt;/button&gt;&lt;/&gt;</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-6"><a class="id" href="#TPL-6">TPL-6</a>In a handler, <code>e.currentTarget</code> is the element that has the handler, as with a native listener.</li>
@@ -215,10 +209,7 @@ html`&lt;button ${this.props.rest}&gt;${label}&lt;/button&gt;`   <span class="c"
 <p>A ref gives the component an element it rendered, for what markup cannot do: focus, measuring, or handing the element to a third-party widget. ViewModels never see refs.</p>
 <p>An object ref from <code>createRef()</code> holds the element in <code>.value</code> while it is rendered, and <code>null</code> otherwise. Use it from event handlers:</p>
 <div class="syntax"><pre class="ts"><code>#input = createRef&lt;HTMLInputElement&gt;();
-private vm!: TodoListViewModel;
-
 render(vm: TodoListViewModel) {
-  this.vm = vm;
   return html`
     &lt;form @submit=${this.add}&gt;
       &lt;input ref=${this.#input} .value=${vm.draft} @input=${this.type}&gt;
@@ -231,10 +222,7 @@ private add(e: Event) {
   this.vm.add();
   this.#input.value?.focus();
 }</code></pre><pre class="jsx"><code>#input = createRef&lt;HTMLInputElement&gt;();
-private vm!: TodoListViewModel;
-
 render(vm: TodoListViewModel) {
-  this.vm = vm;
   return (
     &lt;form on:submit={this.add}&gt;
       &lt;input ref={this.#input} prop:value={vm.draft} on:input={this.type} /&gt;
