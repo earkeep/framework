@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { isEventType } from "./bind.ts";
 import type { ClassInfo, ComponentInfo, ViewModelUse } from "./types.ts";
 
 interface Context {
@@ -450,10 +451,11 @@ export function analyzeViewModelUse(
   context: Context,
   components: ComponentInfo[],
   chainOf: (component: ComponentInfo) => ClassInfo[],
-): { uses: ViewModelUse[]; errors: string[] } {
+): { uses: ViewModelUse[]; errors: string[]; events: string[] } {
   const { checker, rel } = context;
   const uses: ViewModelUse[] = [];
   const errors: string[] = [];
+  const events = new Set<string>();
   for (const view of components) {
     if (view.kind !== "view") continue;
     const chain = chainOf(view);
@@ -469,6 +471,18 @@ export function analyzeViewModelUse(
       const declarations = prop.declarations ?? [];
       const method = declarations.some((d) => ts.isMethodSignature(d) || ts.isMethodDeclaration(d));
       members[prop.name] = { kind: method ? "method" : "property", readonly: isReadonly(prop, declarations) };
+      // A ViewModel never receives an event: its methods take the values the view reads off it (BLD-15).
+      const at = declarations[0] ?? typeNode;
+      const callable = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(prop, at));
+      for (const signature of (callable.isUnion() ? callable.types : [callable]).flatMap((t) => t.getCallSignatures())) {
+        for (const param of signature.parameters) {
+          if (!isEventType(checker, checker.getTypeOfSymbolAtLocation(param, at))) continue;
+          const { line } = at.getSourceFile().getLineAndCharacterOfPosition(at.getStart());
+          events.add(
+            `${typeNode.getText()}.${prop.name} takes an event as its parameter ${param.name} (${rel(at.getSourceFile().fileName)}:${line + 1}). An event is the view's: a ViewModel method takes the values the view reads off it, and a view method passed by path unpacks the event (BLD-15).`,
+          );
+        }
+      }
     }
     const follower = new Follower(checker, new Set(Object.keys(members)), rel);
     for (const entry of entries(chain)) {
@@ -515,5 +529,5 @@ export function analyzeViewModelUse(
       ...(follower.escaped ? { escaped: follower.escaped } : {}),
     });
   }
-  return { uses, errors };
+  return { uses, errors, events: [...events] };
 }

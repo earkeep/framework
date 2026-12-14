@@ -22,7 +22,7 @@ function view() {
     log,
     missing: {} as never,
     nested: named("nested") as ({ name: string } & BoundViewViewModel["nested"]) | null,
-    keyed: { save: named("keyed").save, other: undefined } as BoundViewViewModel["keyed"],
+    keyed: { save: named("keyed").save, other: undefined } as unknown as BoundViewViewModel["keyed"],
   };
   const el = render(BoundView, vm as unknown as BoundViewViewModel) as HTMLElement & { log: string[]; key: string };
   return { el, vm, log };

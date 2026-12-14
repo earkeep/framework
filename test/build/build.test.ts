@@ -300,7 +300,7 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
       "src/HelloApp.ts": `
 import { container, ViewElement, html } from "@earkeep/framework";
 import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
-export interface HelloAppViewModel { readonly text: string; save(e: Event): void; readonly nested?: { save(e: Event): void }; readonly keyed: Record<string, () => void>; readonly items: (() => void)[]; get(): { save(): void } }
+export interface HelloAppViewModel { readonly text: string; save(): void; readonly nested?: { save(): void }; readonly keyed: Record<string, () => void>; readonly items: (() => void)[]; get(): { save(): void } }
 @container<[typeof Impl], []>()
 export class HelloApp extends ViewElement<HelloAppViewModel> {
   go() {}

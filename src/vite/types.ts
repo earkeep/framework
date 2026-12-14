@@ -32,6 +32,19 @@ export interface ClassInfo {
   ownEager: boolean;
 }
 
+/** How a check reports: a build error, a warning (the build goes on), or not at all. */
+export type Severity = "error" | "warn" | "off";
+
+/** The checks of how handlers and props are written, each with the severity it reports at (BLD-13 to BLD-15). */
+export interface Checks {
+  /** BLD-13: a function given as a prop. */
+  functionProps: Severity;
+  /** BLD-15: a ViewModel that takes an event, a by-path handler that cannot take one. */
+  eventFreeHandlers: Severity;
+  /** BLD-14: an arrow function or function expression as an event handler. */
+  closureHandlers: Severity;
+}
+
 export interface ComponentInfo {
   cls: ClassInfo;
   kind: "view" | "ui";
@@ -56,6 +69,10 @@ export interface Analysis {
   root: ComponentInfo | null;
   stories: { file: string; order: string[] }[];
   errors: string[];
+  /** Findings of the checks set to warn: the build reports them and goes on. */
+  warnings: string[];
+  /** The severity each check reports at. */
+  checks: Checks;
   /** What each view reads, writes and calls on its ViewModel interface (VW-13), one entry per view element. */
   viewModelUse: ViewModelUse[];
   /** Services files, declared containers and the Needs derived for every element. */
@@ -95,6 +112,8 @@ export interface ProjectOptions {
   /** HTML pages (globs under the root) that start an app: the scripts they load are entry modules, and the elements
    * their body holds are entries. */
   entries?: string[];
+  /** The severity of each check of handlers and props (`EarkeepOptions.checks`). */
+  checks?: Partial<Checks>;
 }
 
 /** A class or a constructing function that builds one thing the container can hand out. */

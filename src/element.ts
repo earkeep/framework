@@ -6,7 +6,7 @@ import { flushRenders, noteRendered, scheduleRender } from "./scheduler.ts";
 import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { InjectEvent, type Token } from "./container.ts";
-import { SERVER_RENDER, HOT } from "./flags.ts";
+import { DEV, SERVER_RENDER, HOT } from "./flags.ts";
 import { IS_PROP, REST_SET } from "./spread.ts";
 import { META, metaOf, type ComponentMeta } from "./meta.ts";
 export { META, metaOf, type ComponentMeta, type PropKind } from "./meta.ts";
@@ -51,10 +51,24 @@ export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {
         return this[PROPS][key];
       },
       set(this: BaseElement, value: unknown) {
+        if (DEV && typeof value === "function") warnFunctionProp(this, key);
         this[PROPS][key] = value;
       },
     });
   }
+}
+
+const warnedFunctionProps = new Set<string>();
+
+/** A function reached a prop at run time (a spread, an assignment, a template the build did not see): props carry data
+ * (BLD-13). Said once for each prop of each element. */
+function warnFunctionProp(el: BaseElement, key: string) {
+  const id = `${el.localName}.${key}`;
+  if (warnedFunctionProps.has(id)) return;
+  warnedFunctionProps.add(id);
+  console.warn(
+    `<${el.localName}>.${key} was given a function. A prop carries data: the element sends an event for what happened, and the parent binds a handler to it with @event (BLD-13).`,
+  );
 }
 
 const waiting = new WeakMap<BaseElement, Set<BaseElement>>();

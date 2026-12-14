@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError, splitModifiers } from "../scan.ts";
-import { boundHandler } from "./bind.ts";
+import { boundHandler, isEventType } from "./bind.ts";
 import { planMarkup } from "./plan.ts";
 import { isJsx, lowerJsx, JsxNodeError, type JsxContext } from "./jsx.ts";
 import { JsxError } from "../jsx_names.ts";
@@ -14,7 +14,7 @@ import type { StoryRef } from "./graph_stories.ts";
 import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, graphStories, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
 import { Project } from "./analyze.ts";
-import type { Analysis, ClassInfo, ComponentInfo, DepSpec } from "./types.ts";
+import type { Analysis, Checks, ClassInfo, ComponentInfo, DepSpec } from "./types.ts";
 import {
   declarationsFile,
   eraseContainerImport,
@@ -68,6 +68,11 @@ export interface EarkeepOptions {
   /** Where to write the generated declarations that type `mount()` and `story()` against each view's declared
    * Needs (a `.d.ts` the project's tsconfig includes), relative to the root. Not written when unset. */
   declarations?: string;
+  /** How each check of handlers and props reports: "error" (a build error), "warn" (the build reports it and goes on) or
+   * "off". `functionProps` (BLD-13, a function given as a prop) and `eventFreeHandlers` (BLD-15, a ViewModel that takes an
+   * event, a by-path handler that cannot take one) default to "error"; `closureHandlers` (BLD-14, an arrow function as an
+   * event handler) to "off". "warn" is for a project moving its code to the rule. */
+  checks?: Partial<Checks>;
   gallery?:
     | false
     | {
@@ -171,6 +176,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       root: options.root,
       apps: options.appFolders?.map((f) => filePath(config.root, f)),
       entries: options.entries,
+      checks: options.checks,
     }));
 
   return {
@@ -294,6 +300,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         signature = wiringSignature(a);
         if (a.errors.length)
           this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
+        for (const warning of a.warnings) this.warn(warning);
         return registryModule(a, options.lazyElements !== false ? lazyPlan(a) : null);
       }
       if (id === RESOLVED_MANIFEST) return manifestModule(get().analysis(), (f) => get().fileKey(f));
@@ -370,8 +377,14 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         compileTemplates: options.compileTemplates ?? true,
         hot: config.command === "serve" && !config.isProduction,
         lazy: options.lazyElements !== false ? lazyPlan(p.analysis()) : null,
+        checks: p.checks,
       });
       if (result.error) this.error(result.error);
+      // One warning for the file, so a project moving to a rule sees its findings together.
+      if (result.warnings.length)
+        this.warn(
+          `${result.warnings.length} finding${result.warnings.length > 1 ? "s" : ""} in ${file}:\n\n${result.warnings.join("\n\n")}`,
+        );
       return result.code === code ? null : { code: result.code, map: null };
     },
 
@@ -677,6 +690,13 @@ interface EventCheck {
   /** Whether a handler expression accepts at least one of these events: a function whose first parameter takes it, an object
    * with a `handleEvent` that does, or anything whose type does not say (it is left to run). */
   accepts(handler: ts.Expression, events: ts.Type[]): boolean;
+  /** Whether the project defines an element with this tag. */
+  isProjectElement(tag: string): boolean;
+  /** Whether the value has call signatures (a function, or a union with one): BLD-13. */
+  isFunction(value: ts.Expression): boolean;
+  /** Whether a handler that is a function can be called with an event: its first parameter, if it has one, is an event or
+   * a kind of one, or takes whatever it is given. Anything that is not a function, or not typed, passes: BLD-15. */
+  takesEvent(handler: ts.Expression): boolean;
 }
 
 function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string): EventCheck {
@@ -700,6 +720,43 @@ function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string)
     },
     bubbled: (name) => a.components.flatMap((c) => (Object.hasOwn(c.events, name) ? [c.events[name]] : [])),
     native: (name, at) => nativeNames(at).includes(name),
+    isProjectElement: (tag) => !!a.componentForTag(tag, typed.fileName),
+    isFunction: (value) => {
+      const at = typed.text === code ? typedNodeAt(typed, value) : undefined;
+      if (!at) return false;
+      const type = checker().getNonNullableType(checker().getTypeAtLocation(at));
+      return (type.isUnion() ? type.types : [type]).some((t) => t.getCallSignatures().length > 0);
+    },
+    takesEvent: (handler) => {
+      const at = typed.text === code ? typedNodeAt(typed, handler) : undefined;
+      if (!at) return true;
+      const c = checker();
+      const type = c.getNonNullableType(c.getTypeAtLocation(at));
+      const signatures = type.getCallSignatures();
+      if (!signatures.length) return true;
+      // The DOM's Event, found as the names in scope: an event is assignable to a parameter that asks for less than it.
+      const event = c
+        .getSymbolsInScope(at, ts.SymbolFlags.Interface)
+        .find(
+          (s) => s.name === "Event" && s.declarations?.some((d) => /[\\/]typescript[\\/]lib[\\/]lib\./.test(d.getSourceFile().fileName)),
+        );
+      const eventType = event && c.getDeclaredTypeOfSymbol(event);
+      return signatures.some((sig) => {
+        const [first] = sig.parameters;
+        if (!first) return true;
+        if ((first.valueDeclaration as ts.ParameterDeclaration | undefined)?.dotDotDotToken) return true;
+        const param = c.getTypeOfSymbolAtLocation(first, at);
+        return (
+          !!(param.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) ||
+          isEventType(c, param) ||
+          // A shape written in place ({ key: string }, Pick<KeyboardEvent, "key">) asks for part of the event: the handler's own business.
+          !!(
+            param.flags & ts.TypeFlags.Object && (param as ts.ObjectType).objectFlags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.Mapped)
+          ) ||
+          (!!eventType && c.isTypeAssignableTo(eventType, param))
+        );
+      });
+    },
     accepts: (handler, events) => {
       // Another plugin changed the file first: the checker's tree is not this one, and the handler is left to run.
       const at = typed.text === code ? typedNodeAt(typed, handler) : undefined;
@@ -780,6 +837,10 @@ interface TemplateEnv {
   jsx: JsxContext | null;
   /** Checks what is bound to the events of the elements an `html` template or JSX draws. */
   events: EventCheck;
+  /** The severity of each check of handlers and props. */
+  checks: Checks;
+  /** Where the findings of the checks set to warn go. */
+  warnings: string[];
 }
 
 function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, env: TemplateEnv): string | undefined {
@@ -813,6 +874,18 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
     } catch (e) {
       return fail(e, node);
     }
+    /** Reports a finding of a check as its severity says: an error stops the template, a warning is kept. */
+    const finding = (check: keyof Checks, message: string, node: ts.Node): boolean => {
+      const severity = env.checks[check];
+      if (severity === "off") return false;
+      if (severity === "error") {
+        fail(new ScanError(message), node);
+        return true;
+      }
+      const { line, character } = source.getLineAndCharacterOfPosition(node.getStart());
+      env.warnings.push(`${message}\n  at ${file}:${line + 1}:${character + 1}`);
+      return false;
+    };
     // What is bound to an event of an element that declares events must be one it declares, taking its CustomEvent, in an
     // `html` template and in JSX alike (the type checker cannot tell a misspelt `on:name` from a descendant's event).
     for (const [i, part] of planned.parts.entries()) {
@@ -844,6 +917,47 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
           ),
           expressions[part[1]],
         );
+      }
+    }
+    // How handlers and props are written: functions only as event handlers (BLD-13), by path (BLD-14), taking no event of
+    // their own (BLD-15).
+    for (const [i, part] of planned.parts.entries()) {
+      const name = part[3];
+      if (typeof name === "string" && part[4]?.length === 2) {
+        const value = expressions[part[1]];
+        const tagName = planned.tags[i];
+        if (name[0] === "." && env.events.isProjectElement(tagName) && env.events.isFunction(value)) {
+          if (
+            finding(
+              "functionProps",
+              `<${tagName} ${name}=\u2026> is given a function. A prop carries data: the element sends an event for what happened, and the parent binds a handler to it with @event (BLD-13).`,
+              value,
+            )
+          )
+            return;
+        } else if (name[0] === "@") {
+          let handler = value;
+          while (ts.isParenthesizedExpression(handler)) handler = handler.expression;
+          if (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) {
+            if (
+              finding(
+                "closureHandlers",
+                `${name}=\u2026 is given a function written in the template. Pass a method by its path (@click=\${this.save} or \${vm.save}): the markup shows which method runs, and the listener keeps its identity (BLD-14).`,
+                value,
+              )
+            )
+              return;
+          } else if (!name.includes(":") && boundHandler(value, source) && !env.events.takesEvent(value)) {
+            if (
+              finding(
+                "eventFreeHandlers",
+                `${value.getText()} is bound to ${name} but declares a parameter an event cannot be passed as, and the event arrives as its first argument. Pass a method that declares none, or a view method that reads the event and calls it with values (BLD-15).`,
+                value,
+              )
+            )
+              return;
+          }
+        }
       }
     }
     const name = `__ekT${hoisted.length}`;
@@ -945,8 +1059,9 @@ function transformSource(
   file: string,
   code: string,
   inSources: boolean,
-  options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null },
-): { code: string; error?: string } {
+  options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null; checks: Checks },
+): { code: string; error?: string; warnings: string[] } {
+  const warnings: string[] = [];
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const edits: Edit[] = [];
   const helpers = new Set<string>();
@@ -1048,6 +1163,8 @@ function transformSource(
       imported: options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
       jsx: file.endsWith(".tsx") ? jsxContext(p, a, typed, code) : null,
       events: eventCheck(p, a, typed, code),
+      checks: options.checks,
+      warnings,
     });
   const swappable = hotSwappable(source, instrumented);
   if (inSources && options.hot && swappable) {
@@ -1071,5 +1188,5 @@ function transformSource(
   const ordered = edits.map((e, i) => ({ ...e, i })).sort((x, y) => y.pos - x.pos || replaces(x) - replaces(y) || x.i - y.i);
   let out = code;
   for (const e of ordered) out = out.slice(0, e.pos) + e.text + out.slice(e.end ?? e.pos);
-  return { code: out, error };
+  return { code: out, error, warnings };
 }

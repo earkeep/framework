@@ -62,7 +62,7 @@ export class MainPanel extends ViewElement<MainPanelViewModel> {
 
 async function built(root: string) {
   await build({
-    ...viteConfig(root, { external: ["MainPanelViewModel"] }),
+    ...viteConfig(root, { external: ["MainPanelViewModel"], checks: { eventFreeHandlers: "off" } }),
     mode: "production",
     build: { write: false, minify: false },
   });

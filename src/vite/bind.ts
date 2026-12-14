@@ -49,3 +49,16 @@ export function boundHandler(e: ts.Expression, source: ts.SourceFile): BoundHand
   const receiver = safeText(e.expression, source);
   return handler === null || receiver === null ? null : { handler, receiver };
 }
+
+/** Whether `type` is the DOM's `Event` or a kind of it (`KeyboardEvent`, `CustomEvent<T>`, an intersection or a union with
+ * one): found by the names it extends, so no `Event` type has to be looked up in the program. */
+export function isEventType(checker: ts.TypeChecker, type: ts.Type): boolean {
+  if (type.isUnionOrIntersection()) return type.types.some((t) => isEventType(checker, t));
+  const symbol = type.getSymbol();
+  if (symbol?.name === "Event" && symbol.declarations?.some((d) => /[\\/]typescript[\\/]lib[\\/]lib\./.test(d.getSourceFile().fileName)))
+    return true;
+  const target = ((type as ts.TypeReference).target ?? type) as ts.InterfaceType;
+  // Only a class or an interface has base types; asking any other object type fails.
+  if (!(target.objectFlags & ts.ObjectFlags.ClassOrInterface)) return false;
+  return checker.getBaseTypes(target).some((base) => isEventType(checker, base));
+}

@@ -5,7 +5,7 @@ import { filePath } from "./paths.ts";
 import { analyzeViewModelUse, baseTypeArgument } from "./view_model_use.ts";
 import { analyzeCreations, type Creations } from "./creates.ts";
 import { analyzeServices, declareComponents } from "./services.ts";
-import type { Analysis, ClassInfo, ComponentInfo, DepSpec, ProjectOptions, PropKind, ServicesContext } from "./types.ts";
+import type { Analysis, Checks, ClassInfo, ComponentInfo, DepSpec, ProjectOptions, PropKind, ServicesContext } from "./types.ts";
 
 const FRAMEWORK = "@earkeep/framework";
 const kebab = (name: string) =>
@@ -22,6 +22,8 @@ export class Project {
   // Node's type stripping, which takes only erasable syntax.
   readonly root: string;
   readonly config: ProjectOptions;
+  /** The severity each check of handlers and props reports at (BLD-13 to BLD-15). */
+  readonly checks: Checks;
   readonly srcBase: string;
   private files = new Set<string>();
   /** What `include` matched at the last scan, before the filter. */
@@ -41,6 +43,7 @@ export class Project {
   constructor(root: string, config: ProjectOptions) {
     this.root = root;
     this.config = config;
+    this.checks = { functionProps: "error", eventFreeHandlers: "error", closureHandlers: "off", ...config.checks };
     const staticPart = config.include.split(/[*{[?]/)[0].replace(/\/$/, "");
     this.srcBase = filePath(root, staticPart || ".");
     this.options = this.readCompilerOptions();
@@ -297,6 +300,7 @@ class Analyzer {
   private classes: ClassInfo[] = [];
   private byNode = new Map<ts.ClassDeclaration, ClassInfo>();
   private errors: string[] = [];
+  private warnings: string[] = [];
 
   private project: Project;
   private program: ts.Program;
@@ -366,6 +370,8 @@ class Analyzer {
       root,
       stories,
       errors: this.errors,
+      warnings: this.warnings,
+      checks: this.project.checks,
       viewModelUse: [],
       services: undefined as never,
       isExternal: (token) => this.isExternal(token),
@@ -385,6 +391,7 @@ class Analyzer {
     const use = analyzeViewModelUse({ checker: this.checker, rel: (file) => this.rel(file) }, components, (c) => this.chain(c.cls));
     analysis.viewModelUse = use.uses;
     this.errors.push(...use.errors);
+    for (const event of use.events) this.report("eventFreeHandlers", event);
     return analysis;
   }
 
@@ -569,7 +576,7 @@ class Analyzer {
       customTag: !!customTag,
       vmToken: vm?.kind === "token" ? vm.token : undefined,
       propsToken: propsSpec?.kind === "token" ? propsSpec.token : undefined,
-      props: propsNode ? this.propKinds(propsNode) : {},
+      props: propsNode ? this.propKinds(propsNode, cls) : {},
       events: this.declaredEvents(node),
       templateTags,
     };
@@ -586,12 +593,28 @@ class Analyzer {
     return out;
   }
 
-  private propKinds(node: ts.TypeNode): Record<string, PropKind> {
+  /** Reports what a check found, as its severity says: an error or a warning. */
+  private report(check: keyof Checks, message: string) {
+    const severity = this.project.checks[check];
+    if (severity === "error") this.errors.push(message);
+    else if (severity === "warn") this.warnings.push(message);
+  }
+
+  private propKinds(node: ts.TypeNode, cls: ClassInfo): Record<string, PropKind> {
     const type = this.checker.getTypeFromTypeNode(node);
     const out: Record<string, PropKind> = {};
     for (const prop of type.getProperties()) {
       const t = this.checker.getNonNullableType(this.checker.getTypeOfSymbolAtLocation(prop, node));
       out[prop.name] = this.kindOf(t);
+      // Props carry data; a child tells its parent what happened with an event (BLD-13).
+      if (this.project.checks.functionProps !== "off" && (t.isUnion() ? t.types : [t]).some((x) => x.getCallSignatures().length > 0)) {
+        const declaration = prop.declarations?.[0] ?? node;
+        const { line } = declaration.getSourceFile().getLineAndCharacterOfPosition(declaration.getStart());
+        this.report(
+          "functionProps",
+          `${cls.name} (${this.rel(cls.file)}) declares its prop ${prop.name} as a function (${this.rel(declaration.getSourceFile().fileName)}:${line + 1}). A prop carries data: declare an event the element sends instead, and bind a handler to it (BLD-13).`,
+        );
+      }
     }
     return out;
   }

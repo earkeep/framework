@@ -13,6 +13,8 @@ export interface HeldViewProps {
 @container<[], [HeldViewViewModel]>()
 export class HeldView extends ViewElement<HeldViewViewModel, HeldViewProps> {
   render(vm: HeldViewViewModel) {
+    // (A project without the framework's types, a copy of this app in a test, cannot see that the methods below read this.vm.)
+    void vm.rename;
     return html`<button class="rename" @click=${this.renamed}>${vm.name}</button>`;
   }
   renamed(event: Event) {
