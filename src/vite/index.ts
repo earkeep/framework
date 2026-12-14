@@ -648,7 +648,7 @@ function typedNodeAt(typed: ts.SourceFile, node: ts.Node): ts.Node | undefined {
   return found;
 }
 
-/** What the build knows to check the events bound on an element that declares some (`@pick=${fn}` in an `html` template). */
+/** What the build knows to check the events bound on an element that declares some (`@pick=${fn}` in an `html` template, `on:pick={fn}` in JSX). */
 interface EventCheck {
   /** The events the element with this tag declares, each as its `CustomEvent` type; null when it declares none. */
   declared(tag: string): { events: Record<string, ts.Type>; class: ts.ClassDeclaration } | null;
@@ -761,8 +761,8 @@ interface TemplateEnv {
   lazy: LazyPlan | null;
   imported: Set<string>;
   jsx: JsxContext | null;
-  /** Checks what is bound to the events of the elements an `html` template draws. */
-  events: EventCheck | null;
+  /** Checks what is bound to the events of the elements an `html` template or JSX draws. */
+  events: EventCheck;
 }
 
 function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, env: TemplateEnv): string | undefined {
@@ -789,46 +789,44 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
   /** Hoists the template the strings make and rewrites `node` into a call with its values. `gaps` are the stretches of
    * the node between its values (the markup around them), which become the commas of the array: one more than there
    * are values, or the whole node when there are none. */
-  const emit = (node: ts.Node, strings: string[], expressions: ts.Expression[], gaps: [number, number][], checked = false) => {
+  const emit = (node: ts.Node, strings: string[], expressions: ts.Expression[], gaps: [number, number][]) => {
     let planned;
     try {
       planned = planMarkup(scan(strings));
     } catch (e) {
       return fail(e, node);
     }
-    // What is bound to an event of an element that declares events must be one it declares, taking its CustomEvent. JSX is
-    // left to the type checker, which says the same of its `on:name`.
-    if (checked && env.events) {
-      for (const [i, part] of planned.parts.entries()) {
-        const name = part[3];
-        if (typeof name !== "string" || name[0] !== "@" || name.includes(":") || part[4]?.length !== 2) continue;
-        const tag = planned.tags[i];
-        const declared = env.events.declared(tag);
-        const type = splitModifiers(name).name.slice(1);
-        if (!declared) continue;
-        let types = type in declared.events ? [declared.events[type]] : [];
+    // What is bound to an event of an element that declares events must be one it declares, taking its CustomEvent, in an
+    // `html` template and in JSX alike (the type checker cannot tell a misspelt `on:name` from a descendant's event).
+    for (const [i, part] of planned.parts.entries()) {
+      const name = part[3];
+      if (typeof name !== "string" || name[0] !== "@" || name.includes(":") || part[4]?.length !== 2) continue;
+      const tag = planned.tags[i];
+      const declared = env.events.declared(tag);
+      const type = splitModifiers(name).name.slice(1);
+      if (!declared) continue;
+      let types = type in declared.events ? [declared.events[type]] : [];
+      if (!types.length) {
+        if (env.events.native(type, declared.class)) continue;
+        // Not this element's own: an event of a descendant that bubbles up, if some element declares it.
+        types = env.events.bubbled(type);
         if (!types.length) {
-          if (env.events.native(type, declared.class)) continue;
-          // Not this element's own: an event of a descendant that bubbles up, if some element declares it.
-          types = env.events.bubbled(type);
-          if (!types.length) {
-            const names = Object.keys(declared.events).join(", ");
-            return fail(
-              new ScanError(
-                `<${tag}> emits no "${type}": the events it declares are ${names}. No element of the project declares it either.`,
-              ),
-              expressions[part[1]],
-            );
-          }
-        }
-        if (!env.events.accepts(expressions[part[1]], types)) {
+          const names = Object.keys(declared.events).join(", ");
           return fail(
             new ScanError(
-              `The handler of @${type} on <${tag}> does not take the CustomEvent declared for it: its first parameter must accept it.`,
+              `<${tag}> emits no "${type}": the events it declares are ${names}. No element of the project declares it either.`,
             ),
             expressions[part[1]],
           );
         }
+      }
+      if (!env.events.accepts(expressions[part[1]], types)) {
+        return fail(
+          new ScanError(
+            `The handler of @${type} on <${tag}> does not take the CustomEvent declared for it: its first parameter must accept it.`,
+          ),
+          expressions[part[1]],
+        );
       }
     }
     const name = `__ekT${hoisted.length}`;
@@ -896,7 +894,7 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       const gaps: [number, number][] = plain
         ? [[node.getStart(), node.end]]
         : [[node.getStart(), tpl.head.end], ...tpl.templateSpans.map((span): [number, number] => [span.expression.end, span.literal.end])];
-      return emit(node, strings, expressions, gaps, true);
+      return emit(node, strings, expressions, gaps);
     }
     if (jsx && isJsx(node)) {
       let lowered;

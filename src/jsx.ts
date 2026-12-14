@@ -46,7 +46,7 @@ export type Events<T> = EventKeys<T, "on:"> &
 /** What an element that declares events takes for listeners: the DOM's by name, `document:` and `window:` as before, and
  * `on:name` for each declared event, its handler given the `CustomEvent` with that detail. Any other `on:name` is an event
  * of a descendant that bubbles up (an event bubbles by default), and is not one this element can name: its handler is
- * given an `any` event, so a misspelt name is not caught here (the build catches it in `html`, EL-14). That catch-all, and
+ * given an `any` event, so a misspelt name is not caught here (the build catches it, in `html` and JSX alike, EL-14, BLD-6). That catch-all, and
  * every name with modifiers (`on:pick$stop`), take a function only, not an object with `handleEvent` (see `EventKeys`);
  * the catch-all is an index signature, so an object is refused for every `on:` name on such an element. */
 export type DeclaredEvents<T, D> = EventKeys<T, "on:", true> &
