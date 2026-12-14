@@ -146,6 +146,30 @@ describe("how the view reaches the ViewModel", () => {
     expect(use.called).toEqual(["go"]);
   });
 
+  it("follows connected(vm, props, signal), a use there counting as a use and a write", () => {
+    const { use, errors } = run({
+      vm: `readonly a: string; readonly b: string; refresh(): void; n: number`,
+      body: `render(vm: MainViewModel) { return html\`\${vm.a}\`; }
+      protected connected(vm: MainViewModel, props: {}, signal: AbortSignal) {
+        watch(() => vm.b, () => vm.refresh(), { signal });
+        vm.n = 1;
+      }`,
+      head: `import { watch } from "@earkeep/framework";`,
+    });
+    expect(errors).toEqual([]);
+    expect(use.read).toContain("b");
+    expect(use.called).toEqual(["refresh"]);
+    expect(use.unused).toEqual([]);
+  });
+
+  it("ignores a connected() that takes nothing", () => {
+    const { errors } = run({
+      vm: `readonly a: string`,
+      body: `render(vm: MainViewModel) { return html\`\${vm.a}\`; }\n protected connected() {}`,
+    });
+    expect(errors).toEqual([]);
+  });
+
   it("ignores a rendered() that takes nothing", () => {
     const { errors } = run({
       vm: `readonly a: string`,

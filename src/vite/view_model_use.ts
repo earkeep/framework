@@ -23,7 +23,7 @@ const ASSIGNMENT = (kind: ts.SyntaxKind) => kind >= ts.SyntaxKind.FirstAssignmen
 /** Where `node` stands among the arguments of a call; `new vm` has none. */
 const argumentIndex = (call: ts.CallExpression | ts.NewExpression, node: ts.Node) => call.arguments?.indexOf(node as ts.Expression) ?? -1;
 
-/** Reads the way the code of one view reaches its ViewModel: `render(vm)` and `rendered(vm)` of the class and of the
+/** Reads the way the code of one view reaches its ViewModel: `render(vm)`, `rendered(vm)` and `connected(vm)` of the class and of the
  * views it extends, and from there every function that is given `vm`, or something made from it. */
 class Follower {
   readonly read = new Set<string>();
@@ -381,11 +381,12 @@ class Follower {
   }
 }
 
-/** The entry points of a view: `render(vm, …)` and `rendered(vm, …)` of the class and of every view it extends. */
+/** The entry points of a view: `render(vm, …)`, `rendered(vm, …)` and `connected(vm, …)` of the class and of every view it extends. */
 function entries(chain: ClassInfo[]) {
   return chain.flatMap((cls) =>
     cls.node.members.filter(
-      (m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && !!m.body && ["render", "rendered"].includes(m.name.getText()),
+      (m): m is ts.MethodDeclaration =>
+        ts.isMethodDeclaration(m) && !!m.body && ["render", "rendered", "connected"].includes(m.name.getText()),
     ),
   );
 }
