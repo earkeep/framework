@@ -27,6 +27,10 @@ export class AsyncOwn extends ViewElement<AsyncOwnViewModel> {
   render(vm: Label) {
     return html`<p class="own">${vm.label}</p>`;
   }
+  /** Reads the ViewModel from outside the render, as a method passed by path does. */
+  label() {
+    return this.vm.label;
+  }
   renderLoading() {
     return html`<i class="own-loading">own loading</i>`;
   }

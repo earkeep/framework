@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError, splitModifiers } from "../scan.ts";
-import { boundHandler, isEventType } from "./bind.ts";
+import { boundHandler, isEventType, unwrap } from "./bind.ts";
 import { planMarkup } from "./plan.ts";
 import { isJsx, lowerJsx, JsxNodeError, type JsxContext } from "./jsx.ts";
 import { JsxError } from "../jsx_names.ts";
@@ -694,9 +694,23 @@ interface EventCheck {
   isProjectElement(tag: string): boolean;
   /** Whether the value has call signatures (a function, or a union with one): BLD-13. */
   isFunction(value: ts.Expression): boolean;
-  /** Whether a handler that is a function can be called with an event: its first parameter, if it has one, is an event or
-   * a kind of one, or takes whatever it is given. Anything that is not a function, or not typed, passes: BLD-15. */
-  takesEvent(handler: ts.Expression): boolean;
+  /** Whether a handler that is a function can be called with an event, in every overload: a method of the ViewModel
+   * declares no parameter at all; any other takes at most the event, its first parameter an event, a kind of one, a
+   * shape the bound event satisfies, or anything. Anything that is not a function, or not typed, passes: BLD-15. */
+  takesEvent(handler: ts.Expression, event: string, declared?: ts.Type): boolean;
+}
+
+/** Whether an expression is a function written in place, or a conditional or a logical expression that can be one. */
+function writesClosure(e: ts.Expression): boolean {
+  e = unwrap(e);
+  if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
+  if (ts.isConditionalExpression(e)) return writesClosure(e.whenTrue) || writesClosure(e.whenFalse);
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken)
+      return writesClosure(e.left) || writesClosure(e.right);
+  }
+  return false;
 }
 
 function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string): EventCheck {
@@ -727,32 +741,51 @@ function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string)
       const type = checker().getNonNullableType(checker().getTypeAtLocation(at));
       return (type.isUnion() ? type.types : [type]).some((t) => t.getCallSignatures().length > 0);
     },
-    takesEvent: (handler) => {
+    takesEvent: (handler, eventName, declaredType) => {
       const at = typed.text === code ? typedNodeAt(typed, handler) : undefined;
       if (!at) return true;
       const c = checker();
       const type = c.getNonNullableType(c.getTypeAtLocation(at));
       const signatures = type.getCallSignatures();
       if (!signatures.length) return true;
-      // The DOM's Event, found as the names in scope: an event is assignable to a parameter that asks for less than it.
-      const event = c
-        .getSymbolsInScope(at, ts.SymbolFlags.Interface)
-        .find(
-          (s) => s.name === "Event" && s.declarations?.some((d) => /[\\/]typescript[\\/]lib[\\/]lib\./.test(d.getSourceFile().fileName)),
-        );
-      const eventType = event && c.getDeclaredTypeOfSymbol(event);
-      return signatures.some((sig) => {
+      // A ViewModel is read, never handed an event: its method declares nothing (the view unpacks the event).
+      const read = unwrap(at as ts.Expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression;
+      const owner = c.getNonNullableType(c.getTypeAtLocation(read.expression));
+      if ((owner.isUnionOrIntersection() ? owner.types : [owner]).some((t) => /ViewModel(<.*>)?$/.test(c.typeToString(t))))
+        return signatures.every((sig) => sig.parameters.length === 0);
+      // The event the listener is given: the DOM's own for a native name, else any Event.
+      const interfaces = (name: string) =>
+        c
+          .getSymbolsInScope(at, ts.SymbolFlags.Interface)
+          .find(
+            (s) => s.name === name && s.declarations?.some((d) => /[\\/]typescript[\\/]lib[\\/]lib\./.test(d.getSourceFile().fileName)),
+          );
+      const map = interfaces("HTMLElementEventMap");
+      const native = !declaredType && map && c.getPropertyOfType(c.getDeclaredTypeOfSymbol(map), eventName);
+      const event = interfaces("Event");
+      const eventType = declaredType ?? (native ? c.getTypeOfSymbolAtLocation(native, at) : event && c.getDeclaredTypeOfSymbol(event));
+      return signatures.every((sig) => {
         const [first] = sig.parameters;
         if (!first) return true;
         if ((first.valueDeclaration as ts.ParameterDeclaration | undefined)?.dotDotDotToken) return true;
+        // The event is the only argument: a second one a call must give makes it uncallable.
+        if (
+          sig.parameters.slice(1).some((p) => {
+            const d = p.valueDeclaration as ts.ParameterDeclaration;
+            return !d.questionToken && !d.initializer && !d.dotDotDotToken;
+          })
+        )
+          return false;
         const param = c.getTypeOfSymbolAtLocation(first, at);
         return (
           !!(param.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) ||
           isEventType(c, param) ||
-          // A shape written in place ({ key: string }, Pick<KeyboardEvent, "key">) asks for part of the event: the handler's own business.
-          !!(
-            param.flags & ts.TypeFlags.Object && (param as ts.ObjectType).objectFlags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.Mapped)
-          ) ||
+          // A custom event has no map entry: a shape written in place ({ detail: string }) asks for part of it.
+          (!native &&
+            !declaredType &&
+            !!(
+              param.flags & ts.TypeFlags.Object && (param as ts.ObjectType).objectFlags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.Mapped)
+            )) ||
           (!!eventType && c.isTypeAssignableTo(eventType, param))
         );
       });
@@ -936,9 +969,7 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
           )
             return;
         } else if (name[0] === "@") {
-          let handler = value;
-          while (ts.isParenthesizedExpression(handler)) handler = handler.expression;
-          if (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) {
+          if (writesClosure(value)) {
             if (
               finding(
                 "closureHandlers",
@@ -947,7 +978,11 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
               )
             )
               return;
-          } else if (!name.includes(":") && boundHandler(value, source) && !env.events.takesEvent(value)) {
+          } else if (
+            !name.includes(":") &&
+            boundHandler(value, source) &&
+            !env.events.takesEvent(value, name.slice(1).split(".")[0], env.events.declared(tagName)?.events[name.slice(1).split(".")[0]])
+          ) {
             if (
               finding(
                 "eventFreeHandlers",

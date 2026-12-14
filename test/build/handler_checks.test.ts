@@ -173,6 +173,27 @@ describe("a closure as an event handler (BLD-14)", () => {
     ).rejects.toThrow(/BLD-14/);
   });
 
+  it("finds a closure inside a conditional or a logical expression", async () => {
+    for (const handler of [
+      "vm.on ? () => vm.go() : vm.go",
+      "vm.on ? vm.go : (() => vm.go())",
+      "vm.on && (() => vm.go())",
+      "vm.fn || (() => vm.go())",
+      "vm.fn ?? (() => vm.go())",
+    ]) {
+      const root = project({
+        body: `html\`<b @click=\${${handler}}></b>\``,
+        vm: `go(): void; ${handler.includes("vm.on") ? "readonly on: boolean;" : ""} ${handler.includes("vm.fn") ? "readonly fn: (() => void) | null;" : ""}`,
+      });
+      await expect(built(root, { closureHandlers: "error" })).rejects.toThrow(/BLD-14/);
+    }
+    const plainChoice = project({
+      body: "html`<b @click=${vm.on ? vm.go : vm.stop}></b><i @click=${(vm.on, vm.go)}></i>`",
+      vm: "go(): void; stop(): void; readonly on: boolean;",
+    });
+    expect(await built(plainChoice, { closureHandlers: "error" })).toEqual([]);
+  });
+
   it("does not touch a method passed by path, a null, or a listener on the document", async () => {
     const root = project({
       body: "html`<b @click=${vm.go} @focus=${null} @document:keydown=${vm.go}></b>`",
@@ -199,9 +220,80 @@ describe("a handler passed by path that cannot take an event (BLD-15)", () => {
     await expect(built(jsx)).rejects.toThrow(/vm\.open is bound to @click/);
   });
 
+  it("asks a method of the ViewModel for no parameter at all, whatever its type", async () => {
+    for (const member of [
+      "save(opts: { force: boolean }): void;",
+      "set(v: unknown): void;",
+      "log(...m: string[]): void;",
+      "pick<T>(x: T): void;",
+      "open(p: Partial<{ a: 1 }>): void;",
+      "open(p: object): void;",
+      "open(p?: any): void;",
+      "open(): void; open(id: string): void;",
+    ]) {
+      const name = member.split(/[(<]/)[0];
+      const root = project({ body: `html\`<b @click=\${vm.${name}}></b>\``, vm: member });
+      await expect(built(root)).rejects.toThrow(/BLD-15/);
+    }
+  });
+
+  it("checks the shape against the event that is bound, a named interface as well as one written in place", async () => {
+    const root = project({
+      body: "html`<b @keydown=${this.named} @click=${this.mouse} @pick=${this.custom}></b>`",
+      preamble: "interface KeyLike { key: string }",
+      members: "named(e: KeyLike) { plain(e.key); } mouse(e: { clientX: number }) { void e; } custom(e: { detail: string }) { void e; }",
+    });
+    expect(await built(root)).toEqual([]);
+    const wrong = project({
+      body: "html`<b @click=${this.named}></b>`",
+      preamble: "interface KeyLike { key: string }",
+      members: "named(e: KeyLike) { plain(e.key); }",
+    });
+    await expect(built(wrong)).rejects.toThrow(/BLD-15/);
+  });
+
+  it("checks a declared custom event against its own type, even under a native name", async () => {
+    const root = project({
+      body: "html`<x-card @toggle=${this.shape} @pick=${this.named}></x-card>`",
+      preamble: "interface Picked { detail: string }",
+      members: "shape(e: { detail: string }) { void e; } named(e: Picked) { void e; }",
+    });
+    writeFileSync(
+      join(root, "src/card.ts"),
+      (await import("node:fs"))
+        .readFileSync(join(root, "src/card.ts"), "utf8")
+        .replace("{ toggle: string }", "{ toggle: string; pick: string }"),
+    );
+    expect(await built(root)).toEqual([]);
+  });
+
+  it("finds a ViewModel receiver through a nullable or a union type", async () => {
+    const root = project({
+      body: "html`<b @click=${vm.cur?.open}></b>`",
+      preamble: "export interface RowViewModel { open(x?: unknown): void } export interface SideViewModel { open(x?: unknown): void }",
+      vm: "readonly cur: RowViewModel | SideViewModel | null;",
+    });
+    await expect(built(root)).rejects.toThrow(/BLD-15/);
+  });
+
+  it("refuses a second parameter the event cannot fill, and an overload that takes none of the event", async () => {
+    const second = project({ body: "html`<b @click=${this.two}></b>`", members: "two(e: Event, id: string) { void [e, id]; }" });
+    await expect(built(second)).rejects.toThrow(/BLD-15/);
+    const overload = project({
+      body: "html`<b @click=${this.many}></b>`",
+      members: "many(e: Event): void; many(id: string): void; many(x: unknown) { void x; }",
+    });
+    await expect(built(overload)).rejects.toThrow(/BLD-15/);
+  });
+
+  it("names a ViewModel member whose parameter is a type that extends Event", async () => {
+    const root = project({ body: "html`<b>${vm.sel(1 as never)}</b>`", vm: "sel<T extends Event>(e: T): string;" });
+    await expect(built(root)).rejects.toThrow(/MainPanelViewModel\.sel takes an event/);
+  });
+
   it("passes a method with no parameter, or whose first parameter an event can be passed as", async () => {
     const root = project({
-      body: `html\`<b @click=\${vm.none} @keydown=\${this.key} @input=\${this.any} @focus=\${this.unknown} @blur=\${this.rest} @pick=\${this.custom} @change=\${this.wide} @submit=\${this.both} @keyup=\${this.shape} @paste=\${this.pick}></b>\``,
+      body: `html\`<b @click=\${vm.none} @keydown=\${this.key} @input=\${this.any} @focus=\${this.unknown} @blur=\${this.rest} @pick=\${this.custom} @change=\${this.wide} @submit=\${this.both} @keyup=\${this.shape} @keydown.stop=\${this.pick}></b>\``,
       vm: "none(): void;",
       members: `
         key(e: KeyboardEvent) { plain(e.key); }
@@ -269,5 +361,23 @@ describe("a handler passed by path that cannot take an event (BLD-15)", () => {
     const warnings = await built(root, { eventFreeHandlers: "warn" });
     expect(warnings.join("\n")).toMatch(/MainPanelViewModel\.pick takes an event/);
     expect(await built(root, { eventFreeHandlers: "off" })).toEqual([]);
+  });
+});
+
+describe("the checks option", () => {
+  it("names the valid values when a severity is not one", async () => {
+    const root = project({ body: "html`<i></i>`" });
+    await expect(built(root, { functionProps: "warning" as never })).rejects.toThrow(
+      /checks\.functionProps is "warning"; it must be "error", "warn" or "off"/,
+    );
+    await expect(built(root, { eventFreeHandlers: "ERROR" as never })).rejects.toThrow(/checks\.eventFreeHandlers is "ERROR"/);
+    await expect(built(root, { closureHandlers: undefined as never })).rejects.toThrow(/checks\.closureHandlers is undefined/);
+  });
+
+  it("names the checks when one is not a check", async () => {
+    const root = project({ body: "html`<i></i>`" });
+    await expect(built(root, { nothing: "off" } as never)).rejects.toThrow(
+      /checks\.nothing is not a check; the checks are functionProps, eventFreeHandlers, closureHandlers/,
+    );
   });
 });

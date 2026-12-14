@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HeldView, PropsOnly, type HeldViewViewModel } from "../src/events/held_view";
-import { render, mount, settle } from "./helpers";
+import { captureErrors, render, mount, settle } from "./helpers";
 
 void PropsOnly;
 
@@ -26,6 +26,32 @@ describe("the ViewModel and props a view element holds for its methods", () => {
     const loose = document.createElement((HeldView as unknown as { tag: string }).tag) as HeldView;
     expect(loose.current()).toBeNull();
     expect(() => loose.early()).toThrow(/this\.vm was read before its ViewModel is there/);
+  });
+
+  it("keep the last ViewModel after teardown, for a method that awaited", async () => {
+    const vm = { name: "a", rename: (name: string) => void (vm.name = name) };
+    const el = render(HeldView, vm, {}) as HeldView;
+    await settle();
+    el.remove();
+    expect(el.early()).toBe("a");
+  });
+
+  it("forget the old ViewModel when the view connects again and cannot get one", async () => {
+    const vm = { name: "a", rename: (name: string) => void (vm.name = name) };
+    const el = render(HeldView, vm, {}) as HeldView;
+    await settle();
+    el.remove();
+    await settle();
+    captureErrors(() => document.body.append(el));
+    expect(() => el.early()).toThrow(/nothing provides it|could not get/);
+    el.remove();
+  });
+
+  it("throw the failure itself when the ViewModel could not be had", () => {
+    const loose = document.createElement((HeldView as unknown as { tag: string }).tag) as HeldView;
+    captureErrors(() => document.body.append(loose));
+    expect(() => loose.early()).toThrow(/nothing provides it|could not get/);
+    loose.remove();
   });
 
   it("give a ui element its props", async () => {

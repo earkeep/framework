@@ -243,6 +243,7 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
       }
       return false;
     }
+    if (DEV && typeof value === "function") warnFunctionProp(this, key);
     if (value === undefined) this.#restProps.delete(key);
     else this.#restProps.set(key, value);
     if (this.#rest) this.#takeRest();
@@ -488,6 +489,10 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
   declare readonly "~types"?: { vm: VM; props: P; events: E };
 
   #vm: VM | null = null;
+  /** The last ViewModel this view had, kept past teardown for `this.vm` in a method that was awaiting. */
+  #last: VM | null = null;
+  /** Why setup failed, handed back by `this.vm` rather than a "not there yet". */
+  #failure: Error | null = null;
   #release: (() => void) | undefined;
   #overlay: Overlay | null = null;
 
@@ -512,16 +517,21 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
   }
 
   /** The ViewModel this view is drawn over, for a method of the view (an event handler passed by path, a public method
-   * something outside calls), so the view keeps no field of its own for it. Throws before the ViewModel is there (while
-   * it loads, and after teardown): a method that may be called then asks `isSetUp` first. In `render`, read the
+   * something outside calls), so the view keeps no field of its own for it. After teardown it stays the last one the
+   * view had, so a method that awaited and then reads it still works. Throws before the first one is there (while it
+   * loads: ask `isSetUp` first), and throws the failure itself when getting it failed. In `render`, read the
    * parameter, which is the tracked read. */
   protected get vm(): VM {
-    if (!this.#vm) throw new Error(`<${this.localName}>: this.vm was read before its ViewModel is there. Check isSetUp first.`);
-    return this.#vm;
+    const vm = this.#vm ?? this.#last;
+    if (vm) return vm;
+    if (this.#failure) throw this.#failure;
+    if (this.#phase.state === "error") throw this.#phase.error;
+    throw new Error(`<${this.localName}>: this.vm was read before its ViewModel is there. Check isSetUp first.`);
   }
 
-  /** The element's props as they are now, live and tracked like the `props` of `connected`. */
-  protected get props(): P & RestProps {
+  /** The element's props as they are now, live and tracked like the `props` of `connected`. Read only: a prop is
+   * set from outside. */
+  protected get props(): Readonly<P & RestProps> {
     return this[PROPS] as P & RestProps;
   }
 
@@ -535,16 +545,18 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
     void this.renderRoot;
     const event = new InjectEvent<VM>(meta.token as Token<VM>, this);
     this.dispatchEvent(event);
+    this.#failure = null;
+    this.#last = null;
     if (event.error) {
       this.#drop();
       const message = event.error instanceof Error ? event.error.message : String(event.error);
-      throw new Error(`<${this.localName}> could not get ${meta.token}: ${message}`, { cause: event.error });
+      throw (this.#failure = new Error(`<${this.localName}> could not get ${meta.token}: ${message}`, { cause: event.error }));
     }
     if (!event.handled) {
       this.#drop();
-      throw new Error(
+      throw (this.#failure = new Error(
         `<${this.localName}> asked for ${meta.token} and nothing provides it. Is it inside the element whose container provides it?${missingHint(meta.token)}`,
-      );
+      ));
     }
     if (event.pending) {
       this.#wait(event);
@@ -565,7 +577,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
   }
 
   #adopt(event: InjectEvent<VM>) {
-    this.#vm = event.instance!;
+    this.#vm = this.#last = event.instance!;
     this.#release = event.release;
     const count = connections.get(this.#vm) ?? 0;
     connections.set(this.#vm, count + 1);
@@ -673,7 +685,7 @@ export abstract class UIElement<P extends object = {}, E extends EventMap = {}> 
 
   /** The element's props as they are now, live and tracked like the `props` of `connected`: for a method of the
    * element (an event handler passed by path) that needs them. */
-  protected get props(): P & RestProps {
+  protected get props(): Readonly<P & RestProps> {
     return this[PROPS] as P & RestProps;
   }
 

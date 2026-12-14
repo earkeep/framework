@@ -16,7 +16,7 @@ export interface BoundHandler {
 }
 
 /** `a`, `(a)`, `a!` and `a as T` stand for `a`. */
-function unwrap(e: ts.Expression): ts.Expression {
+export function unwrap(e: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e))
     e = e.expression;
   return e;
@@ -54,6 +54,11 @@ export function boundHandler(e: ts.Expression, source: ts.SourceFile): BoundHand
  * one): found by the names it extends, so no `Event` type has to be looked up in the program. */
 export function isEventType(checker: ts.TypeChecker, type: ts.Type): boolean {
   if (type.isUnionOrIntersection()) return type.types.some((t) => isEventType(checker, t));
+  // `T extends Event`: a parameter that takes whatever event it is given.
+  if (type.flags & ts.TypeFlags.TypeParameter) {
+    const constraint = checker.getBaseConstraintOfType(type);
+    return !!constraint && constraint !== type && isEventType(checker, constraint);
+  }
   const symbol = type.getSymbol();
   if (symbol?.name === "Event" && symbol.declarations?.some((d) => /[\\/]typescript[\\/]lib[\\/]lib\./.test(d.getSourceFile().fileName)))
     return true;

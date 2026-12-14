@@ -17,6 +17,8 @@ const posix = (p: string) => p.split(sep).join("/");
 const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.tsx?$/.test(file) && !/[\\/]testing[\\/]/.test(file);
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
+const CHECK_NAMES = ["functionProps", "eventFreeHandlers", "closureHandlers"];
+
 export class Project {
   // Plain fields, not parameter properties: Vite loads this plugin with
   // Node's type stripping, which takes only erasable syntax.
@@ -44,6 +46,13 @@ export class Project {
     this.root = root;
     this.config = config;
     this.checks = { functionProps: "error", eventFreeHandlers: "error", closureHandlers: "off", ...config.checks };
+    for (const [name, severity] of Object.entries(this.checks)) {
+      if (severity !== "error" && severity !== "warn" && severity !== "off")
+        throw new Error(`earkeep: checks.${name} is ${JSON.stringify(severity) ?? "undefined"}; it must be "error", "warn" or "off".`);
+    }
+    for (const name of Object.keys(this.checks)) {
+      if (!CHECK_NAMES.includes(name)) throw new Error(`earkeep: checks.${name} is not a check; the checks are ${CHECK_NAMES.join(", ")}.`);
+    }
     const staticPart = config.include.split(/[*{[?]/)[0].replace(/\/$/, "");
     this.srcBase = filePath(root, staticPart || ".");
     this.options = this.readCompilerOptions();

@@ -118,6 +118,7 @@ describe("a rejected answer", () => {
     window.removeEventListener("error", onError);
     expect(q(el, ".own-error")?.textContent).toBe("own failed: Error: chunk 404");
     expect(q(el, ".own-loading")).toBeNull();
+    expect(() => (el as unknown as AsyncOwn).label()).toThrow("chunk 404");
   });
 
   it("reports the failure as an error event as well", async () => {
