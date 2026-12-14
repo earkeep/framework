@@ -50,6 +50,7 @@ model.items = next; model.loading = false;                             // effect
 - Prefer reading another model's state in an `effect` or getter over waiting for an event: it is right whether the state arrived yet or not.
 - `selector(() => this.selectedId)` returns `isSelected(key)`; in a long list only the old and new row update (RX-17).
 - `flush()` is the one way to empty the queue: it runs the queued effects and renders now, for code that must see the DOM drawn first, such as before `showModal()`, and its promise resolves after one more pass a microtask later, for tests (`await flush()`). Template handlers already end with it (RX-12).
+- `watch(read, on, { signal })` and `effect(fn, { signal })` are disposed when the signal aborts (LC-19); `every(ms, fn, signal)` and `after(ms, fn, signal)` are timers that end with it (LC-20). Use them with the signal of `start`, a ViewModel's `connected` or a view's `connected` (`lifecycle.html#lifetimes`).
 - `rendered(vm, props)` runs after every draw and tracks nothing: read what it depends on in `render()` so a change draws again (RX-13, RX-14).
 
 ## When something does not update
@@ -67,4 +68,5 @@ If none fits, read `reactivity.html#consistency` and `templates.html#compiled` (
 - Calling `structuredClone` or `postMessage` on observable data: it is a proxy. Copy the fields you need into a plain object first.
 - Starting an `effect` in a constructor: nothing stops it. Use `start()`.
 - Using a UI element's `effect`/`watch`: UI elements may not import the reactivity API (BLD-2). Move the logic to a ViewModel.
+- Setting up a watcher in `rendered()` with `#stop ??= watch(…)`: use the view's `connected(vm, props, signal)` (LC-15, `antipatterns.html#hand-cleanup`).
 - Collecting `watch` disposers in a field to call later: made in the synchronous part of `start()` they are the model's and are disposed for it (LC-7, RX-16); see `antipatterns.html#lifetimes`.

@@ -73,10 +73,10 @@ A class with `static eager = true` is built and started when its overlay is read
 
 ## Lifecycle hooks
 
-`OnStart.start(signal)`, `OnStop.stop()`, `Snapshot.snapshot()/restore()` on any service; `OnConnect.connected()` and `OnDisconnect.disconnected()` on ViewModels (`lifecycle.html#hooks`).
+`OnStart.start(signal)`, `OnStop.stop()`, `Snapshot.snapshot()/restore()` on any service; `OnConnect.connected(signal)` and `OnDisconnect.disconnected()` on ViewModels (`lifecycle.html#hooks`). The ViewModel's signal aborts as `disconnected()` is called (LC-14): `watch(…, { signal })`, `every`, `after` and listeners given it need no `disconnected()`.
 
 - `start()` runs as the service is built, after the `start()` of its constructor dependencies was called, not after it finished (LC-1, LC-2). To wait for completion inject `Started<T>`; usually reading state in a getter or `effect` is simpler and always right.
-- Pass `signal` to `fetch` and similar: disposing the overlay aborts it, also mid-start (LC-5).
+- Pass `signal` to `fetch` and similar: disposing the overlay aborts it, also mid-start (LC-5). Hand it to your own methods too (`start(signal) { void this.startUp(signal); }`) and to `every(ms, fn, signal)` and `after(ms, fn, signal)` (LC-20): timers then end with the overlay.
 - `stop()` runs in reverse build order, awaited one at a time, only for services that started (LC-6). Close sockets, timers and listeners there.
 - `effect` and `watch` made before the first `await` in `start()` are disposed for you (LC-7); later ones need their dispose in `stop()`.
 - An instance a constructing function hands out under a second token is started and stopped once, by the overlay that built it (LC-13).

@@ -102,7 +102,7 @@ openMenu() { this.#menu.value?.focus(); }</code></pre>
 <p><b>Instead.</b> Give the lifetime to the owner:</p>
 <ul>
   <li><code>watch</code> and <code>effect</code> made in the synchronous part of a service's <code>start()</code> are disposed when it stops (<a href="lifecycle.html#LC-7">LC-7</a>, <a href="reactivity.html#RX-16">RX-16</a>). Those after an <code>await</code> return a dispose function to call in <code>stop()</code>.</li>
-  <li>Implement <code>OnStop</code> and clear the timer, close the socket, remove the listener there. Services stop in reverse build order and a <code>stop()</code> that throws is reported while the rest still stop (<a href="lifecycle.html#LC-6">LC-6</a>).</li>
+  <li>Better, start the timer with the signal <code>start(signal)</code> is given: <code>every(60_000, () =&gt; void this.check(), signal)</code> ends with the overlay (<a href="lifecycle.html#LC-20">LC-20</a>), with nothing to keep. Or implement <code>OnStop</code> and clear the timer, close the socket, remove the listener there. Services stop in reverse build order and a <code>stop()</code> that throws is reported while the rest still stop (<a href="lifecycle.html#LC-6">LC-6</a>).</li>
   <li>For something that must live exactly while a view is on the page, a ViewModel's <code>connected()</code> and <code>disconnected()</code> (<a href="lifecycle.html#LC-12">LC-12</a>), or <code>@document:</code> and <code>@window:</code> bindings that the template adds and removes itself (<a href="templates.html#TPL-9">TPL-9</a>).</li>
 </ul>
 <pre><code><span class="c">// before: nothing ever clears the interval</span>
@@ -120,6 +120,24 @@ stop() { for (const stop of this.#stops) stop(); }
 <span class="c">// after: made before the first await, they are the model's</span>
 start() { watch(() =&gt; this.a.value, (v) =&gt; this.onA(v)); watch(() =&gt; this.b.value, (v) =&gt; this.onB(v)); }</code></pre>
 <p>Rules: <a href="lifecycle.html#LC-5">LC-5</a>, <a href="lifecycle.html#LC-6">LC-6</a>, <a href="lifecycle.html#LC-7">LC-7</a>, <a href="reactivity.html#RX-16">RX-16</a>, <a href="lifecycle.html#LC-12">LC-12</a>, <a href="templates.html#TPL-16">TPL-16</a>. See <a href="lifecycle.html#start">Starting</a>.</p>
+
+<h2 id="hand-cleanup">Cleanup written by hand in <code>rendered()</code> and <code>disconnected()</code></h2>
+<p><b>The habit.</b> A view that starts a watcher in <code>rendered()</code> guarded by <code>#stop ??= watch(...)</code> and disposes it in an override of <code>teardown</code> or <code>disconnectedCallback</code>; a ViewModel that starts one in <code>connected()</code> and stops it in <code>disconnected()</code>; a timer stored in a field and cleared in <code>disconnected()</code>; a ViewModel stored in a view field only to be reachable from there.</p>
+<p><b>Why it hurts.</b> <code>rendered()</code> runs after every render, so the <code>??=</code> guard exists only to run setup once; the field, the guard and the disposal are three places that must agree. A raw <code>disconnectedCallback</code> also runs on a move, which the framework's own teardown does not (<a href="lifecycle.html#LC-10">LC-10</a>).</p>
+<p><b>Instead.</b> Use the hook that is called once and hands over a signal: the view's <code>connected(vm, props, signal)</code> or the ViewModel's <code>connected(signal)</code>. Give the signal to <code>watch</code>, <code>every</code>, <code>after</code> and <code>addEventListener</code>; they end with it. Keep <code>rendered()</code> for work on the drawn DOM.</p>
+<pre><code><span class="c">// before</span>
+#stop: Dispose | null = null;
+protected rendered(vm: FilesViewModel) {
+  this.#stop ??= watch(() =&gt; vm.revealRequest.count, () =&gt; this.#reveal(vm));
+}
+disconnectedCallback() { super.disconnectedCallback(); this.#stop?.(); this.#stop = null; }
+
+<span class="c">// after</span>
+protected connected(vm: FilesViewModel, props: FilesProps, signal: AbortSignal) {
+  watch(() =&gt; vm.revealRequest.count, () =&gt; this.#reveal(vm), { signal });
+  every(1000, () =&gt; vm.tick(), signal);
+}</code></pre>
+<p>Rules: <a href="lifecycle.html#LC-14">LC-14</a>, <a href="lifecycle.html#LC-15">LC-15</a>, <a href="lifecycle.html#LC-16">LC-16</a>, <a href="lifecycle.html#LC-19">LC-19</a>, <a href="lifecycle.html#LC-20">LC-20</a>. See <a href="lifecycle.html#lifetimes">A signal for what is started</a>.</p>
 
 <h2 id="signal"><code>start()</code> that ignores its signal</h2>
 <p><b>The habit.</b> <code>async start() { this.items = await this.api.list(); }</code>: a load that takes no <code>AbortSignal</code>.</p>

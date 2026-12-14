@@ -70,6 +70,16 @@ interface EmitInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean
 export type UIElementClass&lt;P extends object = {}&gt; = abstract new () =&gt; UIElement&lt;P&gt;;
 export type ComponentClass = ViewElementClass&lt;any, any&gt; | UIElementClass&lt;any&gt;;</code></pre>
 
+<h4 id="api-connected"><code>connected</code></h4>
+<p>An optional hook of a view element, called once its ViewModel is there and its first render has committed, with a signal that aborts when the element is torn down (not when it is moved). Start the element's watchers, timers and listeners with the signal and nothing has to be stopped by hand. Never called on the server. See <a href="lifecycle.html#lifetimes">A signal for what is started</a>.</p>
+<pre><code>protected connected?(vm: VM, props: P, signal: AbortSignal): void;   <span class="c">// ViewElement</span>
+protected connected?(props: P, signal: AbortSignal): void;           <span class="c">// UIElement</span>
+
+protected connected(vm: FilesViewModel, props: FilesProps, signal: AbortSignal) {
+  watch(() =&gt; props.path, (path) =&gt; this.#reveal(path), { signal });
+  document.addEventListener("keydown", this.#onKey, { signal });
+}</code></pre>
+
 <h4 id="api-rendered"><code>rendered</code></h4>
 <p>Called once the element's DOM is drawn: after its first render, and after each update of it, a whole render or a part of the template on its own, once all the updates under way are done. It tracks nothing, so it is the place for what measures or touches the DOM: placing a popover by its button, keeping a row in sight, giving a field the focus as it appears. It is handed what <code>render</code> was (the ViewModel and props, or a <code>UIElement</code>'s props), so an element keeps no copy of its ViewModel for it. What it needs from the ViewModel, <code>render</code> reads, so that a change to it draws again and calls <code>rendered</code> after. What it changes in observable state runs before the browser paints. See <a href="reactivity.html#rendered">Reacting after a render</a>.</p>
 <div class="syntax"><pre class="ts"><code>render(vm: MenuViewModel) {
@@ -103,7 +113,7 @@ export interface OnStop {
   <span class="c">/** Release what start() acquired. Runs before the stop() of the models this one depends on. */</span>
   stop(): void | Promise&lt;void&gt;;
 }
-export interface OnConnect { connected(): void }
+export interface OnConnect { connected(signal: AbortSignal): void }
 export interface OnDisconnect { disconnected(): void }</code></pre>
 <p>A service class can also set <code>static eager = true</code> to be built and started as soon as its overlay is ready, though nothing asks for it. See <a href="services.html#special">Lazy, Factory, Started and eager services</a>.</p>
 <pre><code>export class Heartbeat implements OnStart {
@@ -124,9 +134,16 @@ export interface OnDisconnect { disconnected(): void }</code></pre>
 
 <h4 id="api-watch"><code>watch</code> and <code>effect</code></h4>
 <p>For reacting to changes outside view elements. Both run at once, then are queued by the writes that change what they read and run with the renders. See <a href="reactivity.html#watch">Watching and effects</a>.</p>
-<pre><code>export function watch&lt;T&gt;(read: () =&gt; T, onChange: (value: T, previous: T) =&gt; void): Dispose;
-export function effect(fn: () =&gt; void): Dispose;
+<pre><code>export function watch&lt;T&gt;(read: () =&gt; T, onChange: (value: T, previous: T) =&gt; void, options?: LifetimeOptions): Dispose;
+export function effect(fn: () =&gt; void, options?: LifetimeOptions): Dispose;
+export interface LifetimeOptions { signal?: AbortSignal }
 export type Dispose = () =&gt; void;</code></pre>
+<p>With <code>{ signal }</code> they are disposed when it aborts (<a href="lifecycle.html#LC-19">LC-19</a>).</p>
+
+<h4 id="api-every"><code>every</code> and <code>after</code></h4>
+<p>A timer that ends with a signal: <code>every</code> is <code>setInterval</code>, <code>after</code> is <code>setTimeout</code>, both cleared when the signal aborts. See <a href="lifecycle.html#LC-20">LC-20</a>.</p>
+<pre><code>export function every(ms: number, fn: () =&gt; void, signal: AbortSignal): void;
+export function after(ms: number, fn: () =&gt; void, signal: AbortSignal): void;</code></pre>
 
 <h4 id="api-flush"><code>flush</code></h4>
 <p>Empties the queue: runs every queued effect, watch and update now, then once more a microtask later, when the promise resolves. A template's event handler already ends with it; call it where code must see the DOM drawn before it goes on, such as a dialog that opens on a click with the focus in its content: shown inside the click, a modal's focus is the pointer's and draws no focus ring, as it would a microtask later. Tests await it before asserting. See <a href="reactivity.html#rendering">Rendering</a>.</p>
