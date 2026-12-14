@@ -253,6 +253,57 @@ describe(".prevent, .stop and .self", () => {
     expect(errors).toEqual(["walk"]);
   });
 
+  it("calls the handlers of one element as its listeners would be: an immediate stop ends them, a throw is reported and they go on", () => {
+    const el = box();
+    const calls: string[] = [];
+    const errors: string[] = [];
+    const onError = (e: ErrorEvent) => (errors.push((e.error as Error).message), e.preventDefault());
+    window.addEventListener("error", onError);
+    let first: (e: Event) => void = () => {};
+    const view = () =>
+      html`<section @click=${() => calls.push("section")}>
+          <button ${spread({ "@click": (e: Event) => first(e) })} @click=${() => calls.push("tag")}>x</button>
+        </section>
+        <p @document:click=${() => calls.push("document")}></p>`;
+    render(view(), el, options);
+    const press = () => {
+      calls.length = 0;
+      el.querySelector("button")!.click();
+      return [...calls];
+    };
+    // A stop that is not immediate keeps the event from the next element, not from the handlers of this one.
+    first = (e) => (calls.push("spread"), e.stopPropagation());
+    expect(press()).toEqual(["spread", "tag"]);
+    // An immediate one is the last of them, and keeps the document's parts too.
+    first = (e) => (calls.push("spread"), e.stopImmediatePropagation());
+    expect(press()).toEqual(["spread"]);
+    // One that throws is reported, and the rest still hear the event, those of the elements above too.
+    first = () => {
+      throw new Error("spread");
+    };
+    expect(press()).toEqual(["tag", "section", "document"]);
+    window.removeEventListener("error", onError);
+    unrender(el);
+    expect(errors).toEqual(["spread"]);
+  });
+
+  it("gives an event that does not bubble the same rules among the handlers of its target", () => {
+    const el = box();
+    const calls: string[] = [];
+    let first: (e: Event) => void = () => {};
+    render(html`<input ${spread({ "@input": (e: Event) => first(e) })} @input=${() => calls.push("tag")} />`, el, options);
+    const press = () => {
+      calls.length = 0;
+      el.querySelector("input")!.dispatchEvent(new Event("input"));
+      return [...calls];
+    };
+    first = (e) => (calls.push("spread"), e.stopPropagation());
+    expect(press()).toEqual(["spread", "tag"]);
+    first = (e) => (calls.push("spread"), e.stopImmediatePropagation());
+    expect(press()).toEqual(["spread"]);
+    unrender(el);
+  });
+
   it("draws what the walk changed before the @document: listeners, so a part it removed does not run", () => {
     const calls: string[] = [];
     const { el } = shown({ open: true, tag: "a" }, (s) => {

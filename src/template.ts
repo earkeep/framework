@@ -346,21 +346,41 @@ function dispatchToTarget(this: Node, event: Event) {
   const target = event.composedPath()[0] as Node & Handlers;
   const handlers = target?.[HANDLERS]?.[event.type];
   if (!handlers?.length || target.getRootNode() !== this) return;
+  let immediate = false;
+  const unwatch = watchStops(event, (now) => {
+    if (now) immediate = true;
+  });
   try {
     Object.defineProperty(event, "currentTarget", { configurable: true, value: target });
-    for (const handler of [...handlers]) handler.handle(event);
+    callHandlers(handlers, event, () => immediate);
   } finally {
+    unwatch();
     delete (event as { currentTarget?: unknown }).currentTarget;
     flushNow();
   }
 }
 
 /**
- * Calls `onStop` when something stops the event (`stopPropagation()`, `stopImmediatePropagation()`, `cancelBubble = true`)
- * until the returned function puts the event back. What was there is called through and put back as it was, own property or
+ * Calls the handlers of one element for an event, as listeners of that element would be called: each in its own turn, one
+ * that throws is reported and the others still run, and one that stops the event at once (`halted`) is the last.
+ */
+function callHandlers(handlers: readonly Handler[], event: Event, halted: () => boolean) {
+  for (const handler of [...handlers]) {
+    if (halted()) break;
+    try {
+      handler.handle(event);
+    } catch (error) {
+      reportError(error, null);
+    }
+  }
+}
+
+/**
+ * Calls `onStop` when something stops the event (`stopPropagation()`, `stopImmediatePropagation()`, `cancelBubble = true`), with
+ * whether it was the immediate kind, until the returned function puts the event back. What was there is called through and put back as it was, own property or
  * not: a DOM that keeps its own record of stops on the event (the server's) sees them as before.
  */
-function watchStops(event: Event, onStop: () => void): () => void {
+function watchStops(event: Event, onStop: (immediate: boolean) => void): () => void {
   const undo: (() => void)[] = [];
   const own = (name: string) => Object.getOwnPropertyDescriptor(event, name);
   const put = (name: string, descriptor: PropertyDescriptor) => {
@@ -374,7 +394,7 @@ function watchStops(event: Event, onStop: () => void): () => void {
     const inner = event[name];
     put(name, {
       value: () => {
-        onStop();
+        onStop(name === "stopImmediatePropagation");
         inner.call(event);
       },
     });
@@ -384,7 +404,7 @@ function watchStops(event: Event, onStop: () => void): () => void {
   put("cancelBubble", {
     get: () => bubble.get!.call(event),
     set: (value: boolean) => {
-      if (value) onStop();
+      if (value) onStop(false);
       bubble.set!.call(event, value);
     },
   });
@@ -413,7 +433,11 @@ function dispatchDelegated(this: Node, event: Event) {
   // listeners would have heard anyway, nor of the document's parts, which hear what the template did not stop. The stop
   // methods are watched for the length of the walk to tell the two apart.
   let stopped = false;
-  const unwatch = watchStops(event, () => (stopped = true));
+  let immediate = false;
+  const unwatch = watchStops(event, (now) => {
+    stopped = true;
+    if (now) immediate = true;
+  });
   try {
     try {
       for (let i = start; i < end; i++) {
@@ -421,13 +445,11 @@ function dispatchDelegated(this: Node, event: Event) {
         const handlers = node[HANDLERS]?.[event.type];
         if (!handlers?.length) continue;
         Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
-        // Several on one element are as several listeners are: a stop keeps the event from the next element, not from these.
-        for (const handler of [...handlers]) handler.handle(event);
+        // Several on one element are as several listeners are: a stop keeps the event from the next element, not from these
+        // (an immediate one does), and one that throws is reported while the others still run.
+        callHandlers(handlers, event, () => immediate);
         if (stopped) break;
       }
-    } catch (error) {
-      // The rest of the walk is lost, as with any listener that throws, but the document's listeners still hear it.
-      reportError(error, null);
     } finally {
       delete (event as { currentTarget?: unknown }).currentTarget;
       unwatch();
