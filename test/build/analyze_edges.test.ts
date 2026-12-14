@@ -1,6 +1,6 @@
 /** Edge cases of the wiring analysis (src/vite/analyze.ts), run on a Project directly instead of through vite build. */
 import { describe, it, expect, afterAll } from "vitest";
-import { chmodSync, unlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "../../src/vite/analyze.ts";
 import { cleanup, writeProject, type Files } from "./helpers.ts";
@@ -76,6 +76,75 @@ describe("files and tokens", () => {
     expect(project.fileKey("/opt/typescript/lib/lib.es5.d.ts")).toBe("global");
     expect(project.tokenFor("/opt/typescript/lib/lib.es5.d.ts", "Date")).toBe("global#Date");
     expect(project.fileKey(join(root, "lib/util.ts"))).toBe("lib/util");
+  });
+});
+
+describe("the sources it scans", () => {
+  // The app's own filter: files that use the framework, and view models by name.
+  const filter = (file: string, code: string) => code.includes("@earkeep/framework") || file.endsWith("ViewModel.ts");
+
+  it("passes over a folder whose name matches the glob, as a test runner's screenshot folders do", () => {
+    const root = writeProject(base);
+    mkdirSync(join(root, "src/__screenshots__/hello.test.ts"), { recursive: true });
+    for (const config of [options, { ...options, filter }]) {
+      const project = new Project(root, config);
+      expect(project.includes(join(root, "src/__screenshots__/hello.test.ts"))).toBe(false);
+      expect(project.analysis().components.map((c) => c.tag)).toEqual(["x-hello-app"]);
+    }
+  });
+
+  it("scans what the filter takes, and asks it again for a file that changed", () => {
+    const root = writeProject({ ...base, "src/engine.ts": "export class Engine {}" });
+    const asked: string[] = [];
+    const project = new Project(root, {
+      ...options,
+      filter: (file, code) => (asked.push(file.slice(root.length + 1)), filter(file, code)),
+    });
+    expect(project.includes(join(root, "src/engine.ts"))).toBe(false);
+    expect(project.includes(join(root, "src/HelloApp.ts"))).toBe(true);
+    // A scan asks for no file it has asked about at the same modification time.
+    asked.length = 0;
+    project.scan();
+    expect(asked).toEqual([]);
+    // A file the filter now takes comes in; the edit is answered as a move, whatever the modification time says.
+    writeFileSync(
+      join(root, "src/engine.ts"),
+      `import { UIElement } from "@earkeep/framework";\nexport class EngineBadge extends UIElement<{}> {}`,
+    );
+    utimesSync(join(root, "src/engine.ts"), 1, 1);
+    project.scan();
+    expect(project.includes(join(root, "src/engine.ts"))).toBe(true);
+    utimesSync(join(root, "src/engine.ts"), 1, 1);
+    expect(project.changed(join(root, "src/engine.ts"))).toBe(false);
+    writeFileSync(join(root, "src/engine.ts"), "export class Engine {}");
+    utimesSync(join(root, "src/engine.ts"), 1, 1);
+    expect(project.changed(join(root, "src/engine.ts"))).toBe(true);
+    expect(project.includes(join(root, "src/engine.ts"))).toBe(false);
+    // A file outside the glob is no move, nor is a change to one without a filter.
+    expect(project.changed(join(root, "notes.ts"))).toBe(false);
+    expect(new Project(root, options).changed(join(root, "src/engine.ts"))).toBe(false);
+  });
+
+  it("takes a file deleted since the glob matched it out of the sources", () => {
+    const root = writeProject(base);
+    const project = new Project(root, { ...options, filter });
+    unlinkSync(join(root, "src/HelloAppViewModel.ts"));
+    expect(project.changed(join(root, "src/HelloAppViewModel.ts"))).toBe(true);
+    expect(project.includes(join(root, "src/HelloAppViewModel.ts"))).toBe(false);
+  });
+
+  it("forgets the filter's answer for a deleted file, so one written again at the same modification time is asked anew", () => {
+    const root = writeProject(base);
+    const file = join(root, "src/HelloApp.ts");
+    utimesSync(file, 1, 1);
+    const project = new Project(root, { ...options, filter });
+    expect(project.includes(file)).toBe(true);
+    unlinkSync(file);
+    project.scan();
+    writeFileSync(file, "export class HelloApp {}");
+    utimesSync(file, 1, 1);
+    project.scan();
+    expect(project.includes(file)).toBe(false);
   });
 });
 

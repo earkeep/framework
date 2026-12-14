@@ -42,6 +42,7 @@
 <table>
   <tr><th>Option</th><th>Default</th><th>What it does</th></tr>
   <tr><td><code>include</code></td><td><code>"src/**/*.{ts,tsx}"</code></td><td>The source files to scan</td></tr>
+  <tr><td><code>filter</code></td><td>every file <code>include</code> matches</td><td><code>(file, code) =&gt; boolean</code>: which of the files <code>include</code> matches are scanned, by absolute path and text, for sources a glob cannot name (every file that imports the framework). The dev server asks it again for a file added or changed (<a href="#HMR-4">HMR-4</a>)</td></tr>
   <tr><td><code>stories</code></td><td><code>"src/**/*.stories.{ts,tsx}"</code></td><td>The stories files</td></tr>
   <tr><td><code>tagPrefix</code></td><td><code>"x"</code></td><td>Prepended to every tag (<a href="first_element.html#EL-6">EL-6</a>)</td></tr>
   <tr><td><code>serverRender</code></td><td><code>true</code></td><td><code>false</code> leaves hydration out (<a href="ssr.html#SSR-13">SSR-13</a>)</td></tr>
@@ -68,6 +69,7 @@
   <li class="rule" id="HMR-1"><a class="id" href="#HMR-1">HMR-1</a>In the dev server, a module whose runtime exports are all scanned classes (components, ViewModels, models) updates in place: the class already in use gets the new methods, getters, <code>render()</code> and <code>static styles</code>, and every live element renders again. Instances keep their state.</li>
   <li class="rule" id="HMR-2"><a class="id" href="#HMR-2">HMR-2</a>Templates that did not change keep their DOM through a hot update, so a half-typed input survives an edit of a sibling template.</li>
   <li class="rule" id="HMR-3"><a class="id" href="#HMR-3">HMR-3</a>The page reloads instead when an edit changes what live instances cannot pick up: a constructor, a field initializer or a base class; a class with <code>#private</code> members (a method reading <code>this.#x</code> only works on instances of the class that declared it); the wiring (what a view provides, a constructor parameter type, a ViewModel token, props, a tag); a services file; or a source file added or removed.</li>
+  <li class="rule" id="HMR-4"><a class="id" href="#HMR-4">HMR-4</a>The dev server's analysis follows the sources as they change: a file added while it runs is scanned, transformed and registered once <code>include</code> matches it and <code>filter</code> takes it, so a view that now draws a new element and lists its ViewModel in Needs is checked against that element, not against the project as it was at startup, and a deleted file leaves it. An edit that makes <code>filter</code> take a file brings it into the sources, and one that makes <code>filter</code> leave it takes it out; either reloads the page. A folder whose name matches <code>include</code> is no source.</li>
 </ul>
 <details class="impl">
   <summary>Under the hood: patching classes in place</summary>

@@ -30,6 +30,9 @@ import {
 export interface EarkeepOptions {
   /** Source files to scan, default "src/**\/*.{ts,tsx}". */
   include?: string;
+  /** Of the files `include` matches, those to scan, by path (absolute, with forward slashes) and text: for sources a
+   * glob cannot name, such as every file that imports the framework. Asked again when a file is added or changes. */
+  filter?: (file: string, code: string) => boolean;
   /** Stories glob, default "src/**\/*.stories.{ts,tsx}". */
   stories?: string;
   /** Prepended to every tag, default "x". */
@@ -115,6 +118,18 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   /** For deciding between a hot update and a full reload. */
   const shapes = new Map<string, string>();
   let signature: string | null = null;
+  /** Files that came into the sources or left them (added, deleted, or an edit the filter option answers differently
+   * for), until the reload for them: Vite tells watchChange first, which is where the project learns of it, and the
+   * watcher listener or hot update that reloads comes after, when the project no longer knows what the file was. */
+  const moved = new Set<string>();
+  const changed = (p: Project, file: string) => {
+    if (p.changed(file)) moved.add(filePath(file));
+  };
+  const rescan = (p: Project, file: string) => {
+    const was = p.includes(file);
+    p.scan();
+    if (was !== p.includes(file)) moved.add(filePath(file));
+  };
   const gallery =
     options.gallery === false
       ? null
@@ -147,6 +162,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   const get = () =>
     (project ??= new Project(config.root, {
       include: options.include ?? "src/**/*.{ts,tsx}",
+      filter: options.filter,
       stories: options.stories ?? "src/**/*.stories.{ts,tsx}",
       tagPrefix: options.tagPrefix ?? "x",
       mode: config.mode,
@@ -208,9 +224,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       // A source file added or removed: the registry, stories and containers are generated again.
       const sourcesChanged = (file: string) => {
         if (!project || !/\.tsx?$/.test(file) || file.endsWith(".d.ts")) return;
-        const was = project.includes(file);
-        project.scan();
-        if (!was && !project.includes(file)) return;
+        rescan(project, file);
+        if (!moved.delete(filePath(file))) return;
         // A new class can change what every module this plugin transformed registers or loads.
         server.moduleGraph.invalidateAll();
         server.ws.send({ type: "full-reload" });
@@ -362,22 +377,24 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     watchChange(id, change) {
       if (!project) return;
-      if (change.event === "update") project.changed(id);
-      else project.scan();
+      if (change.event === "update") changed(project, id);
+      else rescan(project, id);
     },
 
     async handleHotUpdate(ctx) {
       if (!project) return;
       const file = filePath(ctx.file);
-      project.changed(file);
-      if (!/\.tsx?$/.test(file) || !project.includes(file)) return;
+      changed(project, file);
+      // An edit can bring a file into the sources or take it out, which changes the wiring.
+      const wasMoved = moved.delete(file);
+      if (!/\.tsx?$/.test(file) || !(wasMoved || project.includes(file))) return;
       if (graphRoute) ctx.server.ws.send({ type: "custom", event: GRAPH_EVENT });
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
       const next = wiringSignature(a);
       const before = shapes.get(file);
       const after = classShapes(file, await ctx.read());
-      const structural = next !== signature || (before !== undefined && before !== after);
+      const structural = wasMoved || next !== signature || (before !== undefined && before !== after);
       signature = next;
       if (structural) {
         // Wiring, constructors or fields changed: instances would need to be built again. What this plugin

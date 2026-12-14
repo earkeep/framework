@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { existsSync, readFileSync, globSync } from "node:fs";
+import { existsSync, readFileSync, globSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
 import { analyzeViewModelUse, baseTypeArgument } from "./view_model_use.ts";
@@ -24,6 +24,10 @@ export class Project {
   readonly config: ProjectOptions;
   readonly srcBase: string;
   private files = new Set<string>();
+  /** What `include` matched at the last scan, before the filter. */
+  private candidates = new Set<string>();
+  /** The filter's answer for each file, with the modification time it was given for: a scan asks for every file. */
+  private admitted = new Map<string, { mtime: number; ok: boolean }>();
   private extra = new Set<string>();
   private versions = new Map<string, number>();
   private projectVersion = 0;
@@ -79,11 +83,15 @@ export class Project {
   }
 
   scan() {
-    this.files = new Set(
-      globSync(this.config.include, { cwd: this.root })
-        .map((f) => filePath(this.root, f))
+    this.candidates = new Set(
+      // Files only: a folder can match the glob too (a test runner's `__screenshots__/x.test.ts`).
+      globSync(this.config.include, { cwd: this.root, withFileTypes: true })
+        .filter((d) => !d.isDirectory())
+        .map((d) => filePath(this.root, d.parentPath, d.name))
         .filter((f) => !f.includes("/node_modules/") && /\.tsx?$/.test(f) && !f.endsWith(".d.ts")),
     );
+    this.files = new Set([...this.candidates].filter((f) => this.admits(f)));
+    for (const f of this.admitted.keys()) if (!this.candidates.has(f)) this.admitted.delete(f);
     this.scanEntries();
     this.cached = null;
     this.projectVersion++;
@@ -111,6 +119,19 @@ export class Project {
     }
   }
 
+  /** Whether the `filter` option takes a candidate file; a file gone since the glob matched it is not taken. */
+  private admits(f: string): boolean {
+    const filter = this.config.filter;
+    if (!filter) return true;
+    const mtime = statSync(f, { throwIfNoEntry: false })?.mtimeMs;
+    if (mtime === undefined) return false;
+    const seen = this.admitted.get(f);
+    if (seen?.mtime === mtime) return seen.ok;
+    const ok = filter(f, readFileSync(f, "utf8"));
+    this.admitted.set(f, { mtime, ok });
+    return ok;
+  }
+
   includes(file: string) {
     return this.files.has(filePath(file));
   }
@@ -124,11 +145,19 @@ export class Project {
     this.cached = null;
   }
 
-  changed(file: string) {
+  /** A file changed. Answers whether that brought it into the sources or took it out (the `filter` option). */
+  changed(file: string): boolean {
     const f = filePath(file);
     this.versions.set(f, (this.versions.get(f) ?? 0) + 1);
     this.projectVersion++;
     this.cached = null;
+    if (!this.candidates.has(f)) return false;
+    // Asked again even at the same modification time: two writes within its resolution.
+    this.admitted.delete(f);
+    if (this.admits(f) === this.files.has(f)) return false;
+    if (this.files.has(f)) this.files.delete(f);
+    else this.files.add(f);
+    return true;
   }
 
   program(): ts.Program {

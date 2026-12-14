@@ -54,7 +54,7 @@ model.items = next; model.loading = false;                             // effect
 
 ## When something does not update
 
-1. The class is outside `include`, or comes from `node_modules`: its fields are not observable. Scan it or wrap the state in a scanned class.
+1. The class is outside `include` (or the `filter` option leaves its file out), or comes from `node_modules`: its fields are not observable. Scan it or wrap the state in a scanned class.
 2. The value is read outside any tracking scope, for example in a constructor or a setTimeout callback that copies it. Read it again where it is used.
 3. A `readonly` primitive field was expected to change (RX-4). Drop `readonly`.
 4. A mock the framework never saw (an object inside a mock ViewModel changed by a test) needs `mock({…})` from `@earkeep/framework/testing` (RX-18).

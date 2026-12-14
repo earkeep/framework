@@ -373,6 +373,8 @@ export function composeStories(module: StoriesModule): Record&lt;string, () =&gt
 <h4 id="api-options"><code>earkeep</code> and its options</h4>
 <pre><code>export default function earkeep(options?: {
   include?: string;                 <span class="c">// source files to scan, default "src/**/*.{ts,tsx}"</span>
+  <span class="c">/** Of the files include matches, those to scan, by absolute path and text; asked again for a file added or changed. */</span>
+  filter?: (file: string, code: string) =&gt; boolean;
   stories?: string;                 <span class="c">// glob, default "src/**/*.stories.{ts,tsx}"</span>
   tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
   <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration out of the build. */</span>

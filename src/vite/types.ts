@@ -77,6 +77,9 @@ export interface Analysis {
 
 export interface ProjectOptions {
   include: string;
+  /** Of the files `include` matches, those to scan, by path (absolute, with forward slashes) and text. Asked again when
+   * a file is added or changes, so an edit can bring a file in or take it out. */
+  filter?: (file: string, code: string) => boolean;
   stories: string;
   tagPrefix: string;
   mode: string;
