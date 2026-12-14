@@ -332,6 +332,42 @@ function dispatchToTarget(this: Node, event: Event) {
   }
 }
 
+/**
+ * Calls `onStop` when something stops the event (`stopPropagation()`, `stopImmediatePropagation()`, `cancelBubble = true`)
+ * until the returned function puts the event back. What was there is called through and put back as it was, own property or
+ * not: a DOM that keeps its own record of stops on the event (the server's) sees them as before.
+ */
+function watchStops(event: Event, onStop: () => void): () => void {
+  const undo: (() => void)[] = [];
+  const own = (name: string) => Object.getOwnPropertyDescriptor(event, name);
+  const put = (name: string, descriptor: PropertyDescriptor) => {
+    const before = own(name);
+    Object.defineProperty(event, name, { configurable: true, ...descriptor });
+    undo.push(() =>
+      before ? void Object.defineProperty(event, name, before) : void delete (event as unknown as Record<string, unknown>)[name],
+    );
+  };
+  for (const name of ["stopPropagation", "stopImmediatePropagation"] as const) {
+    const inner = event[name];
+    put(name, {
+      value: () => {
+        onStop();
+        inner.call(event);
+      },
+    });
+  }
+  // `cancelBubble` is an accessor of the prototype, or of the event itself in a DOM that keeps its own record.
+  const bubble = own("cancelBubble") ?? Object.getOwnPropertyDescriptor(Event.prototype, "cancelBubble")!;
+  put("cancelBubble", {
+    get: () => bubble.get!.call(event),
+    set: (value: boolean) => {
+      if (value) onStop();
+      bubble.set!.call(event, value);
+    },
+  });
+  return () => undo.forEach((restore) => restore());
+}
+
 function dispatchDelegated(this: Node, event: Event) {
   const path = event.composedPath();
   const end = path.indexOf(this);
@@ -349,6 +385,12 @@ function dispatchDelegated(this: Node, event: Event) {
   // menu's click-outside) does not run and the others see current values; a part drawn by this event is not called for it.
   const globals = GLOBALS.get(this)?.get(event.type);
   const parts = globals ? [...globals] : [];
+  // Whether a handler of the walk stopped the event. A stop that was there before the walk is a native listener's of the
+  // document (or an ancestor's, added outside the framework): it is no business of the handlers, which the elements' own
+  // listeners would have heard anyway, nor of the document's parts, which hear what the template did not stop. The stop
+  // methods are watched for the length of the walk to tell the two apart.
+  let stopped = false;
+  const unwatch = watchStops(event, () => (stopped = true));
   try {
     try {
       for (let i = start; i < end; i++) {
@@ -357,16 +399,17 @@ function dispatchDelegated(this: Node, event: Event) {
         if (!part) continue;
         Object.defineProperty(event, "currentTarget", { configurable: true, value: node });
         part.handle(event);
-        if (event.cancelBubble) break;
+        if (stopped) break;
       }
     } catch (error) {
       // The rest of the walk is lost, as with any listener that throws, but the document's listeners still hear it.
       reportError(error, null);
     } finally {
       delete (event as { currentTarget?: unknown }).currentTarget;
+      unwatch();
     }
     if (parts.length) flushNow();
-    if (!event.cancelBubble) {
+    if (!stopped) {
       Object.defineProperty(event, "currentTarget", { configurable: true, value: this });
       // As listeners of their own would be: one that throws is reported and the others still hear the event.
       for (const part of parts) {

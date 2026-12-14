@@ -131,6 +131,76 @@ describe(".prevent, .stop and .self", () => {
     }
   });
 
+  it("keeps a native document listener's stop from silencing the @document: listeners or the walk, and tells a template's stop from it", () => {
+    // `auxclick` is delegated by no other test here, so this native listener is on the document before the framework's.
+    const foreign = (e: Event) => e.stopPropagation();
+    document.addEventListener("auxclick", foreign);
+    const el = box();
+    const calls: string[] = [];
+    let stopWith = "";
+    const press = () => {
+      calls.length = 0;
+      el.querySelector("button")!.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true }));
+      return [...calls];
+    };
+    render(
+      html`<div @auxclick=${() => calls.push("outer")}>
+        <button
+          @auxclick=${(e: Event) => {
+            calls.push("button");
+            if (stopWith === "read") calls.push(`read:${typeof e.cancelBubble}`);
+            if (stopWith === "method") e.stopPropagation();
+            if (stopWith === "immediate") e.stopImmediatePropagation();
+            if (stopWith === "bubble") {
+              // Writing false is no stop.
+              e.cancelBubble = false;
+              e.cancelBubble = true;
+            }
+          }}
+        >
+          x
+        </button>
+      </div>
+      <p @document:auxclick=${() => calls.push("document")}></p>`,
+      el,
+      options,
+    );
+    // Stopped before the walk by a listener outside the framework: the walk and the document's part still run.
+    expect(press()).toEqual(["button", "outer", "document"]);
+    // The watched cancelBubble still reads as the event's own does.
+    stopWith = "read";
+    expect(press()).toEqual(["button", "read:boolean", "outer", "document"]);
+    // A stop in the walk, written any way, still silences what is above it and the document's parts, a native stop or not.
+    // (Setting cancelBubble needs a setter, which happy-dom's events lack.)
+    for (stopWith of inBrowser ? ["method", "immediate", "bubble"] : ["method", "immediate"]) expect(press()).toEqual(["button"]);
+    stopWith = "";
+    // The methods are the event's own again after the walk.
+    const event = new MouseEvent("auxclick", { bubbles: true, cancelable: true });
+    el.querySelector("button")!.dispatchEvent(event);
+    expect(["stopPropagation", "stopImmediatePropagation", "cancelBubble"].filter((name) => Object.hasOwn(event, name))).toEqual([]);
+    // An event that keeps its own record of stops (the server DOM's) is called through and put back as it was.
+    const seen: string[] = [];
+    const record = new MouseEvent("auxclick", { bubbles: true, cancelable: true });
+    const stopOwn = function (this: Event) {
+      seen.push("own");
+      Event.prototype.stopPropagation.call(this);
+    };
+    let flag = false;
+    Object.defineProperty(record, "stopPropagation", { configurable: true, value: stopOwn });
+    Object.defineProperty(record, "cancelBubble", { configurable: true, get: () => flag, set: (v: boolean) => (flag = v) });
+    stopWith = "method";
+    calls.length = 0;
+    el.querySelector("button")!.dispatchEvent(record);
+    expect(seen).toEqual(["own", "own"]); // the native listener's stop, then the walk's
+    expect(calls).toEqual(["button"]);
+    expect(Object.getOwnPropertyDescriptor(record, "stopPropagation")!.value).toBe(stopOwn);
+    expect(Object.getOwnPropertyDescriptor(record, "cancelBubble")!.get!()).toBe(false);
+    stopWith = "";
+    document.removeEventListener("auxclick", foreign);
+    unrender(el);
+    el.remove();
+  });
+
   it("reports a @document: listener that throws and still calls the others, and none drawn by the event itself", () => {
     const el = box();
     const calls: string[] = [];
