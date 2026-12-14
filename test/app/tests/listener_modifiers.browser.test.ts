@@ -226,15 +226,82 @@ describe(".prevent, .stop and .self", () => {
     expect(seen).toEqual(["click"]);
   });
 
-  it("refuses a listener with no event name, and modifiers in a spread's key", () => {
+  it("takes a spread's listener with modifiers, as a listener written on the tag", () => {
+    const el = box();
+    const calls: string[] = [];
+    let on = true;
+    const view = () =>
+      html`<div ${spread({
+        "@click.self": () => calls.push("self"),
+        "@click.stop.prevent": (e: Event) => calls.push(`stop:${e.defaultPrevented}`),
+        "@pointerdown.capture": (e: Event) => calls.push(`capture:${e.eventPhase}`),
+        "@wheel.passive": { handleEvent: () => calls.push("passive") },
+        "@my.event": () => calls.push("dotted"),
+        ...(on ? { "@keydown.stop": () => calls.push("keydown") } : {}),
+      })}><b>x</b></div>`;
+    render(view(), el, options);
+    const div = el.querySelector("div")!;
+    const outer: string[] = [];
+    el.addEventListener("click", () => outer.push("outer"));
+    // A click on the child: .self skips its listener, .stop.prevent runs, and the stop keeps it from the parent.
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    div.querySelector("b")!.dispatchEvent(click);
+    expect(calls).toEqual(["stop:true"]);
+    expect(click.defaultPrevented).toBe(true);
+    expect(outer).toEqual([]);
+    // On the element itself .self runs too.
+    div.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(calls).toEqual(["stop:true", "self", "stop:true"]);
+    calls.length = 0;
+    // Capture is the listener's own option: it runs while capturing, before a listener on the child.
+    div.querySelector("b")!.addEventListener("pointerdown", () => calls.push("child"));
+    div.querySelector("b")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(calls).toEqual(["capture:1", "child"]);
+    div.dispatchEvent(new Event("wheel"));
+    div.dispatchEvent(new Event("my.event"));
+    div.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+    expect(calls).toEqual(["capture:1", "child", "passive", "dotted", "keydown"]);
+    // A record without a key takes its listener off, with the options it was added with.
+    calls.length = 0;
+    on = false;
+    render(view(), el, options);
+    div.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+    div.querySelector("b")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(calls).toEqual(["capture:1", "child"]);
+    // Taking the part off the page takes the capturing listener off with it.
+    unrender(el);
+    calls.length = 0;
+    div.querySelector("b")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(calls).toEqual(["child"]);
+  });
+
+  it("refuses a spread's unknown modifier, as a tag's, and keeps listeners of one type with other modifiers apart", () => {
+    const el = box();
+    expect(() => render(html`<a ${spread({ "@click.stop.enter": () => {} })}>x</a>`, el, options)).toThrow(
+      /"\.enter" is no listener modifier/,
+    );
+    expect(() => render(html`<a ${spread({ "@document:click.stop": () => {} })}>x</a>`, el, options)).toThrow(
+      /bind a listener of the document on the tag/,
+    );
+    expect(() => render(html`<a ${spread({ "@window:resize.passive": () => {} })}>x</a>`, el, options)).toThrow(/of the window on the tag/);
+    const calls: string[] = [];
+    let record: Record<string, () => void> = { "@click": () => calls.push("plain"), "@click.capture": () => calls.push("capture") };
+    const view = () => html`<a ${spread(record)}>x</a>`;
+    render(view(), el, options);
+    el.querySelector("a")!.click();
+    expect(calls).toEqual(["capture", "plain"]);
+    record = { "@click": () => calls.push("plain2") };
+    render(view(), el, options);
+    calls.length = 0;
+    el.querySelector("a")!.click();
+    expect(calls).toEqual(["plain2"]);
+  });
+
+  it("refuses a listener with no event name", () => {
     expect(() => splitModifiers("@.prevent")).toThrow(/needs an event name/);
     expect(() => splitModifiers("@document:.stop")).toThrow(/needs an event name/);
     expect(() => scan(["<a @.prevent=", "></a>"])).toThrow(/needs an event name/);
     expect(() => splitModifiers("$prevent", "$")).toThrow(/needs an event name/);
-    const el = box();
-    expect(() => render(html`<a ${spread({ "@click.prevent": () => {} })}>x</a>`, el, options)).toThrow(/takes no modifiers/);
-    // A record's listener without modifiers, and an event name with a dot that is no modifier, are as they were.
-    render(html`<a ${spread({ "@click": () => {}, "@my.event": () => {} })}>x</a>`, el, options);
   });
 
   it("does nothing once a handler becomes null, modifiers included", () => {

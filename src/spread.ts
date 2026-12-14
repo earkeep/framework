@@ -10,7 +10,7 @@
 
 import { attributeText, isMapped } from "./attrs.ts";
 import { flushNow } from "./scheduler.ts";
-import { MODIFIERS } from "./scan.ts";
+import { MODIFIERS, splitModifiers, type Modifier } from "./scan.ts";
 
 /** What a spread may hold. */
 export type SpreadProps = Readonly<Record<string, unknown>>;
@@ -58,6 +58,8 @@ interface Planned {
   kind: Kind;
   value: unknown;
   text: string;
+  /** A listener's modifiers (`@click.prevent`), whose `name` is then the event's. */
+  mods: readonly Modifier[];
 }
 
 /** What a property was before a spread first wrote it: nothing to put back (null) for a prop the component keeps, which is
@@ -68,7 +70,8 @@ type PropBefore = { present: boolean; value: unknown; attribute: string | null }
 export class SpreadState {
   /** By key as written: what it did and the last value it wrote (not for listeners). */
   private applied = new Map<string, { kind: Kind; last: unknown }>();
-  private listeners = new Map<string, { handler: unknown; fn: (e: Event) => void }>();
+  /** By key as written (`@click.capture`): one type may have several, with other modifiers. */
+  private listeners = new Map<string, { handler: unknown; fn: (e: Event) => void; type: string; options?: AddEventListenerOptions }>();
   /** By attribute name: its text before a key first wrote it (null: it had none), put back when no key holds it. */
   private attributes = new Map<string, string | null>();
   /** By property name: what it was before a key first wrote it. */
@@ -100,9 +103,9 @@ export class SpreadState {
     // it put back is not taken for what a key of this record found.
     const wanted = new Map(planned.map((p) => [p.key, p.kind]));
     for (const [key, { kind }] of [...this.applied]) if (wanted.get(key) !== kind) this.release(key);
-    for (const type of [...this.listeners.keys()]) if (wanted.get(`@${type}`) !== "event") this.unlisten(type);
+    for (const key of [...this.listeners.keys()]) if (wanted.get(key) !== "event") this.unlisten(key);
     for (const p of planned) {
-      if (p.kind === "event") this.listen(p.name, p.value);
+      if (p.kind === "event") this.listen(p.key, p.name, p.mods, p.value);
       else if (p.kind === "prop") this.prop(p.key, p.name, p.value);
       else if (p.kind === "bool") this.bool(p.key, p.name, p.value);
       else this.attr(p.key, p.text);
@@ -112,13 +115,21 @@ export class SpreadState {
   /** What an entry does, or null when it does nothing (a later binding has the name, a value that is no handler, an
    * attribute with no text). */
   private classify(key: string, value: unknown): Planned | null {
-    const name = bare(key);
-    const entry = (kind: Kind, text = ""): Planned => ({ key, name, kind, value, text });
-    if (key[0] === "@") {
-      // Modifiers are the template's: a record's `@click.prevent` would listen for an event of that name.
-      if (new RegExp(`\\.(${MODIFIERS.join("|")})(\\.|$)`).test(key)) {
-        throw new Error(`${key}: a spread's listener takes no modifiers; bind it on the tag, @name.modifier=\${fn}.`);
+    let name = bare(key);
+    let mods: readonly Modifier[] = [];
+    if (key[0] === "@" && new RegExp(`\\.(${MODIFIERS.join("|")})(\\.|$)`).test(key)) {
+      // The template's own modifiers (TPL-27), checked as it checks them; an event name with a dot that is none is as it was.
+      const split = splitModifiers(key);
+      if (/^@(document|window):/.test(key)) {
+        throw new Error(
+          `${key}: a spread's listener is on its element; bind a listener of the ${split.name.slice(1, key.indexOf(":"))} on the tag.`,
+        );
       }
+      name = split.name.slice(1);
+      mods = split.mods;
+    }
+    const entry = (kind: Kind, text = ""): Planned => ({ key, name, kind, value, text, mods });
+    if (key[0] === "@") {
       // A later binding wins over a name, but not over a listener: both run, as two listeners do.
       return typeof value === "function" || (isMapped(value) && "handleEvent" in (value as object)) ? entry("event") : null;
     }
@@ -133,15 +144,28 @@ export class SpreadState {
     return text === null || (mapped && text === "") ? null : entry("attr", text);
   }
 
-  private listen(type: string, handler: unknown) {
-    const have = this.listeners.get(type);
+  private listen(key: string, type: string, mods: readonly Modifier[], handler: unknown) {
+    const have = this.listeners.get(key);
     if (have) have.handler = handler;
     else {
       const entry = {
         handler,
+        type,
+        // Capture and passive are options of the listener; one that may prevent is not passive, as a part's is. A spread's
+        // listener is never delegated, so they leave nothing out.
+        options:
+          mods.includes("capture") || mods.includes("passive") || mods.includes("prevent")
+            ? {
+                capture: mods.includes("capture"),
+                passive: mods.includes("passive") ? true : mods.includes("prevent") ? false : undefined,
+              }
+            : undefined,
         fn: (e: Event) => {
           try {
             const h = entry.handler as ((e: Event) => void) | { handleEvent(e: Event): void };
+            if (mods.includes("self") && e.target !== e.currentTarget) return;
+            if (mods.includes("prevent")) e.preventDefault();
+            if (mods.includes("stop")) e.stopPropagation();
             if (typeof h === "function") h.call(this.host, e);
             else h.handleEvent(e);
           } finally {
@@ -149,14 +173,15 @@ export class SpreadState {
           }
         },
       };
-      this.listeners.set(type, entry);
-      this.el.addEventListener(type, entry.fn);
+      this.listeners.set(key, entry);
+      this.el.addEventListener(type, entry.fn, entry.options);
     }
   }
 
-  private unlisten(type: string) {
-    this.el.removeEventListener(type, this.listeners.get(type)!.fn);
-    this.listeners.delete(type);
+  private unlisten(key: string) {
+    const { type, fn, options } = this.listeners.get(key)!;
+    this.el.removeEventListener(type, fn, options);
+    this.listeners.delete(key);
   }
 
   private prop(key: string, name: string, value: unknown) {
@@ -220,7 +245,7 @@ export class SpreadState {
   }
 
   dispose() {
-    for (const [type, { fn }] of this.listeners) this.el.removeEventListener(type, fn);
+    for (const { type, fn, options } of this.listeners.values()) this.el.removeEventListener(type, fn, options);
     this.listeners.clear();
   }
 }
