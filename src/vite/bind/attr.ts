@@ -83,7 +83,7 @@ function rowOf(tag: string, el: PlannedElement, node: ts.Node, env: BindEnv): Ro
 function propertiesOf(row: Row): { key: string; owned: string[] } {
   switch (row.kind) {
     case "number":
-      return { key: "value", owned: ["value", "valueasnumber"] };
+      return { key: "valueAsNumber", owned: ["value", "valueasnumber"] };
     case "date":
       return { key: "value", owned: ["value", "valueasdate"] };
     case "checkbox":
@@ -259,7 +259,7 @@ export function lowerBinds(
           other[3]
             .slice(SPREAD.length)
             .split(" ")
-            .map((word) => (word === "bind" ? lowered.key.toLowerCase() : word))
+            .map((word) => (word === "bind" ? lowered.owned.join(" ") : word))
             .join(" ");
       }
     }
@@ -286,7 +286,7 @@ function lowerOne(
   env: BindEnv,
   tag: string,
   el: PlannedElement,
-): { names: string[]; values: BindValue[]; key: string } {
+): { names: string[]; values: BindValue[]; key: string; owned: string[] } {
   // BLD-12: once (the scanner refuses a second), and not before a spread, which would write the same property over it.
   const at = el.bound.indexOf("bind");
   if (el.bound.slice(at + 1).some((n) => n.startsWith(SPREAD)))
@@ -329,7 +329,7 @@ function lowerOne(
   const P = text;
   const read = (code: string): BindValue => ({ code: `() => (${code})`, lazy: true });
   const listener = (code: string): BindValue => ({ code: `(__e) => { ${code} }`, lazy: false });
-  const lower = (names: string[], values: BindValue[]) => ({ names, values, key });
+  const lower = (names: string[], values: BindValue[]) => ({ names, values, key, owned });
 
   switch (row.kind) {
     case "text":
@@ -346,9 +346,11 @@ function lowerOne(
     case "number":
       need(() => typing!.number(), "number or number | null");
       return lower(
-        [".value", "@input"],
+        // The number is set as a number, and only when the field does not already hold it: "1." and "1e3" are what the
+        // user is in the middle of writing, and the model that follows them must not rewrite them.
+        [".valueAsNumber", "@input"],
         [
-          read(`String(${P} ?? "")`),
+          read(`${P} ?? NaN`),
           listener(`const __n = __e.currentTarget.valueAsNumber; if (__n === __n) ${P} = __n;${nullable ? ` else ${P} = null;` : ""}`),
         ],
       );
@@ -441,8 +443,9 @@ function lowerOne(
       }
       return lower(
         [".value", "@input"],
-        // The event of the element itself: an input of something inside it, which bubbles up, is none of its value.
-        [read(P), listener(`if (__e.target === __e.currentTarget) ${P} = __e.detail;`)],
+        // The event the element declared: an input of something inside it that bubbles up is none of its value, and a
+        // native one an element with a shadow root lets through reaches its host retargeted, as an InputEvent, not a CustomEvent.
+        [read(P), listener(`if (__e instanceof CustomEvent && __e.target === __e.currentTarget) ${P} = __e.detail;`)],
       );
     }
   }

@@ -473,7 +473,7 @@ function dispatchDelegated(this: Node, event: Event) {
   }
 }
 
-const LIVE = new Set(["value", "checked", "selected"]);
+const LIVE = new Set(["value", "checked", "selected", "valueAsNumber"]);
 
 const UNSET = Symbol("unset");
 
@@ -496,6 +496,8 @@ class AttrPart implements Observer {
   /** Where a `@document:`/`@window:` listener is, to take it off. */
   private globalTarget: EventTarget | null = null;
   private kind: "attr" | "prop" | "bool" | "event" | "global" | "ref" | "spread" | "choices";
+  /** What watches a select's options, made with its first choice. */
+  private watching: MutationObserver | null = null;
   /** A spread's hold on its element, made on its first value. */
   private spreading: SpreadState | null = null;
   private key: string;
@@ -572,12 +574,11 @@ class AttrPart implements Observer {
       case "prop": {
         const target = this.el as unknown as Record<string, unknown>;
         if (LIVE.has(this.key)) {
-          if (target[this.key] !== value) setProperty(this.el, this.key, value);
-          // A select takes the option its value names, and a select drawn in one pass has none yet when its attributes are set:
-          // the choice is made again once the options are there.
-          if (this.key === "value" && this.el.localName === "select" && target.value !== value) {
-            queueMicrotask(() => setProperty(this.el, "value", this.last));
-          }
+          // Object.is: an empty number field holds NaN, which is the value of a model without a number.
+          if (!Object.is(target[this.key], value)) setProperty(this.el, this.key, value);
+          // A select takes the option its value names, and has none yet when it is drawn before its options (a list
+          // that fills later): the choice is made again whenever its options change.
+          if (this.key === "value" && this.el.localName === "select") this.follow(() => setProperty(this.el, "value", this.last));
         } else if (!Object.is(this.last, value)) {
           setProperty(this.el, this.key, value);
         }
@@ -589,11 +590,11 @@ class AttrPart implements Observer {
         // The server's select keeps the choice and marks its options when the page is written.
         if (!(this.el as HTMLSelectElement).options) return setProperty(this.el, "selectedValues", chosen);
         const apply = () => {
-          for (const option of (this.el as HTMLSelectElement).options) option.selected = chosen.includes(option.value);
+          for (const option of (this.el as HTMLSelectElement).options) option.selected = (this.last as string[]).includes(option.value);
         };
+        this.last = chosen;
         apply();
-        this.last = value;
-        queueMicrotask(() => apply());
+        this.follow(apply);
         return;
       }
       case "spread":
@@ -749,8 +750,16 @@ class AttrPart implements Observer {
     return out;
   }
 
+  /** Calls `again` whenever the options of the select change, so a choice made before they were there is made again. */
+  private follow(again: () => void) {
+    if (this.watching || typeof MutationObserver === "undefined") return;
+    this.watching = new MutationObserver(again);
+    this.watching.observe(this.el, { childList: true, subtree: true });
+  }
+
   dispose() {
     this.unbind();
+    this.watching?.disconnect();
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
     // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
     // One on the document or the window outlives that DOM, so it goes.

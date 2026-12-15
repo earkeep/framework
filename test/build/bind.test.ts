@@ -147,9 +147,10 @@ describe("a text field", () => {
 });
 
 describe("a number", () => {
-  it("reads the number as text and writes valueAsNumber, null when empty and the path allows it", async () => {
+  it("reads and writes valueAsNumber, null when empty and the path allows it", async () => {
     const code = await built(project({ body: 'html`<input type="number" bind=${vm.every}>`', vm: "every: number | null;" }));
-    expect(values(code)).toContain('() => String(vm.every ?? "")');
+    expect(template(code)).toContain('".valueAsNumber"');
+    expect(values(code)).toContain("() => vm.every ?? NaN");
     expect(values(code)).toContain("if (__n === __n) vm.every = __n; else vm.every = null;");
   });
 
@@ -253,7 +254,7 @@ describe("a custom element", () => {
   it("binds its value prop and its input event, whose detail is the value", async () => {
     const code = await built(project({ body: "html`<x-field bind=${vm.draft} type=url></x-field>`", vm: "draft: string;" }));
     expect(template(code)).toMatch(/\.value[\s\S]*@input/);
-    expect(values(code)).toContain("if (__e.target === __e.currentTarget) vm.draft = __e.detail;");
+    expect(values(code)).toContain("if (__e instanceof CustomEvent && __e.target === __e.currentTarget) vm.draft = __e.detail;");
   });
 
   it("is the same in JSX, by tag and by class", async () => {

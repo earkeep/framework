@@ -1016,6 +1016,25 @@ export class HTMLInputElement extends HTMLElement {
   set checked(value: boolean) {
     this.toggleAttribute("checked", !!value);
   }
+
+  get valueAsNumber(): number {
+    return this.value === "" ? NaN : Number(this.value);
+  }
+
+  set valueAsNumber(value: number) {
+    this.value = Number.isNaN(value) ? "" : String(value);
+  }
+
+  get valueAsDate(): Date | null {
+    return this.value === "" ? null : new Date(this.value);
+  }
+
+  /** The text the control's type writes a date as: `2026-12-15`, `07:30`, `2026-12`. */
+  set valueAsDate(value: Date | null) {
+    const iso = value === null || Number.isNaN(value.getTime()) ? "" : value.toISOString();
+    const type = this.getAttribute("type");
+    this.value = type === "time" ? iso.slice(11, 16) : type === "month" ? iso.slice(0, 7) : iso.slice(0, 10);
+  }
 }
 
 export class HTMLTextAreaElement extends HTMLElement {

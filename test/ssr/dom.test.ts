@@ -687,6 +687,33 @@ describe("form controls on the server", () => {
     return { body, get: (id: string) => body.querySelector(`#${id}`) as never as Record<string, unknown> & Element };
   };
 
+  it("write a number or a date as the text of the control's type, and read them back", () => {
+    const { get } = controls();
+    const input = get("i");
+    expect(input.valueAsNumber).toBeNaN();
+    expect(input.valueAsDate).toBeNull();
+    input.valueAsNumber = 2.5;
+    expect(input.value).toBe("2.5");
+    expect(input.valueAsNumber).toBe(2.5);
+    input.valueAsNumber = NaN;
+    expect(input.hasAttribute("value")).toBe(false);
+    const day = new Date(Date.UTC(2026, 11, 15, 7, 30));
+    input.valueAsDate = day;
+    expect(input.value).toBe("2026-12-15");
+    expect(input.valueAsDate).toEqual(new Date("2026-12-15"));
+    input.setAttribute("type", "time");
+    input.valueAsDate = day;
+    expect(input.value).toBe("07:30");
+    input.setAttribute("type", "month");
+    input.valueAsDate = day;
+    expect(input.value).toBe("2026-12");
+    input.valueAsDate = new Date(NaN);
+    expect(input.hasAttribute("value")).toBe(false);
+    input.valueAsDate = day;
+    input.valueAsDate = null;
+    expect(input.hasAttribute("value")).toBe(false);
+  });
+
   it("draw value, checked and open as the attributes the browser starts from", () => {
     const { get } = controls();
     const input = get("i");

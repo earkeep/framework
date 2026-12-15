@@ -4,6 +4,7 @@ export interface BoundFormViewModel {
   text: string;
   area: string;
   amount: number | null;
+  day: Date | null;
   flag: boolean;
   days: string[];
   kind: string;
@@ -20,6 +21,7 @@ export class BoundForm extends ViewElement<BoundFormViewModel> {
       <input id="text" bind=${vm.text} />
       <textarea id="area" bind=${vm.area}></textarea>
       <input id="amount" type="number" bind=${vm.amount} />
+      <input id="day" type="date" bind=${vm.day} />
       <input id="flag" type="checkbox" bind=${vm.flag} />
       <input id="mon" type="checkbox" value="mon" bind=${vm.days} />
       <input id="daily" type="radio" value="daily" bind=${vm.kind} />

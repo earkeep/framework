@@ -14,6 +14,7 @@ async function render(model: Partial<BoundFormViewModel>) {
     text: "",
     area: "",
     amount: null,
+    day: null,
     flag: false,
     days: [],
     kind: "",
@@ -44,6 +45,7 @@ describe("a bound view in a server render", () => {
       text: "a<b",
       area: "notes",
       amount: 3,
+      day: new Date(Date.UTC(2026, 11, 15)),
       flag: true,
       days: ["mon"],
       kind: "daily",
@@ -54,6 +56,7 @@ describe("a bound view in a server render", () => {
     expect(html).toContain('<input id="text" value="a<b">');
     expect(html).toContain('<textarea id="area">notes</textarea>');
     expect(html).toContain('<input id="amount" type="number" value="3">');
+    expect(html).toContain('<input id="day" type="date" value="2026-12-15">');
     expect(html).toContain('<input id="flag" type="checkbox" checked>');
     expect(html).toContain('<input id="mon" type="checkbox" value="mon" checked>');
     expect(html).toContain('<input id="daily" type="radio" value="daily" checked>');
@@ -66,6 +69,8 @@ describe("a bound view in a server render", () => {
     const html = await render({});
     expect(html).toContain('<input id="text">');
     expect(html).toContain('<textarea id="area"></textarea>');
+    expect(html).toContain('<input id="amount" type="number">');
+    expect(html).toContain('<input id="day" type="date">');
     expect(html).toContain('<input id="flag" type="checkbox">');
     expect(html).toContain('<option value="a">a</option><option value="b">b</option>');
     expect(html).toContain('<details id="more"></details>');

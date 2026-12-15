@@ -25,6 +25,7 @@ function drawn(over: Partial<BindHostViewModel> = {}) {
     tags: [],
     open: false,
     name: "",
+    nick: "",
     typed: vi.fn(),
     ...over,
   });
@@ -241,5 +242,66 @@ describe("details and a custom element", () => {
     // An input of something inside the element, which reaches it, is none of its value.
     inner.dispatchEvent(new CustomEvent("input", { bubbles: true, detail: "ignored" }));
     expect(vm.name).toBe("bob");
+  });
+});
+
+describe("a select whose options arrive later", () => {
+  it("keeps the choice the model holds when the options fill in", async () => {
+    const { vm, $ } = drawn({ options: [], mode: "c" });
+    await settle();
+    (vm as { options: readonly string[] }).options = ["a", "b", "c"];
+    await settle();
+    expect($<HTMLSelectElement>("mode").value).toBe("c");
+    (vm as { options: readonly string[] }).options = ["c", "d"];
+    await settle();
+    expect($<HTMLSelectElement>("mode").value).toBe("c");
+  });
+
+  it.skipIf(!inBrowser)("keeps the choices of a select multiple when the options fill in", async () => {
+    const { vm, $ } = drawn({ options: [], tags: ["b", "c"] });
+    await settle();
+    (vm as { options: readonly string[] }).options = ["a", "b", "c"];
+    await settle();
+    expect([...$<HTMLSelectElement>("late").selectedOptions].map((o) => o.value)).toEqual(["b", "c"]);
+  });
+});
+
+describe("an element with a shadow root", () => {
+  it("takes only the input event the element sends, not the native one that crosses its boundary", async () => {
+    const { vm, $ } = drawn({ nick: "ann" });
+    await settle();
+    const host = $<HTMLElement>("shadow");
+    const inner = host.shadowRoot!.querySelector<HTMLInputElement>(".inner")!;
+    expect(inner.value).toBe("ann");
+    inner.value = "bob";
+    inner.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+    expect(vm.nick).toBe("ann");
+    inner.dispatchEvent(new Event("change"));
+    expect(vm.nick).toBe("bob");
+  });
+});
+
+describe.skipIf(!inBrowser)("a number typed in a real field", () => {
+  it("keeps what the user types on the way to a number: 1., 1.05, 1e3", async () => {
+    const { userEvent } = await import("vitest/browser");
+    const { vm, $ } = drawn({ amount: null });
+    await settle();
+    const field = $<HTMLInputElement>("amount");
+    await userEvent.click(field);
+    await userEvent.keyboard("1.05");
+    await settle();
+    expect(field.value).toBe("1.05");
+    expect(vm.amount).toBe(1.05);
+    await userEvent.clear(field);
+    await userEvent.keyboard("1e3");
+    await settle();
+    expect(field.value).toBe("1e3");
+    expect(vm.amount).toBe(1000);
+    vm.amount = 5;
+    await settle();
+    expect(field.value).toBe("5");
+    vm.amount = null;
+    await settle();
+    expect(field.value).toBe("");
   });
 });
