@@ -131,7 +131,7 @@ describe("a .tsx file", () => {
     expect(out).toContain("@document:keydown");
   });
 
-  it("lowers the modifiers after a $ to the template's dotted ones, and fails the build for a bad one (BLD-7)", async () => {
+  it("lowers the modifiers after a $ to the template's dotted ones, and fails the build for a bad one (BLD-7, TPL-27)", async () => {
     const root = project(
       `<form on:submit$prevent={vm.go} document:pointerdown$capture={vm.go} on:click$stop$self={vm.go}></form>`,
       {},

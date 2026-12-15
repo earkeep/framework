@@ -9,6 +9,7 @@
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { ruleElements } from "./rule_elements.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -73,7 +74,9 @@ export function checkRuleTests(options: RuleTestsOptions = {}): string[] {
 
   const rules = new Set<string>();
   for (const page of readdirSync(docs).filter((f) => f.endsWith(".html"))) {
-    for (const m of readFileSync(docs + page, "utf8").matchAll(/<(?:p|li) class="rule" id="([A-Z]+-\d+)"/g)) rules.add(m[1]);
+    const found = ruleElements(readFileSync(docs + page, "utf8"), page);
+    problems.push(...found.problems);
+    for (const { id } of found.rules) rules.add(id);
   }
   const families = new Set([...rules].map((id) => id.split("-")[0]));
 

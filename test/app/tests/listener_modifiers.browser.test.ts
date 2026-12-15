@@ -69,7 +69,7 @@ describe("reading modifiers (TPL-27)", () => {
   });
 });
 
-describe(".prevent, .stop and .self", () => {
+describe(".prevent, .stop and .self (TPL-27)", () => {
   it("calls preventDefault() before the handler, on a delegated and on a direct listener", () => {
     const el = box();
     const seen: boolean[] = [];
@@ -563,7 +563,7 @@ describe(".prevent, .stop and .self", () => {
   });
 });
 
-describe(".capture and .passive", () => {
+describe(".capture and .passive (TPL-27)", () => {
   it("listens in the capture phase: before a descendant's own listener, and a part with it is not delegated", () => {
     const el = box();
     const calls: string[] = [];

@@ -115,7 +115,7 @@ describe.skipIf(!inBrowser)("the bootstrap resolves each host as its script arri
   });
 });
 
-describe.skipIf(!inBrowser)("what the bootstrap leaves alone, and what makes a host stale", () => {
+describe.skipIf(!inBrowser)("what the bootstrap leaves alone, and what makes a host stale (SSR-29)", () => {
   it("11. an element injected before the host's script is parsed makes that host stale, and only that host", async () => {
     const page = await parsing();
     await page.write(`<ek-hello><p>Ada</p>`);

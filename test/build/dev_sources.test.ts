@@ -56,6 +56,29 @@ describe("sources the dev server scans (HMR-4)", () => {
     }
   });
 
+  it("takes a folder whose name matches include for no source", async () => {
+    const root = realpathSync(writeProject({ ...files, "src/legacy.ts/notes.txt": "not code" }));
+    const dev = await startDev(root, options);
+    try {
+      expect((await registry(dev.url)).status).toBe(200);
+      writeFile(root, "src/other.ts/readme.txt", "also not code");
+      // Later files are still scanned: the folders did not stop the scan, nor were they read as files.
+      writeFile(
+        root,
+        "src/engine.ts",
+        `import { UIElement, html } from "@earkeep/framework";
+export class EngineBadge extends UIElement<{}> { render() { return html\`<b>engine</b>\`; } }`,
+      );
+      await expect.poll(async () => (await registry(dev.url)).text, { timeout: 15_000 }).toContain("EngineBadge");
+      const after = await registry(dev.url);
+      expect(after.status).toBe(200);
+      expect(after.text).not.toContain("legacy.ts");
+      expect(after.text).not.toContain("other.ts");
+    } finally {
+      await dev.close();
+    }
+  });
+
   it("scans a view added after it started, which an existing view now draws and needs", async () => {
     const root = realpathSync(writeProject(files));
     const dev = await startDev(root, options);

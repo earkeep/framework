@@ -3,7 +3,7 @@ import { serverState, STATE_ID } from "../../../src/server_render.ts";
 
 afterEach(() => document.querySelectorAll(`script[id^="${STATE_ID}"]`).forEach((s) => s.remove()));
 
-describe("state from the server render", () => {
+describe("state from the server render (SSR-32)", () => {
   it("is null when the state script is not valid JSON", () => {
     const script = document.createElement("script");
     script.type = "application/json";

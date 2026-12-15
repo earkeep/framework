@@ -2,6 +2,7 @@
 // id. `node docs/spec_index.ts` rewrites the index; `--check` exits 1 when it is out of date or an id is used twice.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { ruleElements } from "./rule_elements.ts";
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const pages = [
@@ -63,8 +64,9 @@ const rules: Rule[] = [];
 const problems: string[] = [];
 for (const page of pages) {
   const html = readFileSync(dir + page, "utf8");
-  for (const m of html.matchAll(/<(p|li) class="rule" id="([A-Z]+-\d+)">([\s\S]*?)<\/\1>/g)) {
-    const [, , id, body] = m;
+  const found = ruleElements(html, page);
+  problems.push(...found.problems);
+  for (const { id, body } of found.rules) {
     const seen = rules.find((r) => r.id === id);
     if (seen) problems.push(`${id} is used on ${seen.page} and ${page}`);
     if (!families[id.split("-")[0]]) problems.push(`${id} on ${page} has no family in spec_index.ts`);

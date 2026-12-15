@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { checkSkills } from "../../docs/skills_check.ts";
+import { ruleElements } from "../../docs/rule_elements.ts";
 import { checkRuleTests } from "../../docs/rule_tests_check.ts";
 
 describe("the docs", () => {
@@ -28,13 +29,13 @@ describe("the rule tests check", () => {
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
   /** A docs folder with rules EL-1, EL-2, EL-3 and a test folder holding the given files. */
-  const fixture = (tests: Record<string, string>, exempt: Record<string, string> = {}) => {
+  const fixture = (tests: Record<string, string>, exempt: Record<string, string> = {}, page?: string) => {
     const dir = mkdtempSync(tmpdir() + "/rule-tests-");
     dirs.push(dir);
     mkdirSync(dir + "/docs");
     mkdirSync(dir + "/test");
     const rule = (id: string) => `<p class="rule" id="${id}"><a class="id" href="#${id}">${id}</a>text</p>`;
-    writeFileSync(dir + "/docs/page.html", `${rule("EL-1")}\n<li class="rule" id="EL-2">x</li>\n${rule("EL-3")}`);
+    writeFileSync(dir + "/docs/page.html", page ?? `${rule("EL-1")}\n<li class="rule" id="EL-2">x</li>\n${rule("EL-3")}`);
     writeFileSync(dir + "/docs/notes.txt", "EL-9");
     for (const [name, text] of Object.entries(tests)) {
       mkdirSync(dir + "/test/" + name.split("/").slice(0, -1).join("/"), { recursive: true });
@@ -127,6 +128,29 @@ describe("the rule tests check", () => {
       "EL-3 is exempt in rule_tests_exempt.json but a test cites it now: remove the exemption",
       "EL-7 is exempt in rule_tests_exempt.json but is not a rule in the docs",
     ]);
+  });
+
+  it("finds a rule in a p, li or div, with more classes, either attribute order and either quote", () => {
+    const page = `<p class="rule note" id="EL-1">a</p>\n<li id='EL-2' class='x rule'>b</li>\n<div class="rule" id="EL-3">c</div>\n<p class="ruled" id="XX">no</p>\n<p class="rule" id="EL-4">open`;
+    expect(fixture({ "a.test.ts": `it("EL-1 EL-2 EL-3 EL-4", () => {});` }, {}, page)).toEqual([]);
+  });
+
+  it("reads a rule's body to its own closing tag, and takes no data- attribute or longer tag name for the class or id", () => {
+    const page = `<div class="rule" id="EL-1">a <div>inner</div> tail</div>\n<p data-class="rule" id="EL-9">x</p>\n<p class="rule" data-id="EL-8" id="EL-2">y</p>\n<p-x class="rule" id="EL-7">z</p-x>\n<li class="rule" id="EL-3">open`;
+    expect(ruleElements(page, "p.html")).toEqual({
+      rules: [
+        { id: "EL-1", body: "a <div>inner</div> tail" },
+        { id: "EL-2", body: "y" },
+        { id: "EL-3", body: "open" },
+      ],
+      problems: [],
+    });
+  });
+
+  it("fails loudly on an element that has the class rule but no usable id", () => {
+    const problems = fixture({}, {}, `<p class="rule">a</p>\n<li class="rule" id="intro">b</li>\n<p class="rule" id="EL-1">c</p>`);
+    expect(problems.filter((p) => p.includes('with class "rule" has no id'))).toHaveLength(2);
+    expect(problems).toContain("EL-1 has no test: cite it in a test title, or exempt it with a reason in rule_tests_exempt.json");
   });
 
   it("lists the rules without a test in family and number order", () => {

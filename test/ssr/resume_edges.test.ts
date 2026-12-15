@@ -723,7 +723,7 @@ describe("the wire format", () => {
 });
 
 describe("a host that cannot sleep (BLD-18)", () => {
-  it("is a host whose event the bootstrap does not hear: it wakes on load, and the event leaves its script", async () => {
+  it("is a host whose event the bootstrap does not hear: it wakes on load, and the event leaves its script (SSR-34)", async () => {
     const r = await edge(() => html`<p @dblclick=${() => {}}>x</p><b>${"y"}</b>`, { resume: { entry: "/runtime.js" } });
     expect(r.result.errors).toEqual([]);
     expect(r.result.warnings).toEqual([]);

@@ -48,7 +48,7 @@ describe("a page rendered with an entry", () => {
   });
 });
 
-describe("where the bootstrap goes in the head", () => {
+describe("where the bootstrap goes in the head (SSR-29)", () => {
   const render = (head: string) =>
     createRenderer({ resume: { tables, check: true, entry: ENTRY } }).render({
       url: "https://app.test/",

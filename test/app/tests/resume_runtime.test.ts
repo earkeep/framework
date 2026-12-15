@@ -136,7 +136,7 @@ async function resume(box: HTMLElement, mismatches = false) {
 /** The text of `el` without the markers a drawing is adopted through. */
 const shown = (el: Element) => el.innerHTML.replace(/<!--\[-->|<!--\]-->/g, "");
 
-describe("a host with one part", () => {
+describe("a host with one part, read without the bootstrap (SSR-28)", () => {
   it("keeps the server's nodes, sets the text the client holds, and goes on updating it", async () => {
     const box = served(hello());
     const p = box.querySelector("p")!;
