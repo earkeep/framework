@@ -74,7 +74,7 @@ const bundle = async (files: Record<string, string>) => {
   return (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
 };
 
-describe("the client bundle", () => {
+describe("the client bundle (SSR-21)", () => {
   it("holds none of the server renderer", async () => {
     const output = await bundle({});
     const modules = output.flatMap((o) => (o.type === "chunk" ? Object.keys(o.modules) : []));

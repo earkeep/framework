@@ -58,7 +58,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("a replayed event", () => {
+describe("a replayed event (SSR-28)", () => {
   it("loads the module of the sleeping host once, waits for its first render, and dispatches the event once", async () => {
     const tag = `ek-replay-${n++}`;
     // What the module's element does on connecting (the Chrome tests run the real one): draw again, and take the host out.

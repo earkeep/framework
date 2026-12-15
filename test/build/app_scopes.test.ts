@@ -45,7 +45,7 @@ const analyze = (files: Files, scoped = true) => {
 };
 const clash = (errors: string[]) => errors.filter((e) => e.startsWith("Two elements are named"));
 
-describe("the same tag in two apps", () => {
+describe("the same tag in two apps (BLD-3)", () => {
   it("is not an error, and each app's template draws its own element", () => {
     const { analysis: a, root } = analyze(two);
     expect(clash(a.errors)).toEqual([]);

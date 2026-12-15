@@ -295,7 +295,7 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
       "a part is not reachable from its base by element steps",
     ));
   it("a text with a NUL", () => stale(() => html`<p>${"a\0b"}</p>`, "a text holds a NUL, which a parser replaces"));
-  it("rows written directly in a table", () =>
+  it("rows written directly in a table (BLD-16)", () =>
     stale(
       () =>
         html`<table>${repeat(

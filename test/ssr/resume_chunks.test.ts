@@ -44,7 +44,7 @@ const page = (markup: string, chunks = true) =>
     html: `<!doctype html><html><body><main><h1>Title</h1></main>${markup}<footer>end</footer></body></html>`,
   });
 
-describe("a page cut into chunks", () => {
+describe("a page cut into chunks (SSR-32, SSR-35)", () => {
   it("ends a chunk after each child of the body that holds a host, with the state of its models after it", async () => {
     const r = await page("<ek-ch-a></ek-ch-a><ek-ch-b></ek-ch-b>");
     expect(r.errors).toEqual([]);

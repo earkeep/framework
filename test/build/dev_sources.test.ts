@@ -41,7 +41,7 @@ const registry = async (url: string) => {
   return { status: res.status, text: await res.text() };
 };
 
-describe("sources the dev server scans", () => {
+describe("sources the dev server scans (HMR-4)", () => {
   it("leaves out what the filter does not take", async () => {
     const root = realpathSync(writeProject(files));
     const dev = await startDev(root, options);

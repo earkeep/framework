@@ -19,7 +19,7 @@ async function until(condition: () => boolean, what: string) {
   expect(condition(), what).toBe(true);
 }
 
-describe.skipIf(!inBrowser)("a page that loads no element until an event wakes one", () => {
+describe.skipIf(!inBrowser)("a page that loads no element until an event wakes one (SSR-28)", () => {
   it("loads one module for a click, adopts the host's nodes, and replays the click once", async () => {
     const page = await parsing({ entry });
     await page.write(hello() + pin());

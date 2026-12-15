@@ -28,7 +28,7 @@ async function page(markup: string, options?: Parameters<typeof resumed>[1]) {
   return body(result.html);
 }
 
-describe("the doc's examples", () => {
+describe("the doc's examples (SSR-24)", () => {
   it("1. one text part", async () => {
     expect(await page("<ek-hello></ek-hello>")).toBe(
       `<ek-hello><p>Ada</p>${script({ v: 7, c: 0, s: 4111221743, p: [{ k: 0, a: [0], g: 0, f: 0 }] })}</ek-hello>`,

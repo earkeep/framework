@@ -15,7 +15,7 @@ interface Record_ {
   p: { k: number; x: Node; n?: number; q?: unknown[] }[];
 }
 
-describe.skipIf(!inBrowser)("the bootstrap resolves each host as its script arrives", () => {
+describe.skipIf(!inBrowser)("the bootstrap resolves each host as its script arrives (SSR-29)", () => {
   it("1. a text part: the record holds the node of the part's path, and the script is gone", async () => {
     const page = await parsing();
     await page.write(hello());

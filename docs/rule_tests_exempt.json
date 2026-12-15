@@ -1,0 +1,4 @@
+{
+  "DOC-1": "Describes the rule convention itself, no behavior to run; docs/spec_index.ts --check (unique IDs, known family) enforces it through test/build/docs.test.ts",
+  "SSR-18": "An import-order instruction for the user's server entry; no output can show it, and SSR-21 and SSR-22 builds catch the related mistakes"
+}

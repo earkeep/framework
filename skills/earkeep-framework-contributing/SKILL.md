@@ -19,6 +19,7 @@ Entry point: `earkeep-framework`. This package must stay self-contained, so noth
 ## Rules and docs move with the code
 
 - Pages are in `docs/*.html`. A behavior the framework guarantees is a `<p class="rule" id="XX-n">` or `<li class="rule" id="XX-n">` containing `<a class="id" href="#XX-n">XX-n</a>` then the text. IDs are stable: a changed behavior keeps its ID, a removed one leaves it unused, and a new one takes the next free number of its family.
+- Every rule needs a test that cites it: put its ID in the title of a `describe`, `it` or `test` under `test/` (`it("RX-7: …")`; in `test/types/types.ts` a `// rule: ID` comment). Prefer a black-box test (the app suite, a build, a browser) over a unit test. IDs in comments or other strings do not count. A rule no test can show (DOC-1, an import-order instruction) is exempt with its reason in `docs/rule_tests_exempt.json`. `node docs/rule_tests_check.ts` lists rules without a test, cited IDs that are no rule, and stale exemptions; it runs in `test/build/docs.test.ts`.
 - Families are listed in `docs/spec_index.ts` (`families`). A new family needs an entry there.
 - After editing rules run `node docs/spec_index.ts`, which rewrites `docs/spec.html`. The suite fails when it is stale (`test/build/docs.test.ts` runs `node docs/spec_index.ts --check`).
 - Public API changes also change `docs/reference.html` (`#api-*` blocks), the chapter that teaches it, and the plugin options table in `docs/tooling.html#options`.

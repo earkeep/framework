@@ -35,7 +35,7 @@ function box() {
 
 afterEach(() => document.body.replaceChildren());
 
-describe("reading modifiers", () => {
+describe("reading modifiers (TPL-27)", () => {
   it("splits a listener's name from its modifiers, in any order", () => {
     expect(splitModifiers("@click")).toEqual({ name: "@click", mods: [] });
     expect(splitModifiers("@click.prevent.stop")).toEqual({ name: "@click", mods: ["prevent", "stop"] });

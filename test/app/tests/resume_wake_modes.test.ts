@@ -26,7 +26,7 @@ afterEach(() => {
   configureResume({ tables });
 });
 
-describe("wake modes", () => {
+describe("wake modes (SSR-34)", () => {
   it("load wakes the host at once, once, whatever calls for it again", async () => {
     sleeper("load", "ek-a");
     wakeSleepers();
