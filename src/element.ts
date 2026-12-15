@@ -191,7 +191,7 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
     // Accessors set before it was upgraded (a select's `options`, then its
     // `value`): own data properties now, hiding the class's setters. Taken
     // off, and set again through the setters once the subclass's fields
-    // exist (`#replay`), in the order they were set.
+    // exist (`replayEarly`), in the order they were set.
     for (const key of Object.keys(this)) {
       if (!setterOf(Object.getPrototypeOf(this), key)) {
         // Not a declared prop, nor an accessor: it stays as it was set, and is a rest prop too.
@@ -202,7 +202,6 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
       (this.#early ??= []).push([key, own[key]]);
       delete own[key];
     }
-    if (this.#early) queueMicrotask(() => this.#replay());
   }
 
   /** Properties set on the element that no prop declares, by name. */
@@ -272,9 +271,10 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
   #early: [string, unknown][] | null = null;
 
   /** Set the accessors set before the upgrade again, now through their
-   * setters: on connecting (before the first render), or a moment after the
-   * upgrade for an element not in the page. */
-  #replay(): void {
+   * setters: on connecting, after `setup()` (so a setter may read the
+   * ViewModel) and before the first render. An element that never connects
+   * keeps them pending. */
+  protected replayEarly(): void {
     const early = this.#early;
     if (!early) return;
     this.#early = null;
@@ -313,11 +313,11 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
       this.#takeRest();
       this.#watchRest();
     }
-    this.#replay();
     if (HOT) live.add(this);
     try {
       withCurrentElement(this, () => {
         untracked(() => this.setup());
+        untracked(() => this.replayEarly());
         this.#update();
       });
     } catch (error) {
@@ -552,6 +552,11 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
     return this[PROPS] as P & RestProps;
   }
 
+  /** Not while the ViewModel is still on its way: a setter may read it, so the replay waits for `#wait`. */
+  protected replayEarly(): void {
+    if (this.#phase.state === "ready") super.replayEarly();
+  }
+
   protected setup() {
     const ctor = this.constructor as typeof ViewElement;
     const meta = metaOf(ctor);
@@ -618,6 +623,7 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
           untracked(() => {
             this.#adopt(event);
             this.#phase.state = "ready";
+            this.replayEarly();
           }),
         );
         this.releaseWaiters();
