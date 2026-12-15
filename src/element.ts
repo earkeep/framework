@@ -644,7 +644,12 @@ export abstract class ViewElement<VM extends object, P extends object = {}, E ex
           untracked(() => {
             this.#adopt(event);
             this.#phase.state = "ready";
-            this.replayEarly();
+            try {
+              this.replayEarly();
+            } catch (error) {
+              // A setter that throws is reported as on connect, and the views waiting for this one still set up.
+              reportError(error, this);
+            }
           }),
         );
         this.releaseWaiters();

@@ -156,4 +156,51 @@ describe("a declared prop the class has its own accessor for", () => {
     await new Promise((r) => setTimeout(r));
     expect(el.shown).toBe("late:v");
   });
+
+  // happy-dom does not upgrade an element made before its definition.
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))(
+    "reports a setter that throws once a late ViewModel arrives, and still sets up the views waiting for it",
+    async () => {
+      class Throws extends PageHeading {
+        get heading(): string {
+          return "";
+        }
+        set heading(_v: string) {
+          throw new Error("setter failed");
+        }
+      }
+      const host = document.createElement("div");
+      document.body.append(host);
+      let resolve!: (vm: object) => void;
+      host.addEventListener(InjectEvent.type, (e) => {
+        const event = e as InjectEvent;
+        event.handled = true;
+        event.pending = new Promise((r) => (resolve = r)) as never;
+        e.stopPropagation();
+      });
+      const el = document.createElement("x-accessor-host-throws") as HTMLElement & { heading: string };
+      el.heading = "v";
+      el.innerHTML = `<x-tag-chip label="kid"></x-tag-chip>`;
+      const kid = el.firstElementChild as HTMLElement & { isSetUp: boolean };
+      customElements.define("x-accessor-host-throws", Throws);
+      const errors = await new Promise<unknown[]>((done) => {
+        const seen: unknown[] = [];
+        const onError = (e: ErrorEvent) => {
+          seen.push(e.error ?? e.message);
+          e.preventDefault();
+        };
+        window.addEventListener("error", onError);
+        host.append(el);
+        flush().then(() => {
+          resolve({ subtitle: "x" });
+          setTimeout(() => {
+            window.removeEventListener("error", onError);
+            done(seen);
+          });
+        });
+      });
+      expect(errors.map((e) => (e as Error).message ?? e)).toContain("setter failed");
+      expect(kid.isSetUp).toBe(true);
+    },
+  );
 });
