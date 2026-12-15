@@ -123,7 +123,7 @@ describe("what code creates", () => {
     expect(creates("Store", "ChipElement")).toBe(true);
   });
 
-  it("an html template in a function a class calls creates the elements it names (and only those the project has)", () => {
+  it("an html template in a function a class calls creates the elements it names (and only those the project has) (GAL-28)", () => {
     expect(creates("Store", "BadgeElement")).toBe(true);
   });
 
@@ -148,12 +148,12 @@ describe("what code creates", () => {
     expect(creates("Both", "ToastElement")).toBe(false);
   });
 
-  it("an element does not create what its template already renders", () => {
+  it("an element does not create what its template already renders (GAL-28)", () => {
     expect(g.edges.some((e) => e.kind === "renders" && e.from === id("ShellElement") && e.to === id("BadgeElement"))).toBe(true);
     expect(creates("ShellElement", "BadgeElement")).toBe(false);
   });
 
-  it("stories, tests and testing folders create nothing", () => {
+  it("stories, tests and testing folders create nothing (GAL-28)", () => {
     expect(incoming("UnusedElement")).toEqual([]);
     expect(g.nodes.find((n) => n.name === "UnusedElement")!.entry).toBeUndefined();
   });

@@ -456,19 +456,21 @@ export class RowViewModelImpl implements RowViewModel { text = "row"; }
 export class TwinViewModel implements AppViewModel { text = "twin"; }`,
       },
     ],
-    [
-      "a service in two services files that do not nest",
-      appView(`@container<[${services}], [Backend]>()`),
-      "is in two services files that are not nested",
-      {
-        "src/other.services.ts": `import type { Clock } from "./types";\nexport { AppViewModelImpl } from "./models";\nexport const other = (): Clock => ({ now: () => 2 });`,
-      },
-    ],
   ];
   for (const [title, view, message, more] of cases)
     it(`refuses ${title}`, async () => {
       expect(await fails({ "src/app_view.ts": view, ...more })).toContain(message);
     });
+});
+
+describe("a service exported by two services files", () => {
+  it("is refused when they do not nest (DI-6)", async () => {
+    const message = await fails({
+      "src/app_view.ts": appView(`@container<[typeof import("./app.services.ts"), RowViewModelImpl], [Backend]>()`),
+      "src/other.services.ts": `import type { Clock } from "./types";\nexport { AppViewModelImpl } from "./models";\nexport const other = (): Clock => ({ now: () => 2 });`,
+    });
+    expect(message).toContain("is in two services files that are not nested");
+  });
 });
 
 describe("a service shared through one services file", () => {

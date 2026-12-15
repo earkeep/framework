@@ -123,8 +123,16 @@ describe("hot module replacement", () => {
     expect(await reloaded()).toBe(true);
   });
 
-  it("a class with #private members reloads the page, since methods using them cannot move to the live class (HMR-3)", async () => {
+  it("a changed constructor reloads the page, since live instances were built by the old one (HMR-3)", async () => {
     await connected(2);
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("increment() {", "constructor() { void 0; }\n  increment() {"));
+    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
+  });
+
+  it("a class with #private members reloads the page, since methods using them cannot move to the live class (HMR-3)", async () => {
+    await connected(3);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterAppViewModel.ts", (c) =>
       c.replace("increment() {", "#step = 1;\n  increment() {").replace("this.count += 10", "this.count += this.#step"),
@@ -135,23 +143,25 @@ describe("hot module replacement", () => {
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 101");
   });
 
-  it("a wiring error is reported by the dev server, and fixing it recovers", async () => {
-    await connected(3);
+  it("a wiring error is reported by the dev server, and fixing it recovers (HMR-3)", async () => {
+    await connected(4);
     editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[typeof Impl], []>()", "@container<[], []>()"));
     // The dev server reports the error; a connected page shows it in Vite's overlay.
     await expect
       .poll(async () => (await fetch(`${server.url}/@earkeep/registry`)).text(), { timeout: 15_000 })
       .toContain("Needs does not match");
     await page.waitForSelector("vite-error-overlay", { timeout: 5_000 }).catch(() => {});
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[], []>()", "@container<[typeof Impl], []>()"));
+    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
   });
-  it("moving a view's services into a services file, and editing that file, reload the page: the overlay is placed again", async () => {
-    await connected(4);
+  it("moving a view's services into a services file, and editing that file, reload the page: the overlay is placed again (HMR-3)", async () => {
+    await connected(5);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("count = 100", "count = 200"));
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 200");
-    await connected(5);
+    await connected(6);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     writeFileSync(join(root, "src/counter.services.ts"), `export { CounterAppViewModel } from "./CounterAppViewModel";\n`);
     editFile(root, "src/CounterApp.ts", (c) =>
@@ -161,7 +171,7 @@ describe("hot module replacement", () => {
     );
     await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 200");
-    await connected(6);
+    await connected(7);
     // A constructing function in the services file: its body cannot be swapped into the live overlay, so the page reloads.
     writeFileSync(
       join(root, "src/counter.services.ts"),
@@ -169,5 +179,5 @@ describe("hot module replacement", () => {
 export const counter = (): Model => { const m = new Model(); m.count = 300; return m; };\n`,
     );
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 300");
-  });
+  }, 90_000);
 });

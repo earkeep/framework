@@ -268,7 +268,7 @@ describe("every piece of the syntax", () => {
 });
 
 describe("JSX the plugin did not compile (jsx-runtime)", () => {
-  it("builds the same template from the calls the compiler makes", async () => {
+  it("builds the same template from the calls the compiler makes, and draws it again when what it read changes (TPL-19)", async () => {
     const { el, vm } = show({ n: 1, on: false, label: "x" }, (s) => (
       <div class={["a", s.on && "b"]} style={{ width: `${s.n}px` }} data-n={s.n}>
         <input prop:value={s.label} bool:disabled={s.on} on:input={() => (s.n += 1)} />
@@ -288,6 +288,17 @@ describe("JSX the plugin did not compile (jsx-runtime)", () => {
     expect(div.className).toBe("a b");
     expect(div.getAttribute("data-n")).toBe("2");
     expect((div.querySelector("input") as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("takes a spread flattened into the props, its keys being attribute names and the prop: and bool: forms (TPL-19)", async () => {
+    const { el, vm } = show({ attrs: { "data-x": "1", "prop:value": "a", "bool:disabled": true } as Record<string, unknown> }, (s) => (
+      <input {...s.attrs} />
+    ));
+    const input = () => el.querySelector("input") as HTMLInputElement;
+    expect([input().getAttribute("data-x"), input().value, input().disabled]).toEqual(["1", "a", true]);
+    vm.attrs = { "data-y": "2", "prop:value": "b" };
+    await flush();
+    expect([input().getAttribute("data-y"), input().value, input().disabled]).toEqual(["2", "b", false]);
   });
 
   it("takes a framework element's class as a tag, routing its declared props, and a fragment", async () => {

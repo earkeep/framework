@@ -75,7 +75,7 @@ describe("the dev server", () => {
     expect(pages).toEqual(["/set-up"]);
   }, 30_000);
 
-  it("refuses an app built without server rendering", async () => {
+  it("refuses an app built without server rendering (SSR-13)", async () => {
     await expect(dev(undefined, false)).rejects.toThrow(/serverRender: false/);
   });
 

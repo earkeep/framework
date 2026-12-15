@@ -29,17 +29,17 @@ describe("tag names and registration", () => {
     expect(customElements.get("x-button")).toBe(Button);
   });
 
-  it("writes the tag into the class as static tag", () => {
+  it("writes the tag into the class as static tag (EL-7)", () => {
     expect((TodoList as unknown as { tag: string }).tag).toBe("x-todo-list");
     expect((TagChip as unknown as { tag: string }).tag).toBe("x-tag-chip");
   });
 
-  it("keeps a static tag set by hand", () => {
+  it("keeps a static tag set by hand (EL-7)", () => {
     expect((CustomTagged as unknown as { tag: string }).tag).toBe("my-custom-thing");
     expect(customElements.get("my-custom-thing")).toBe(CustomTagged);
   });
 
-  it("defines every element without importing it", () => {
+  it("defines every element without importing it (BLD-1)", () => {
     // Nothing in this file imports these classes.
     for (const tag of [
       "x-todo-app",

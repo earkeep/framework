@@ -472,7 +472,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("the keys", () => {
+  describe("the keys (GAL-20)", () => {
     it("zooms with + = - and resets with 0, and fits with 1 and F", async () => {
       await start();
       page.fit(null);
@@ -669,7 +669,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("the address", () => {
+  describe("the address (GAL-20)", () => {
     it("opens on the scope, the selection and the search the address names", async () => {
       await start("?root=AppView&select=Impl&q=app");
       expect(page.scope).toBe("app");
@@ -1066,7 +1066,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(Math.abs(centre(node("app")).clientX - (view.left + view.width / 2))).toBeLessThan(2);
     });
 
-    it("restores the search and the scope an entry was made under, and reopens on the entry after a reload", async () => {
+    it("restores the search and the scope an entry was made under, and reopens on the entry after a reload (GAL-20)", async () => {
       await start("?root=RowView&select=badge&q=ba");
       history.pushState(null, "", `${location.pathname}?select=app`);
       page.setScope("", false, "app");

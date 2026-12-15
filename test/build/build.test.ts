@@ -63,10 +63,23 @@ async function buildProject(files: Files, options: { mode?: string; minify?: boo
 }
 
 describe("a project that builds", () => {
-  it("adds the script that defines every element to index.html (BLD-1)", async () => {
-    const { html, code } = await buildProject({});
+  it("adds the script that defines every element to index.html, though nothing imports them (BLD-1)", async () => {
+    const { html, code } = await buildProject({
+      "src/HelloApp.ts": `
+import { container, ViewElement, html } from "@earkeep/framework";
+import type { HelloAppViewModel as Impl } from "./HelloAppViewModel";
+export interface HelloAppViewModel { readonly text: string }
+@container<[typeof Impl], []>()
+export class HelloApp extends ViewElement<HelloAppViewModel> {
+  render(vm: HelloAppViewModel) { return html\`<p>\${vm.text}</p><x-orphan></x-orphan>\`; }
+}`,
+      "src/ui/Orphan.ts": `
+import { UIElement, html } from "@earkeep/framework";
+export class Orphan extends UIElement<{}> { render() { return html\`<i>orphan</i>\`; } }`,
+    });
     expect(html).toMatch(/<script type="module"[^>]*src="[^"]+\.js"/);
     expect(code).toContain("x-hello-app");
+    expect(code).toContain("<i>orphan</i>");
   });
 
   it("keeps tag names in a minified build (EL-7)", async () => {
@@ -229,6 +242,19 @@ export class CountBadge extends UIElement<{ label: string }> {
 }`,
       }),
     ).rejects.toThrow(/CountBadge[\s\S]*CounterModel/);
+  });
+
+  it("a UI element that imports a ViewModel (BLD-2)", async () => {
+    await expect(
+      buildProject({
+        "src/ui/Echo.ts": `
+import { UIElement, html } from "@earkeep/framework";
+import { HelloAppViewModel } from "../HelloAppViewModel";
+export class Echo extends UIElement<{ label: string }> {
+  render({ label }: { label: string }) { return html\`\${label} \${new HelloAppViewModel().text}\`; }
+}`,
+      }),
+    ).rejects.toThrow(/Echo[\s\S]*HelloAppViewModel/);
   });
 
   it("a UI element that imports the reactivity API (BLD-2)", async () => {

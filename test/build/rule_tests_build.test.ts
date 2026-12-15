@@ -26,13 +26,20 @@ async function inBrowser(
   const p = await (await chrome()).newPage();
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  const connected = new Promise<void>((done) => p.on("console", (m) => m.text().includes("[vite] connected") && done()));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const connected = new Promise<void>((done, fail) => {
+    timer = setTimeout(() => fail(new Error("the page did not connect to the dev server")), 20_000);
+    p.on("console", (m) => m.text().includes("[vite] connected") && (clearTimeout(timer), done()));
+  });
+  // Rejected only when awaited: a failed goto must not leave an unhandled rejection behind.
+  connected.catch(() => {});
   try {
     await p.goto(server.url);
     await connected;
     await check(p);
     expect(errors).toEqual([]);
   } finally {
+    clearTimeout(timer);
     await p.close();
     await server.close();
   }
@@ -57,14 +64,23 @@ export const label = (c: Clock): Label => ({ text: "from a function, ticks " + c
 export { Greeter } from "./greeter";`,
       "src/greeter.ts": `
 import type { Clock, Label } from "./types";
-export class Greeter { constructor(readonly clock: Clock, readonly label: Label) {} line() { return this.label.text + " / " + this.clock.ticks; } }`,
+// The Clock is kept only in a closure, never in a field of a scanned class: what makes it observable is the function that made it.
+export class Greeter {
+  readonly line: () => string;
+  constructor(clock: Clock, label: Label) { this.line = () => label.text + " / " + clock.ticks; }
+}`,
       "src/clock_app_view_model.ts": `
 import type { Clock, ClockAppViewModel } from "./types";
 import type { Greeter } from "./greeter";
 export class ClockAppViewModelImpl implements ClockAppViewModel {
-  constructor(private readonly greeter: Greeter, private readonly clock: Clock) {}
-  get text() { return this.greeter.line(); }
-  tick() { this.clock.ticks += 1; }
+  readonly #line: () => string;
+  readonly #bump: () => void;
+  constructor(greeter: Greeter, clock: Clock) {
+    this.#line = () => greeter.line();
+    this.#bump = () => void (clock.ticks += 1);
+  }
+  get text() { return this.#line(); }
+  tick() { this.#bump(); }
 }`,
       "src/clock_app.ts": `
 import { ViewElement, container, html } from "@earkeep/framework";
@@ -82,6 +98,69 @@ export class ClockApp extends ViewElement<ClockAppViewModel> {
       await p.click("button");
       await p.waitForFunction(() => document.querySelector("p.out")?.textContent === "from a function, ticks 0 / 1");
     });
+  }, 60_000);
+
+  it("DI-3: loads a services file with the view that provides it, which no view or ViewModel imports", async () => {
+    const root = writeProject({
+      "index.html": page("x-note-app"),
+      "src/main.ts": `export {};`,
+      "src/types.ts": `export interface NoteAppViewModel { readonly text: string }`,
+      "src/note_app.services.ts": `
+(globalThis as { __servicesLoaded?: boolean }).__servicesLoaded = true;
+import type { NoteAppViewModel } from "./types";
+export class NoteAppViewModelImpl implements NoteAppViewModel { text = "from the services file"; }`,
+      "src/note_app.ts": `
+import { ViewElement, container, html } from "@earkeep/framework";
+import type { NoteAppViewModel } from "./types";
+@container<[typeof import("./note_app.services.ts")], []>()
+export class NoteApp extends ViewElement<NoteAppViewModel> {
+  render(vm: NoteAppViewModel) { return html\`<p class="out">\${vm.text}</p>\`; }
+}`,
+    });
+    await inBrowser(root, {}, async (p) => {
+      await p.waitForSelector("p.out");
+      expect(await p.textContent("p.out")).toBe("from the services file");
+      expect(await p.evaluate(() => (globalThis as { __servicesLoaded?: boolean }).__servicesLoaded)).toBe(true);
+    });
+  }, 60_000);
+
+  it("GAL-8: mounts only the open canvas, so another canvas's elements and side effects never run", async () => {
+    const story = (title: string, name: string) => `
+import type { Meta, UIStory } from "@earkeep/framework/gallery";
+import { ${name} } from "./${name.toLowerCase()}";
+export default { title: "${title}", component: ${name} } satisfies Meta<typeof ${name}>;
+export const Default: UIStory<{}> = { props: {} };`;
+    const probe = (name: string) => `
+import { UIElement, html } from "@earkeep/framework";
+export class ${name} extends UIElement {
+  render() {
+    ((globalThis as { __probes?: string[] }).__probes ??= []).push("${name}");
+    return html\`<i class="probe">${name}</i>\`;
+  }
+}`;
+    const root = writeProject({
+      "index.html": `<!doctype html><html><body></body></html>`,
+      "src/first.ts": probe("First"),
+      "src/second.ts": probe("Second"),
+      "src/first.stories.ts": story("Canvases/First", "First"),
+      "src/second.stories.ts": story("Canvases/Second", "Second"),
+    });
+    const server = await startDev(root, {});
+    const p = await (await chrome()).newPage();
+    const probes = () => p.evaluate(() => (globalThis as { __probes?: string[] }).__probes ?? []);
+    try {
+      await p.goto(`${server.url}/__gallery?canvas=${encodeURIComponent("Canvases/First")}`);
+      await p.waitForSelector(".ek-frame i.probe");
+      expect(await p.locator(".ek-frame").count()).toBe(1);
+      expect(await probes()).toEqual(expect.arrayContaining(["First"]));
+      expect(await probes()).not.toContain("Second");
+      await p.keyboard.press("]");
+      await p.waitForFunction(() => document.querySelector(".ek-frame i.probe")?.textContent === "Second");
+      expect(await probes()).toContain("Second");
+    } finally {
+      await p.close();
+      await server.close();
+    }
   }, 60_000);
 
   it("DI-4: refuses a view with no @container declaration, naming what to add", async () => {

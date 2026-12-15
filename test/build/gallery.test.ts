@@ -261,7 +261,7 @@ describe("annotations", () => {
     await page.waitForFunction(() => !document.querySelector(".ek-pin"), undefined, { timeout: 60_000 });
   }, 150_000);
 
-  it("proposed text is recorded when the element's text is edited", async () => {
+  it("proposed text is recorded when the element's text is edited, and resolving the pin deletes its file (GAL-14)", async () => {
     await page.keyboard.press("c");
     const heading = page.locator('.ek-frame[data-story="Empty"] x-todo-item, .ek-frame[data-story="Loading"] p').first();
     const box = (await heading.boundingBox())!;
