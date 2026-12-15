@@ -91,22 +91,22 @@
 </table>
 
 <h2 id="performance">Performance</h2>
-<p>The <code>bench/</code> folder runs the duration benchmarks of <a href="https://github.com/krausest/js-framework-benchmark">js-framework-benchmark</a> against Earkeep and other frameworks on one machine, with the same keyed table app in each, the official warmups and CPU throttling, and durations from the click to the end of rendering in a Chrome trace. Median milliseconds of 15 samples (25 for select row), Chrome on an Apple laptop:</p>
+<p>The <code>bench/</code> folder runs the duration benchmarks of <a href="https://github.com/krausest/js-framework-benchmark">js-framework-benchmark</a> against Earkeep and other frameworks on one machine, with the same keyed table app in each, the official warmups and CPU throttling, and durations from the click to the end of rendering in a Chrome trace. Median milliseconds of 15 samples (25 for select row), averaged over two full runs made on 2026-12-15 at commit 341276fc, Chrome on an Apple laptop:</p>
 <table>
   <tr><th>Benchmark</th><th>Solid 1.9</th><th>Svelte 5</th><th>Vue 3.5</th><th>Lit 3.3</th><th>React 19</th><th>Earkeep</th></tr>
-  <tr><td>create rows <span class="c">(1,000 rows)</span></td><td>18.0</td><td>17.7</td><td>18.0</td><td>20.8</td><td>19.6</td><td>19.1</td></tr>
-  <tr><td>replace all rows <span class="c">(1,000 rows)</span></td><td>18.7</td><td>20.2</td><td>21.3</td><td>49.4</td><td>23.7</td><td>19.7</td></tr>
-  <tr><td>partial update <span class="c">(every 10th row, 4x slower CPU)</span></td><td>12.1</td><td>13.0</td><td>13.1</td><td>12.1</td><td>14.4</td><td>11.9</td></tr>
-  <tr><td>select row <span class="c">(4x slower CPU)</span></td><td>3.3</td><td>5.3</td><td>4.2</td><td>3.8</td><td>5.2</td><td>3.2</td></tr>
-  <tr><td>swap rows <span class="c">(4x slower CPU)</span></td><td>13.1</td><td>14.7</td><td>14.5</td><td>14.1</td><td>84.5</td><td>13.6</td></tr>
-  <tr><td>remove row <span class="c">(2x slower CPU)</span></td><td>14.1</td><td>15.5</td><td>16.4</td><td>15.3</td><td>15.2</td><td>15.3</td></tr>
-  <tr><td>create many rows <span class="c">(10,000 rows)</span></td><td>172.3</td><td>177.9</td><td>184.5</td><td>219.7</td><td>285.0</td><td>179.4</td></tr>
-  <tr><td>append rows <span class="c">(1,000 to 1,000)</span></td><td>19.6</td><td>20.7</td><td>21.1</td><td>21.7</td><td>22.7</td><td>21.0</td></tr>
-  <tr><td>clear rows <span class="c">(1,000 rows, 4x slower CPU)</span></td><td>9.4</td><td>11.6</td><td>11.3</td><td>186.0</td><td>14.4</td><td>9.5</td></tr>
-  <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.06</td><td>1.19</td><td>1.19</td><td>1.79</td><td>1.64</td><td>1.09</td></tr>
-  <tr><td><b>Against Solid, over three runs</b> <span class="c">(geometric mean)</span></td><td>1.00</td><td>1.13</td><td>1.12</td><td>1.70</td><td>1.57</td><td>1.03</td></tr>
+  <tr><td>create rows <span class="c">(1,000 rows)</span></td><td>18.0</td><td>17.9</td><td>18.1</td><td>21.1</td><td>19.8</td><td>18.1</td></tr>
+  <tr><td>replace all rows <span class="c">(1,000 rows)</span></td><td>18.8</td><td>20.2</td><td>20.5</td><td>52.7</td><td>23.8</td><td>20.0</td></tr>
+  <tr><td>partial update <span class="c">(every 10th row, 4x slower CPU)</span></td><td>11.2</td><td>12.8</td><td>12.8</td><td>11.7</td><td>14.3</td><td>11.4</td></tr>
+  <tr><td>select row <span class="c">(4x slower CPU)</span></td><td>3.1</td><td>5.4</td><td>4.1</td><td>4.1</td><td>5.5</td><td>3.3</td></tr>
+  <tr><td>swap rows <span class="c">(4x slower CPU)</span></td><td>13.3</td><td>13.8</td><td>13.7</td><td>13.7</td><td>77.6</td><td>13.3</td></tr>
+  <tr><td>remove row <span class="c">(2x slower CPU)</span></td><td>12.3</td><td>13.1</td><td>13.8</td><td>12.8</td><td>13.6</td><td>12.7</td></tr>
+  <tr><td>create many rows <span class="c">(10,000 rows)</span></td><td>174.0</td><td>181.9</td><td>187.2</td><td>223.0</td><td>292.4</td><td>185.3</td></tr>
+  <tr><td>append rows <span class="c">(1,000 to 1,000)</span></td><td>22.2</td><td>23.1</td><td>23.7</td><td>25.0</td><td>25.8</td><td>23.8</td></tr>
+  <tr><td>clear rows <span class="c">(1,000 rows, 4x slower CPU)</span></td><td>10.2</td><td>12.2</td><td>10.9</td><td>214.2</td><td>15.7</td><td>10.6</td></tr>
+  <tr><td><b>Slowdown against hand-written DOM code</b> <span class="c">(geometric mean)</span></td><td>1.05</td><td>1.19</td><td>1.15</td><td>1.82</td><td>1.65</td><td>1.09</td></tr>
+  <tr><td><b>Against Solid, over two runs</b> <span class="c">(geometric mean)</span></td><td>1.00</td><td>1.13</td><td>1.10</td><td>1.74</td><td>1.58</td><td>1.04</td></tr>
 </table>
-<p>Results move a few percent from run to run, so the last row averages three full runs on a quiet machine. <code>bench/parity.sh</code> runs three more rounds of Earkeep, Solid and hand-written code, each on a quiet machine. Averaged over them, Earkeep is within 2% of Solid overall and within 8% on every benchmark:</p>
+<p>Results move a few percent from run to run, so the table averages two full runs and the last row compares the same two runs against Solid. The parity table below was not re-run on 2026-12-15 (its three rounds date from before the bind, lifetime-signal, handler-by-path and resumable-render work); in the two new runs Earkeep was at most 7.3% slower than Solid on any benchmark (append rows) and 4% slower overall. Those runs started at a load of 3.9 and 2.9 and the load rose during them, so absolute times moved up to about 20% between the two runs on some benchmarks (append rows, clear rows, select row) for every framework alike, while the ratios between frameworks moved 1 to 3%. Do not read the 4% against the parity table&#8217;s 2% as a regression: the conditions differ. <code>bench/parity.sh</code> runs three more rounds of Earkeep, Solid and hand-written code, each on a quiet machine. Averaged over them, Earkeep is within 2% of Solid overall and within 8% on every benchmark:</p>
 <table>
   <tr><th>Benchmark</th><th>Earkeep against Solid</th></tr>
   <tr><td>create rows</td><td>0.99</td></tr>
