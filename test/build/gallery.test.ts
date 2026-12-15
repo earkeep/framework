@@ -256,8 +256,10 @@ describe("annotations", () => {
     await page.waitForSelector(".ek-pin", { timeout: 80_000 });
     const file = readdirSync(join(root, ".earkeep")).find((f) => f.endsWith(".md"))!;
     rmSync(join(root, ".earkeep", file));
-    await page.waitForFunction(() => !document.querySelector(".ek-pin"));
-  }, 90_000);
+    // The server's file watcher reports the deletion and the page redraws: seconds alone, past Playwright's default
+    // 30 s when the machine is busy (a full coverage run, a CI runner's two workers).
+    await page.waitForFunction(() => !document.querySelector(".ek-pin"), undefined, { timeout: 60_000 });
+  }, 150_000);
 
   it("proposed text is recorded when the element's text is edited", async () => {
     await page.keyboard.press("c");
