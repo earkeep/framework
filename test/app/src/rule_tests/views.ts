@@ -1,5 +1,15 @@
 import { ViewElement, container, html } from "@earkeep/framework";
-import type { GuardedViewModel, ProbeProps, ProbeViewModel, QuietViewModel, SignalViewModel } from "./types.ts";
+import type {
+  CycleViewModel,
+  GuardedViewModel,
+  LazyViewModel,
+  OrderViewModel,
+  ProbeProps,
+  ProbeViewModel,
+  QuietViewModel,
+  SignalViewModel,
+  WatchViewModel,
+} from "./types.ts";
 import type { ProbeViewModelImpl, QuietViewModelImpl, SignalViewModelImpl } from "./models.ts";
 
 /** Provides a services file whose services start with a signal, and one that fails to start. */
@@ -30,5 +40,35 @@ export class QuietView extends ViewElement<QuietViewModel> {
 export class ProbeView extends ViewElement<ProbeViewModel, ProbeProps> {
   render(vm: ProbeViewModel) {
     return html`<b>${vm.shown}</b>`;
+  }
+}
+
+@container<[typeof import("./cycle.services.ts")], []>()
+export class CycleView extends ViewElement<CycleViewModel> {
+  render(vm: CycleViewModel) {
+    return html`<p class="text">${vm.text}</p>`;
+  }
+}
+
+@container<[typeof import("./watch.services.ts")], []>()
+export class WatchView extends ViewElement<WatchViewModel> {
+  render(vm: WatchViewModel) {
+    return html`<button @click=${vm.bump}>${vm.n}</button>`;
+  }
+}
+
+@container<[typeof import("./lazy.services.ts")], []>()
+export class LazyView extends ViewElement<LazyViewModel> {
+  render(vm: LazyViewModel) {
+    return html`<p>${vm.shown}</p>
+      <button class="later" @click=${vm.checkLater}>later</button>
+      <button class="items" @click=${vm.makeItems}>items</button>`;
+  }
+}
+
+@container<[typeof import("./order.services.ts")], []>()
+export class OrderView extends ViewElement<OrderViewModel> {
+  render(vm: OrderViewModel) {
+    return html`<p class="text">${vm.text}</p>`;
   }
 }

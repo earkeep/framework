@@ -18,3 +18,22 @@ export interface SignalViewModel {
 export interface QuietViewModel {
   readonly online: boolean;
 }
+
+export interface CycleViewModel {
+  readonly text: string;
+}
+
+export interface WatchViewModel {
+  readonly n: number;
+  bump(): void;
+}
+
+export interface LazyViewModel {
+  readonly shown: string;
+  checkLater(): void;
+  makeItems(): void;
+}
+
+export interface OrderViewModel {
+  readonly text: string;
+}

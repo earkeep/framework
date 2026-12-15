@@ -519,7 +519,7 @@ describe("arrays", () => {
     expect(values).toEqual(["a,b", "b", "B"]);
   });
 
-  it("notifies once for a mutation that moves many items, and returns observable items (RX-8)", () => {
+  it("notifies once for a mutation that moves many items, and returns observable items", () => {
     ["a", "b", "c", "d"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);
     board.cards.splice(0, 1);

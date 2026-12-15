@@ -1,6 +1,7 @@
 /** Black-box tests for rules of reactivity, DI, lifecycle and testing that no other test asserts: each title cites its rule. */
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { effect, flush, watch } from "@earkeep/framework";
+import { effect, flush } from "@earkeep/framework";
+import { createObserver, runTracked } from "../../../src/reactivity.ts";
 import { mountStory } from "@earkeep/framework/testing";
 import { Fixed, ruleLog } from "../src/rule_tests/models";
 import "../src/rule_tests/views";
@@ -28,17 +29,20 @@ async function reportedDuring(fn: () => Promise<void>) {
 }
 
 describe("fields", () => {
-  it("keeps a readonly primitive a plain property that tracks nothing, and a changing field tracked (RX-4)", async () => {
+  it("keeps a readonly primitive a plain property that tracks nothing, and a readonly object and a changing field tracked (RX-4)", async () => {
     const fixed = new Fixed();
     const id = Object.getOwnPropertyDescriptor(fixed, "id")!;
     expect(id.get).toBeUndefined();
     expect(id.value).toBe(7);
     expect(typeof Object.getOwnPropertyDescriptor(fixed, "name")!.get).toBe("function");
+    expect(typeof Object.getOwnPropertyDescriptor(fixed, "tags")!.get).toBe("function");
     const seen: unknown[] = [];
-    const stop = effect(() => void seen.push(`${fixed.id} ${fixed.name}`));
+    const stop = effect(() => void seen.push(`${fixed.id} ${fixed.name} ${fixed.tags.join()}`));
     fixed.name = "second";
     await flush();
-    expect(seen).toEqual(["7 first", "7 second"]);
+    fixed.tags.push("b");
+    await flush();
+    expect(seen).toEqual(["7 first a", "7 second a", "7 second a,b"]);
     stop();
   });
 });
@@ -72,7 +76,8 @@ describe("a view with its own services that start with a signal", () => {
       host.remove();
       await settle();
     });
-    expect(ruleLog).toEqual(["load begins, aborted=false", "load cancelled, aborted=true"]);
+    // In this fixture the abort has reached the load by the time its service is stopped.
+    expect(ruleLog).toEqual(["load begins, aborted=false", "load cancelled, aborted=true", "stop, aborted=true"]);
     expect(errors).toEqual(["Flaky.start() failed: flaky failed"]);
   });
 
@@ -122,23 +127,26 @@ describe("a ViewModel that takes Props", () => {
 });
 
 describe("an array method that makes several writes", () => {
-  it("tells a watch once, from where the value started to where it ended (RX-8)", async () => {
+  // White-box: every public way of watching is queued, so only a plain observer, told at the end of the write itself, can count notifications.
+  it("tells what read the array once when it is done, for splice, sort and reverse (RX-8)", () => {
     const board = new Board();
-    ["c", "a", "b"].forEach((t) => board.add(t));
-    await flush();
-    const seen: string[] = [];
-    const stop = watch(
-      () => board.titles,
-      (value, previous) => seen.push(`${previous} > ${value}`),
-    );
-    board.cards.splice(0, 1);
-    await flush();
-    board.cards.sort((x, y) => (x.title < y.title ? 1 : -1));
-    await flush();
+    ["c", "a", "b", "d"].forEach((t) => board.add(t));
+    let told = 0;
+    const observer = createObserver(() => told++);
+    const read = () => runTracked(observer, () => board.cards.map((c) => c.title).join());
+    expect(read()).toBe("c,a,b,d");
+    board.cards.splice(0, 2);
+    expect(told).toBe(1);
+    expect(read()).toBe("b,d");
+    board.cards.push({ id: 90, title: "a", done: false, labels: [] });
+    told = 0;
+    board.cards.sort((x, y) => (x.title < y.title ? -1 : 1));
+    expect(told).toBe(1);
+    expect(read()).toBe("a,b,d");
+    told = 0;
     board.cards.reverse();
-    await flush();
-    stop();
-    expect(seen).toEqual(["c,a,b > a,b", "a,b > b,a", "b,a > a,b"]);
+    expect(told).toBe(1);
+    expect(read()).toBe("d,b,a");
   });
 });
 
@@ -158,5 +166,55 @@ describe("a story whose vm is a function", () => {
     expect(text(b.element, ".loading")).toBe("Loading…");
     a.dispose();
     b.dispose();
+  });
+});
+
+describe("services whose view is built with them", () => {
+  it("throws a dependency cycle naming the whole chain and where a Lazy would break it (DI-7)", async () => {
+    const errors: unknown[] = [];
+    const on = (e: ErrorEvent) => (e.preventDefault(), void errors.push(e.error));
+    window.addEventListener("error", on);
+    try {
+      mount("x-cycle");
+      await vi.waitFor(() => expect(errors.length).toBeGreaterThan(0));
+    } finally {
+      window.removeEventListener("error", on);
+    }
+    const messages = errors.flatMap((e) => [e, (e as Error).cause]).map((e) => (e instanceof Error ? e.message : ""));
+    expect(messages.join("\n")).toContain("Dependency cycle: Ping → Pong → Ping. Inject Lazy<Ping> in Pong to break it.");
+  });
+
+  it("disposes the watch of a start()'s synchronous part before its stop(), and not one made after an await (RX-16, LC-7)", async () => {
+    const host = mount("div");
+    const view = mount("x-watch", undefined, host);
+    await vi.waitFor(() => expect(view.querySelector("button")).not.toBeNull());
+    await settle();
+    view.querySelector("button")!.click();
+    await settle();
+    expect(ruleLog).toEqual(["sync watch 1", "late watch 1"]);
+    ruleLog.length = 0;
+    host.remove();
+    await settle();
+    // Written in stop(): the watch made before the first await is already gone, the one made after it is still there.
+    expect(ruleLog).toEqual(["stop begins", "late watch 100", "stop done"]);
+  });
+
+  it("builds a Lazy on its first get() and the same instance after, and a Factory instance for each props (DI-19, DI-20)", async () => {
+    const view = mount("x-lazy");
+    await vi.waitFor(() => expect(text(view, "p")).toBe("lazy"));
+    await settle();
+    expect(ruleLog).toEqual([]);
+    (view.querySelector(".later") as HTMLButtonElement).click();
+    await settle();
+    expect(text(view, "p")).toBe("same later");
+    expect(ruleLog).toEqual(["later built"]);
+    (view.querySelector(".items") as HTMLButtonElement).click();
+    await settle();
+    expect(text(view, "p")).toBe("items 1 2 different");
+  });
+
+  it("starts a service after its dependency's start() was called, not after it finished (LC-2)", async () => {
+    mount("x-order");
+    await vi.waitFor(() => expect(ruleLog).toEqual(["stuck begins", "dependent started"]));
   });
 });

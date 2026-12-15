@@ -1,5 +1,5 @@
 /** The overlay runtime on specs written by hand (what the plugin writes for a view): the edges a built app cannot reach,
- * since the plugin refuses a cycle or a missing provider before any code runs. */
+ * since the plugin refuses a missing provider before any code runs. */
 import { describe, it, expect } from "vitest";
 import { Overlay, type OverlayDep, type OverlayMember, type OverlaySpec } from "../../../src/overlay.ts";
 import { InjectEvent, type Token } from "../../../src/container.ts";
@@ -52,7 +52,7 @@ describe("an overlay of a hand-written spec", () => {
     }
     const { overlay } = overlayOf({ A, B }, [member("A", [token("B")]), member("B", [token("A")])]);
     await overlay.whenStarted();
-    expect(() => overlay.resolve("spec#A")).toThrow("Dependency cycle: A → B → A. Inject Lazy<T> to break it.");
+    expect(() => overlay.resolve("spec#A")).toThrow("Dependency cycle: A → B → A. Inject Lazy<A> in B to break it.");
   });
 
   it("makes instances with a Factory, each for the props it is given, and a Lazy that is made on first use (DI-19, DI-20)", async () => {

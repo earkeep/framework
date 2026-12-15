@@ -280,7 +280,7 @@ export class Overlay {
   private build(m: OverlayMember, props: object): [unknown, Built[]] {
     if (building.includes(m.label))
       throw new Error(
-        `Dependency cycle: ${[...building.slice(building.indexOf(m.label)), m.label].join(" → ")}. Inject Lazy<T> to break it.`,
+        `Dependency cycle: ${[...building.slice(building.indexOf(m.label)), m.label].join(" → ")}. Inject Lazy<${m.label}> in ${building[building.length - 1]} to break it.`,
       );
     building.push(m.label);
     try {

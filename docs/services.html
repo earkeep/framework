@@ -61,7 +61,7 @@ export class TodoApp extends ViewElement&lt;TodoAppViewModel&gt; { … }</code><
   <li class="rule" id="DI-4"><a class="id" href="#DI-4">DI-4</a>Every view element has a <code>@container</code> declaration. A view without one is a build error naming what to add.</li>
   <li class="rule" id="DI-5"><a class="id" href="#DI-5">DI-5</a>Needs must be exactly what the view takes from above. A missing entry, an unused entry (with the chain to the element that would need it), and a need nothing on the path provides are build errors.</li>
   <li class="rule" id="DI-6"><a class="id" href="#DI-6">DI-6</a>Two provided services that fit one need, and a service exported by two services files that do not nest, are build errors.</li>
-  <li class="rule" id="DI-7"><a class="id" href="#DI-7">DI-7</a>A dependency cycle is a build error showing the whole chain and suggesting where a <code>Lazy</code> would break it.</li>
+  <li class="rule" id="DI-7"><a class="id" href="#DI-7">DI-7</a>A dependency cycle throws when the services are built (not at build time), showing the whole chain and naming where a <code>Lazy</code> would break it: the last service in the chain injects <code>Lazy&lt;T&gt;</code> of the first.</li>
   <li class="rule" id="DI-8"><a class="id" href="#DI-8">DI-8</a>The decorator is types only: the plugin erases it and its import. <code>tsc</code> checks what it can see (each provided service's parameters are met); the plugin checks the rest, including the views in templates.</li>
 </ul>
 
@@ -159,7 +159,7 @@ __ekOverlay(TodoApp, __ekSpec_TodoApp);</code></pre>
     <li>finds its parent overlay by dispatching a probe event from its view's parent, and takes a path such as <code>x-todo-app[0]/x-todo-editor[0]</code> (tag and index among same-tag siblings), which keys its server state;</li>
     <li>indexes its members by every token they provide, and listens for <code>InjectEvent</code> on its view;</li>
     <li>imports its services modules (once per spec, then cached, <a href="#DI-12">DI-12</a>);</li>
-    <li>answers a request for a token it holds, building on first use: each dependency is resolved from this overlay up through its parents, and failing that by an <code>InjectEvent</code> dispatched from its view (<a href="#DI-15">DI-15</a>). A stack of what is being built catches a cycle at runtime too.</li>
+    <li>answers a request for a token it holds, building on first use: each dependency is resolved from this overlay up through its parents, and failing that by an <code>InjectEvent</code> dispatched from its view (<a href="#DI-15">DI-15</a>). A stack of what is being built catches a cycle (DI-7).</li>
   </ol>
   <p>A <code>props</code> dependency sends the build to the asking view's own small overlay, which is why such an instance lives and dies with its element (<a href="#DI-11">DI-11</a>). <code>Lazy</code> is an object with a memoizing <code>get</code>; <code>Factory</code> calls the providing overlay's build with a fresh reactive props object.</p>
   <p>Wiring a whole app is therefore one manifest of plain data and one small resolver: no reflection, no decorators at runtime, and nothing to configure by hand.</p>

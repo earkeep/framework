@@ -1,14 +1,31 @@
-import type { OnConnect, OnDisconnect, OnStart, Props, Started } from "@earkeep/framework";
-import type { GuardedViewModel, ProbeProps, ProbeViewModel, QuietViewModel, SignalViewModel } from "./types.ts";
+import { watch, flush } from "@earkeep/framework";
+import type { Dispose, Factory, Lazy, OnConnect, OnDisconnect, OnStart, OnStop, Props, Started } from "@earkeep/framework";
+import type {
+  CycleViewModel,
+  GuardedViewModel,
+  LazyViewModel,
+  OrderViewModel,
+  ProbeProps,
+  ProbeViewModel,
+  QuietViewModel,
+  SignalViewModel,
+  WatchViewModel,
+} from "./types.ts";
 
 /** What the fixtures of the rule tests did, in order (a test reads and clears it). */
 export const ruleLog: string[] = [];
 
 /** Loads for as long as nothing aborts it, as a `fetch` does: only the signal ends it. */
-export class Loader implements OnStart {
+export class Loader implements OnStart, OnStop {
   data = "none";
+  private signal?: AbortSignal;
+
+  stop() {
+    ruleLog.push(`stop, aborted=${this.signal?.aborted}`);
+  }
 
   async start(signal: AbortSignal) {
+    this.signal = signal;
     ruleLog.push(`load begins, aborted=${signal.aborted}`);
     try {
       await new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
@@ -100,4 +117,120 @@ export class Fixed {
   readonly id = 7;
   readonly tags = ["a"];
   name = "first";
+}
+
+/** Two services that need each other. */
+export class Ping {
+  constructor(readonly pong: Pong) {}
+}
+
+export class Pong {
+  constructor(readonly ping: Ping) {}
+}
+
+export class CycleViewModelImpl implements CycleViewModel {
+  constructor(private readonly ping: Ping) {}
+
+  get text() {
+    return String(this.ping);
+  }
+}
+
+/** Watches in the synchronous part of start(), and again after its first await. */
+export class Watching implements OnStart, OnStop {
+  n = 0;
+  private late?: Dispose;
+
+  async start() {
+    watch(
+      () => this.n,
+      (n) => ruleLog.push(`sync watch ${n}`),
+    );
+    await Promise.resolve();
+    this.late = watch(
+      () => this.n,
+      (n) => ruleLog.push(`late watch ${n}`),
+    );
+  }
+
+  async stop() {
+    ruleLog.push("stop begins");
+    this.n = 100;
+    await flush();
+    ruleLog.push("stop done");
+    this.late?.();
+  }
+}
+
+export class WatchViewModelImpl implements WatchViewModel {
+  constructor(private readonly watching: Watching) {}
+
+  get n() {
+    return this.watching.n;
+  }
+
+  bump() {
+    this.watching.n++;
+  }
+}
+
+/** Built only when asked for. */
+export class Later {
+  constructor() {
+    ruleLog.push("later built");
+  }
+}
+
+/** Made for the props it is given. */
+export class Item {
+  constructor(private readonly props: Props<{ n: number }>) {}
+
+  get n() {
+    return this.props.n;
+  }
+}
+
+export class LazyViewModelImpl implements LazyViewModel {
+  constructor(
+    private readonly later: Lazy<Later>,
+    private readonly items: Factory<Item, { n: number }>,
+  ) {}
+
+  shown = "lazy";
+
+  /** Whether two get() calls gave the same instance. */
+  checkLater() {
+    this.shown = this.later.get() === this.later.get() ? "same later" : "different later";
+  }
+
+  makeItems() {
+    const a = this.items.create({ n: 1 });
+    const b = this.items.create({ n: 2 });
+    this.shown = `items ${a.n} ${b.n} ${a === b ? "same" : "different"}`;
+  }
+}
+
+/** Its start() never settles. */
+export class Stuck implements OnStart {
+  async start() {
+    ruleLog.push("stuck begins");
+    await new Promise<never>(() => {});
+  }
+}
+
+/** Needs the stuck service, and starts after it was called, not after it finished. */
+export class Dependent implements OnStart {
+  constructor(readonly stuck: Stuck) {}
+
+  start() {
+    ruleLog.push("dependent started");
+  }
+}
+
+export class OrderViewModelImpl implements OrderViewModel {
+  constructor(private readonly dependent: Dependent) {}
+
+  get text() {
+    return this.dependent ? "ordered" : "";
+  }
 }
