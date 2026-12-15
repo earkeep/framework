@@ -406,13 +406,15 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     let changed = false;
     for (const one of found) {
       if ("p" in one || one.given || !givenNodes(one.host).length) continue;
-      const from = drawnBy(one.host, putBack);
+      const drew = drawnBy(one.host, putBack);
+      // An element that is no host of ours (it keeps a plain shadow root, say, and draws its light children) drew nothing we address.
+      const from = found.find((f) => f.host === drew);
       if (!from) {
         one.host.replaceChildren(...givenNodes(one.host));
         putBack.add(one.host);
         changed = true;
-      } else if (!gives.has(from) && "p" in found.find((f) => f.host === from)!) {
-        gives.set(from, one.host);
+      } else if (!gives.has(from.host) && "p" in from) {
+        gives.set(from.host, one.host);
         changed = true;
       }
     }

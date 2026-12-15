@@ -428,6 +428,22 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     expect(scripts.find((one) => one.c === 0)!.s).not.toBe(-1);
   });
 
+  it("is put back when the element that drew it is no host of ours (a plain shadow root, light children drawn)", async () => {
+    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-i1");
+    customElements.define(
+      "x-mixed",
+      class extends HTMLElement {
+        connectedCallback() {
+          this.attachShadow({ mode: "open" });
+          render(html`<ek-i1><b>${"x"}</b></ek-i1>`, this as never, { host: this });
+        }
+      },
+    );
+    const r = await resumed("<x-mixed></x-mixed>", { tables: tablesFor("ek-i1") });
+    expect(r.errors).toEqual([]);
+    expect(scriptsOf(r.html)).toEqual([{ v: 1, c: 0, s: fnv1a("b"), u: 1, p: [] }]);
+  });
+
   it("keeps a host's own drawing when only the page gave content to a host inside what it was given", async () => {
     wrap(() => html`<p>own ${"x"}</p>`, "ek-ok3");
     wrap(() => html`<p ref=${createRef()}>inner</p>`, "ek-in3");
