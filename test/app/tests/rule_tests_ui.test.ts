@@ -2,23 +2,14 @@
  * Black-box tests for spec rules of elements, templates and views that no other test asserts: each renders a real
  * element and reads the DOM it leaves. The rule's ID is in the title, which is what ties the test to the spec.
  */
-import { describe, it, expect, vi } from "vitest";
-import { html, flush, provide, type Template } from "@earkeep/framework";
+import { describe, it, expect } from "vitest";
+import { html, flush, type Template } from "@earkeep/framework";
 import { InjectEvent } from "@earkeep/framework/di";
 import { SlotCard } from "../src/slots/slot_card";
 import { TemplateHost } from "../src/templates/template_host";
-import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
-import type { TodoApi } from "../src/todos/todo_model";
 import { mount, mountRoot, render, settle } from "./helpers";
 
 void SlotCard;
-
-/** Ask the container above `from` for the instance a token names, as a view does. */
-function inject<T extends object>(from: HTMLElement, token: string): T | undefined {
-  const event = new InjectEvent<T>(token as never, from);
-  from.dispatchEvent(event);
-  return event.instance;
-}
 
 /** Render a template that reads from `state`. */
 function show<S extends object>(state: S, template: (s: S) => Template) {
@@ -67,48 +58,62 @@ describe("an element without a slot", () => {
 
 describe("view elements in a list", () => {
   it("VW-9: a row keeps its element and its ViewModel when the list is reordered, and a removed row drops it", async () => {
-    const host = mount("div");
-    provide<TodoApi>(
-      host,
-      new FakeTodoApi([
-        { id: "1", title: "One", done: false },
-        { id: "2", title: "Two", done: false },
-        { id: "3", title: "Three", done: false },
-      ]),
-    );
-    const app = mount("x-todo-app", undefined, host);
-    const rows = () => [...app.querySelectorAll<HTMLElement>("x-todo-item")];
-    // The first overlay of a view loads its services as a module, which can take a while.
-    await vi.waitFor(() => expect(rows()).toHaveLength(3), { timeout: 20_000 });
+    const list = mount<HTMLElement & { names: string[] }>("x-tally-list", (e) => (e.names = ["a", "bb", "ccc"]), mountRoot());
     await settle();
-    const itemToken = "@earkeep/framework/test/app/src/todos/todo_item#TodoItemViewModel";
-    const vmOf = (row: HTMLElement) => inject<{ title: string }>(row, itemToken)!;
+    const row = (name: string) =>
+      [...list.querySelectorAll<HTMLElement>("x-tally-row")].find((r) => r.textContent?.startsWith(`${name}:`))!;
+    const shown = () => [...list.querySelectorAll("x-tally-row")].map((r) => r.textContent);
+    const [a, bb, ccc] = [row("a"), row("bb"), row("ccc")];
+    // Each row's ViewModel counts its own clicks, in the row's own DOM.
+    bb.querySelector("button")!.click();
+    bb.querySelector("button")!.click();
+    ccc.querySelector("button")!.click();
+    await settle();
+    expect(shown()).toEqual(["a: 0", "bb: 4", "ccc: 3"]);
 
-    const before = rows();
-    const models = before.map(vmOf);
-    expect(models.map((m) => m.title)).toEqual(["One", "Two", "Three"]);
-    expect(new Set(models).size).toBe(3);
+    // Reordered: the same elements, each still showing the count its ViewModel holds.
+    list.names = ["ccc", "bb", "a"];
+    await settle();
+    expect(shown()).toEqual(["ccc: 3", "bb: 4", "a: 0"]);
+    expect(row("ccc")).toBe(ccc);
+    expect(row("bb")).toBe(bb);
+    expect(row("a")).toBe(a);
 
-    // Reorder the model's list: the same elements, in the new order, with the ViewModels they had.
-    const todos = inject<{ items: { id: string }[] }>(app, "@earkeep/framework/test/app/src/todos/todo_model#TodoModel")!;
-    todos.items.reverse();
+    // Removed, then back: a new row with a fresh ViewModel.
+    list.names = ["ccc", "a"];
     await settle();
-    const after = rows();
-    for (const [i, from] of [2, 1, 0].entries()) {
-      expect(after[i]).toBe(before[from]);
-      expect(vmOf(after[i])).toBe(models[from]);
-    }
+    expect(bb.isConnected).toBe(false);
+    list.names = ["ccc", "a", "bb"];
+    await settle();
+    expect(row("bb")).not.toBe(bb);
+    expect(shown()).toEqual(["ccc: 3", "a: 0", "bb: 0"]);
+  });
 
-    // Remove one row and bring the same todo back: a new row with a new ViewModel, not the old one.
-    const [removed] = todos.items.splice(0, 1);
+  it("VW-5: a ViewModel without props is shared, and a view drawn again gets it back with its state", async () => {
+    const root = mountRoot();
+    const first = mount("x-tally-total", undefined, root);
     await settle();
-    expect(rows()).toHaveLength(2);
-    expect(before[2].isConnected).toBe(false);
-    todos.items.push(removed);
+    first.querySelector("button")!.click();
+    first.querySelector("button")!.click();
     await settle();
-    const again = rows().at(-1)!;
-    expect(again).not.toBe(before[2]);
-    expect(vmOf(again)).not.toBe(models[2]);
+    expect(first.textContent).toBe("2");
+    first.remove();
+    await settle();
+    const second = mount("x-tally-total", undefined, root);
+    await settle();
+    expect(second.textContent).toBe("2");
+    // Moved to another place under the same container: still the same instance.
+    const wrapper = mount("div", undefined, root);
+    wrapper.append(second);
+    await settle();
+    expect(second.textContent).toBe("2");
+    second.querySelector("button")!.click();
+    await settle();
+    expect(second.textContent).toBe("3");
+    // A container of its own builds its own.
+    const other = mount("x-tally-total", undefined, mountRoot());
+    await settle();
+    expect(other.textContent).toBe("0");
   });
 });
 

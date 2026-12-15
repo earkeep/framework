@@ -6,7 +6,6 @@
 import { describe, it, expect } from "vitest";
 import { html, type Template } from "@earkeep/framework";
 import { TemplateHost } from "../src/templates/template_host";
-import { flush } from "@earkeep/framework";
 import { mount, mountRoot, render, text } from "./helpers";
 
 /** Render a template that reads from `state`. */
@@ -60,7 +59,6 @@ describe("delegated events", () => {
     // Above it, on the host: runs after the root's listener, which already drew what the handler changed.
     frame.addEventListener("click", () => seen.push(`host:${text(panel, ".count")}`));
     panel.querySelector("button")!.click();
-    flush();
     expect(seen).toEqual(["panel:0", "host:1"]);
   });
 });

@@ -196,20 +196,13 @@ describe("view elements", () => {
     expect(text(panel, ".doubled")).toBe("4");
   });
 
-  it("gets the same ViewModel back when it is remounted (VW-5)", async () => {
+  it("gets the same ViewModel back when it is remounted", async () => {
     const root = mountRoot();
     const panel = mount("x-counter-panel", undefined, root);
-    const token = "@earkeep/framework/test/app/src/components/counter_panel#CounterPanelViewModel" as never;
-    const first = new InjectEvent<object>(token, panel);
-    panel.dispatchEvent(first);
     panel.querySelector("button")!.click();
     panel.remove();
     await settle();
     const again = mount("x-counter-panel", undefined, root);
-    const second = new InjectEvent<object>(token, again);
-    again.dispatchEvent(second);
-    expect(second.instance).toBeDefined();
-    expect(second.instance).toBe(first.instance);
     expect(text(again, ".count")).toBe("1");
   });
 

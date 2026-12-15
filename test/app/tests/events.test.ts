@@ -7,7 +7,7 @@ void GlobalKeys;
 describe("document and window events bound in a template", () => {
   afterEach(() => document.body.replaceChildren());
 
-  it("hears the document's and the window's events while the part is drawn (TPL-25)", async () => {
+  it("hears the document's and the window's events while the part is drawn (TPL-9)", async () => {
     const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
