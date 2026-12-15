@@ -6,7 +6,8 @@
 import { describe, it, expect } from "vitest";
 import { html, type Template } from "@earkeep/framework";
 import { TemplateHost } from "../src/templates/template_host";
-import { render } from "./helpers";
+import { flush } from "@earkeep/framework";
+import { mount, mountRoot, render, text } from "./helpers";
 
 /** Render a template that reads from `state`. */
 function show<S extends object>(state: S, template: (s: S) => Template) {
@@ -48,5 +49,18 @@ describe("delegated events", () => {
     el.querySelector("div")!.addEventListener("pointerover", () => heard.push("ancestor"));
     el.querySelector("button")!.dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect(heard).toEqual(["button", "ancestor"]);
+  });
+
+  it("TPL-7: inside a shadow root the one listener per type is on that root, between an ancestor's native listener and the host's", () => {
+    const frame = mount("x-shadow-frame", undefined, mountRoot());
+    const panel = frame.shadowRoot!.querySelector("x-counter-panel")!;
+    const seen: string[] = [];
+    // Below the shadow root: runs before the template's handler, so the count is still 0.
+    panel.addEventListener("click", () => seen.push(`panel:${text(panel, ".count")}`));
+    // Above it, on the host: runs after the root's listener, which already drew what the handler changed.
+    frame.addEventListener("click", () => seen.push(`host:${text(panel, ".count")}`));
+    panel.querySelector("button")!.click();
+    flush();
+    expect(seen).toEqual(["panel:0", "host:1"]);
   });
 });

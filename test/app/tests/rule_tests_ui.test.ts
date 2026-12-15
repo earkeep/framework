@@ -9,7 +9,7 @@ import { SlotCard } from "../src/slots/slot_card";
 import { TemplateHost } from "../src/templates/template_host";
 import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
 import type { TodoApi } from "../src/todos/todo_model";
-import { mount, render, settle } from "./helpers";
+import { mount, mountRoot, render, settle } from "./helpers";
 
 void SlotCard;
 
@@ -152,5 +152,72 @@ describe("names of bindings", () => {
     vm.code = "stop()";
     await flush();
     expect(button.getAttribute("onclick")).toBe("stop()");
+  });
+});
+
+describe("tag names", () => {
+  it("EL-6: a trailing View or Element is left out of the tag", async () => {
+    // ShelfView is <x-shelf>, StampElement is <x-stamp>; neither keeps the suffix.
+    expect(customElements.get("x-shelf")).toBeDefined();
+    expect(customElements.get("x-shelf-view")).toBeUndefined();
+    expect(customElements.get("x-stamp")).toBeDefined();
+    expect(customElements.get("x-stamp-element")).toBeUndefined();
+    // A multi-word name keeps its kebab case, and only the end is cut: ShelfRowView is <x-shelf-row>.
+    expect(customElements.get("x-shelf-row")).toBeDefined();
+    expect(customElements.get("x-shelf-row-view")).toBeUndefined();
+    const stamp = mount("x-stamp");
+    await settle();
+    expect(stamp.querySelector("b.stamp")?.textContent).toBe("stamp");
+    expect(stamp.localName).toBe("x-stamp");
+  });
+});
+
+describe("injection", () => {
+  it("DI-13: the nearest container answers an InjectEvent and stops it; one nobody answers goes on", () => {
+    const token = "@earkeep/framework/test/app/src/components/counter_panel#CounterPanelViewModel";
+    const outer = mountRoot();
+    const inner = mountRoot(outer);
+    const probe = mount("div", undefined, inner);
+    const aboveInner: unknown[] = [];
+    outer.addEventListener(InjectEvent.type, (e) => aboveInner.push((e as InjectEvent).instance));
+
+    const near = new InjectEvent<object>(token as never, probe);
+    probe.dispatchEvent(near);
+    expect(near.instance).toBeDefined();
+    // The outer container never heard it: the inner one stopped it.
+    expect(aboveInner).toEqual([]);
+    const far = new InjectEvent<object>(token as never, outer);
+    outer.dispatchEvent(far);
+    expect(far.instance).toBeDefined();
+    expect(far.instance).not.toBe(near.instance);
+
+    // A container that does not hold the token lets the event bubble on, to the document.
+    const reached: Event[] = [];
+    const onInject = (e: Event) => reached.push(e);
+    document.addEventListener(InjectEvent.type, onInject);
+    const unheld = new InjectEvent<object>("@earkeep/framework/test/app/src/nowhere#Nothing" as never, probe);
+    probe.dispatchEvent(unheld);
+    document.removeEventListener(InjectEvent.type, onInject);
+    expect(reached).toEqual([unheld]);
+    expect(unheld.instance).toBeUndefined();
+
+    // The event is composed: a requester inside a shadow root is answered by a container outside it.
+    const host = mount("div", undefined, inner);
+    const inside = host.attachShadow({ mode: "open" }).appendChild(document.createElement("div"));
+    const across = new InjectEvent<object>(token as never, inside);
+    inside.dispatchEvent(across);
+    expect(across.instance).toBe(near.instance);
+  });
+});
+
+describe("JSX text", () => {
+  it('TPL-5: JSX trims the lines of text, joins them by a space, keeps {" "} and entities, and escapes a string expression', async () => {
+    const el = mount("x-jsx-text");
+    await settle();
+    expect(el.querySelector(".lines")!.textContent).toBe("first line second line");
+    expect(el.querySelector(".space")!.textContent).toBe("one two");
+    expect(el.querySelector(".entity")!.textContent).toBe("Fish & chips");
+    expect(el.querySelector(".expression b")).toBeNull();
+    expect(el.querySelector(".expression")!.textContent).toBe("<b>Ada</b>");
   });
 });
