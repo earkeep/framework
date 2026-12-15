@@ -39,19 +39,19 @@
 </ul>
 
 <h2 id="casts">Casting the event target</h2>
-<p><b>The habit.</b> <code>(e.target as HTMLInputElement).value</code> in a handler, and <code>(e as CustomEvent&lt;string&gt;).detail</code> for an event from another element.</p>
+<p><b>The habit.</b> <code>(e.target as HTMLInputElement).value</code> in a handler, and <code>(e as CustomEvent&lt;string&gt;).detail</code> for an event from another element. Copying a field's value back is the next habit, not this one: <a href="#hand-bind">use <code>bind</code></a>.</p>
 <p><b>Why it hurts.</b> The cast is a promise the compiler cannot check. Most events bubble (<a href="templates.html#TPL-7">TPL-7</a>), so <code>target</code> is whatever element inside the listener's own was hit: the icon in a button, the option in a menu. For <code>@click=${(e) =&gt; use((e.target as HTMLButtonElement).dataset.id)}</code> a click on an icon inside the button reads <code>undefined</code>. The cast is right until someone adds a child, then <code>value</code> is <code>undefined</code> and nothing in the build says so.</p>
 <p><b>Instead.</b> <code>currentTarget</code> is the element that has the handler (<a href="templates.html#TPL-6">TPL-6</a>), so type it on the handler's parameter. For an element that declares its events, the handler is given the <code>CustomEvent</code> with the declared detail, and the build checks the handler against it (<a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>).</p>
 <pre><code><span class="c">// before</span>
-&lt;input @input=${(e: Event) =&gt; (vm.draft = (e.target as HTMLInputElement).value)}&gt;
+&lt;input @keydown=${(e: Event) =&gt; vm.press((e.target as HTMLInputElement).value, (e as KeyboardEvent).key)}&gt;
 &lt;x-month-calendar @day=${(e: Event) =&gt; vm.pick((e as CustomEvent&lt;string&gt;).detail)}&gt;&lt;/x-month-calendar&gt;
 
 <span class="c">// after</span>
-&lt;input @input=${this.type}&gt;
+&lt;input @keydown=${this.pressed}&gt;
 &lt;x-month-calendar @day=${this.picked}&gt;&lt;/x-month-calendar&gt;
 
 <span class="c">// this.vm is the view's own, held by the framework (VW-14): no field, no assignment in render</span>
-private type(e: Event &amp; { currentTarget: HTMLInputElement }) { this.vm.draft = e.currentTarget.value; }
+private pressed(e: KeyboardEvent &amp; { currentTarget: HTMLInputElement }) { this.vm.press(e.currentTarget.value, e.key); }
 private picked(e: CustomEvent&lt;string&gt;) { this.vm.pick(e.detail); }</code></pre>
 <p>Rules: <a href="templates.html#TPL-6">TPL-6</a>, <a href="templates.html#TPL-21">TPL-21</a>, <a href="first_element.html#EL-11">EL-11</a>, <a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>.</p>
 

@@ -104,11 +104,11 @@ chip.label = "later";                                <span class="c">// property
 
 <h3 id="rest">Rest props</h3>
 <p>A component is also given what it does not declare: a <code>data-*</code> or <code>aria-*</code> attribute, a <code>class</code> or <code>style</code>, a property a template sets with <span class="ts"><code>.name=${v}</code></span><span class="jsx"><code>prop:name={v}</code></span>. They are in <code>props.rest</code>, a record that is typed <code>Readonly&lt;Record&lt;string, unknown&gt;&gt;</code>, and a <a href="templates.html#spread">spread</a> hands them on to a child:</p>
-<div class="syntax"><pre class="ts"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
+<div class="syntax"><pre class="ts"><code>export class TagChip extends UIElement&lt;TagChipProps, TagChipEvents&gt; {
   render(props: TagChipProps &amp; RestProps) {
     return html`&lt;button ${spread(props.rest)} class=${["chip", props.rest.class]}&gt;${props.label}&lt;/button&gt;`;
   }
-}</code></pre><pre class="jsx"><code>export class TagChip extends UIElement&lt;TagChipProps&gt; {
+}</code></pre><pre class="jsx"><code>export class TagChip extends UIElement&lt;TagChipProps, TagChipEvents&gt; {
   render(props: TagChipProps &amp; RestProps) {
     return &lt;button {...props.rest} class={["chip", props.rest.class]}&gt;{props.label}&lt;/button&gt;;
   }

@@ -34,7 +34,7 @@
   <tr><td>Spread</td><td><code>&lt;li ${spread(record)}&gt;</code></td><td><code>&lt;li {...record}&gt;</code></td><td>A record in attribute position: sets attributes, props, properties and listeners by name (see <a href="#spread">Spread</a>)</td></tr>
   <tr><td>Ref</td><td><code>ref=${r}</code></td><td><code>ref={r}</code></td><td>Gives code the element (see <a href="#refs">Refs</a>)</td></tr>
 </table>
-<p class="jsx">In JSX the namespaces are the sigils, one to one, and a plain name is always an attribute, as it is in a template string: <code>value</code>, <code>checked</code> and <code>disabled</code> on an element are attributes, so the live value of a field is <code>prop:value</code> and a boolean attribute is <code>bool:disabled</code>. A JSX name takes one colon, so the target of a document or window listener is its namespace, the way <code>@document:</code> is its prefix in a template. <a href="#TPL-25">TPL-25</a> has the rule.</p>
+<p class="jsx">In JSX the namespaces are the sigils, one to one, and a plain name is always an attribute, as it is in a template string: <code>value</code>, <code>checked</code> and <code>disabled</code> on an element are attributes, so the live value of a field is <code>prop:value</code> (or <code>bind</code> for a field the user edits, see <a href="#bind">Two-way binding</a>) and a boolean attribute is <code>bool:disabled</code>. A JSX name takes one colon, so the target of a document or window listener is its namespace, the way <code>@document:</code> is its prefix in a template. <a href="#TPL-25">TPL-25</a> has the rule.</p>
 <div class="syntax"><pre class="ts"><code>render(vm: TodoListViewModel) {
   return html`
     &lt;form @submit=${this.add}&gt;
@@ -302,23 +302,25 @@ private add(e: Event) {
     [0, 0, [0],    "@submit",   ["", ""]],   <span class="c">// [walk index, value index, path, binding name, static strings]</span>
     [1, 1, [0, 1], "ref",       ["", ""]],
     [1, 2, [0, 1], ".value",    ["", ""]],
-    [1, 3, [0, 1], "@input",    ["", ""]],
-    [2, 4, [0, 3], "?disabled", ["", ""]],
-    [4, 5, [2, 1]],                          <span class="c">// a child part: the start marker's path</span>
-    [7, 6, [4, 0]],
+    [1, 3, [0, 1], "@input",    ["", ""]],        <span class="c">// bind: the property and its two listeners</span>
+    [1, 4, [0, 1], "@compositionend", ["", ""]],
+    [2, 5, [0, 3], "?disabled", ["", ""]],
+    [4, 6, [2, 1]],                          <span class="c">// a child part: the start marker's path</span>
+    [7, 7, [4, 0]],
   ],
   0,                                         <span class="c">// 1 when the markup is one root element</span>
-  [0, 1, 1, 0, 1, 1, 1],                     <span class="c">// which values are thunks</span>
+  [0, 1, 1, 0, 0, 1, 1, 1],                  <span class="c">// which values are thunks</span>
   { "x-todo-item": () =&gt; import("/src/todos/todo_item.ts") },   <span class="c">// lazy element loaders</span>
 );
 
 render(vm) {
   if (vm.loading) return __ekHtml(__ekT0, []);
   return __ekHtml(__ekT1, [
-    this.add,                                                                  <span class="c">// a path: called on its object (TPL-21)</span>
+    (...a) =&gt; __ekCall(this?.add, this, a),                                    <span class="c">// a path: called on its object, as the event arrives (TPL-21)</span>
     () =&gt; this.#input,
-    () =&gt; vm.draft,                                                            <span class="c">// a thunk</span>
-    (e) =&gt; (vm.draft = e.target.value),                                      <span class="c">// the write bind lowers to</span>
+    () =&gt; (vm.draft ?? ""),                                                    <span class="c">// bind's read, a thunk</span>
+    (e) =&gt; { if (!e.isComposing) vm.draft = e.currentTarget.value; },          <span class="c">// bind's write, as the user types</span>
+    (e) =&gt; { vm.draft = e.currentTarget.value; },                              <span class="c">// and when an IME composition ends</span>
     () =&gt; !vm.draft,
     () =&gt; repeat(vm.items, (t) =&gt; t.id, (t) =&gt; __ekHtml(__ekT2, [t])),
     () =&gt; vm.remaining,
