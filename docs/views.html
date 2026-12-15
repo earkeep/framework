@@ -52,7 +52,7 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
     if (vm.loading) return html`&lt;p&gt;Loading…&lt;/p&gt;`;
     return html`
       &lt;form @submit=${this.add}&gt;
-        &lt;input .value=${vm.draft} @input=${this.type}&gt;
+        &lt;input bind=${vm.draft}&gt;
         &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
       &lt;/form&gt;
       &lt;ul&gt;${repeat(vm.items, (t) =&gt; t.id, (t) =&gt; html`&lt;li&gt;&lt;x-todo-item .todo=${t}&gt;&lt;/x-todo-item&gt;&lt;/li&gt;`)}&lt;/ul&gt;
@@ -64,10 +64,6 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
     e.preventDefault();
     this.vm.add();
   }
-
-  private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
-    this.vm.draft = e.currentTarget.value;
-  }
 }</code></pre><pre class="jsx"><code>import { ViewElement, container, repeat } from "@earkeep/framework";
 import type { TodoItemViewModel } from "./todo_item";
 
@@ -78,7 +74,7 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
     return (
       &lt;&gt;
         &lt;form on:submit={this.add}&gt;
-          &lt;input prop:value={vm.draft} on:input={this.type} /&gt;
+          &lt;input bind={vm.draft} /&gt;
           &lt;button bool:disabled={!vm.draft}&gt;Add&lt;/button&gt;
         &lt;/form&gt;
         &lt;ul&gt;{repeat(vm.items, (t) =&gt; t.id, (t) =&gt; &lt;li&gt;&lt;x-todo-item prop:todo={t} /&gt;&lt;/li&gt;)}&lt;/ul&gt;
@@ -90,10 +86,6 @@ export class TodoList extends ViewElement&lt;TodoListViewModel&gt; {
   private add(e: Event) {
     e.preventDefault();
     this.vm.add();
-  }
-
-  private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
-    this.vm.draft = e.currentTarget.value;
   }
 }</code></pre></div>
 <p>The <code>@container&lt;Provides, Needs&gt;()</code> line says what the view provides and what it takes from above. Here it provides nothing and takes its own ViewModel and the one its rows use. <a href="services.html">Chapter 5</a> is about that line; for now, <code>npx earkeep needs</code> prints the right one for every view.</p>
@@ -279,7 +271,7 @@ document.body.append(document.createElement("x-todo-app"));</code></pre>
   <li><b>Inject.</b> The element asks for <code>TodoAppViewModel</code> with an <code>InjectEvent</code>; its overlay builds it, and the models it needs, starting them as they are built.</li>
   <li><b>Render.</b> <code>render(vm)</code> runs, and <code>&lt;x-todo-list&gt;</code> appears. Its own <code>InjectEvent</code> bubbles up to the app's overlay, which builds <code>TodoListViewModel</code> on first use.</li>
   <li><b>Rows.</b> When the todos arrive, each <code>&lt;x-todo-item&gt;</code> connects and gets a ViewModel built for its props.</li>
-  <li><b>Update.</b> The user types; the handler sets <code>vm.draft</code>; the parts that read it update before the event ends.</li>
+  <li><b>Update.</b> The user types; the <code>bind</code> on the input sets <code>vm.draft</code>; the parts that read it update before the event ends.</li>
   <li><b>Disconnect.</b> A removed element stops tracking. A per-element ViewModel goes with its element; an element with an overlay stops it.</li>
 </ol>
 

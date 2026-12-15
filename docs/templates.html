@@ -38,7 +38,7 @@
 <div class="syntax"><pre class="ts"><code>render(vm: TodoListViewModel) {
   return html`
     &lt;form @submit=${this.add}&gt;
-      &lt;input .value=${vm.draft} @input=${this.type}&gt;
+      &lt;input bind=${vm.draft}&gt;
       &lt;button ?disabled=${!vm.draft}&gt;Add&lt;/button&gt;
     &lt;/form&gt;
     &lt;p class=${["count", !vm.remaining &amp;&amp; "done"]}&gt;${vm.remaining} left&lt;/p&gt;
@@ -48,15 +48,11 @@
 private add(e: Event) {
   e.preventDefault();
   this.vm.add();
-}
-
-private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
-  this.vm.draft = e.currentTarget.value;
 }</code></pre><pre class="jsx"><code>render(vm: TodoListViewModel) {
   return (
     &lt;&gt;
       &lt;form on:submit={this.add}&gt;
-        &lt;input prop:value={vm.draft} on:input={this.type} /&gt;
+        &lt;input bind={vm.draft} /&gt;
         &lt;button bool:disabled={!vm.draft}&gt;Add&lt;/button&gt;
       &lt;/form&gt;
       &lt;p class={["count", !vm.remaining &amp;&amp; "done"]}&gt;{vm.remaining} left&lt;/p&gt;
@@ -67,10 +63,6 @@ private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
 private add(e: Event) {
   e.preventDefault();
   this.vm.add();
-}
-
-private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
-  this.vm.draft = e.currentTarget.value;
 }</code></pre></div>
 <ul class="rules">
   <li class="rule" id="TPL-1"><a class="id" href="#TPL-1">TPL-1</a>Text in a child part is always escaped. A string never becomes markup; only <a href="#unsafe"><code>unsafeHTML</code></a> and <code>unsafeSVG</code> insert markup.</li>
@@ -119,7 +111,7 @@ private type(e: Event &amp; { currentTarget: HTMLInputElement }) {
 &lt;div on:wheel$passive={this.#onWheel}&gt;
 &lt;div on:click$self={this.close}&gt;</code></pre></div>
 <p><code>prevent</code> is unconditional, so a handler that prevents only for some keys keeps its own <code>preventDefault()</code>.<span class="jsx"> The types keep the event through the suffix (<code>on:pick$stop</code> hands its function the <code>CustomEvent</code> a declared <code>pick</code> carries), but not the modifier names, which the build checks. On an element that declares events, a handler for an event it does not declare, and any modified name, takes a function: an object with <code>handleEvent</code> is not typed there (it is a type error even for the DOM's and declared events, since the catch-all for undeclared names applies to every <code>on:</code> name).</span> A conditional listener is <span class="ts"><code>@keydown=${open ? fn : null}</code></span><span class="jsx"><code>on:keydown={open ? fn : null}</code></span>.</p>
-<p><b>Known limitations.</b> These are accepted, not planned fixes.<span class="jsx"> In JSX a listener object (<code>{ handleEvent(e) {…} }</code>) is a type error as <code>on:name</code> on an element that declares its events, as said above. The declared and the catch-all signatures already overlap, and with an object among the alternatives TypeScript could not type the handler's parameter, so <code>on:pick$stop</code> would lose its contextual <code>CustomEvent</code>. Pass a function (<code>on:pick={obj.handleEvent}</code> is called as <code>obj.handleEvent(event)</code>, <a href="#TPL-21">TPL-21</a>, or <code>on:pick={(e) =&gt; obj.handleEvent(e)}</code>), or use an <code>html</code> template, where a listener object works.</span> A native <code>document</code> listener added outside a template before the framework's delegated listener of a type (<a href="#TPL-7">TPL-7</a>), that calls <code>stopImmediatePropagation()</code>, keeps the event from the template's own <span class="ts"><code>@document:</code></span><span class="jsx"><code>document:</code></span> listeners of that type (and, when the app is not in a shadow root, from every template handler of it); a bubble-phase <code>stopPropagation()</code> does not (<a href="#TPL-27">TPL-27</a>). The framework adds its delegated listener when the first template listener of that type is drawn, once, and never removes it. Call <code>stopPropagation()</code> in such a listener, add it after that listener was drawn, or bind it as a template <span class="ts"><code>@document:</code></span><span class="jsx"><code>document:</code></span> part.</p>
+<p><b>Known limitations.</b> These are accepted, not planned fixes.<span class="jsx"> In JSX a listener object (<code>{ handleEvent(e) {…} }</code>) is a type error as <code>on:name</code> on an element that declares its events, as said above. The declared and the catch-all signatures already overlap, and with an object among the alternatives TypeScript could not type the handler's parameter, so <code>on:pick$stop</code> would lose its contextual <code>CustomEvent</code>. Pass a function (<code>on:pick={obj.handleEvent}</code> is called as <code>obj.handleEvent(event)</code>, <a href="#TPL-21">TPL-21</a>, or <code>on:pick={obj.handleEvent}</code>), or use an <code>html</code> template, where a listener object works.</span> A native <code>document</code> listener added outside a template before the framework's delegated listener of a type (<a href="#TPL-7">TPL-7</a>), that calls <code>stopImmediatePropagation()</code>, keeps the event from the template's own <span class="ts"><code>@document:</code></span><span class="jsx"><code>document:</code></span> listeners of that type (and, when the app is not in a shadow root, from every template handler of it); a bubble-phase <code>stopPropagation()</code> does not (<a href="#TPL-27">TPL-27</a>). The framework adds its delegated listener when the first template listener of that type is drawn, once, and never removes it. Call <code>stopPropagation()</code> in such a listener, add it after that listener was drawn, or bind it as a template <span class="ts"><code>@document:</code></span><span class="jsx"><code>document:</code></span> part.</p>
 <p>Use <span class="ts"><code>@document:</code></span><span class="jsx"><code>document:</code></span> in place of a listener added in <code>connectedCallback</code> and removed in <code>disconnectedCallback</code>. Put it on the element that is drawn while it should listen, so a menu listens for a press outside only while its panel is open:</p>
 <div class="syntax"><pre class="ts"><code>${vm.open ? html`&lt;div class="panel" @document:pointerdown=${vm.close}&gt;…&lt;/div&gt;` : null}</code></pre><pre class="jsx"><code>{vm.open ? &lt;div class="panel" document:pointerdown={vm.close}&gt;…&lt;/div&gt; : null}</code></pre></div>
 
@@ -255,7 +247,7 @@ html`&lt;button ${this.props.rest}&gt;${label}&lt;/button&gt;`   <span class="c"
 render(vm: TodoListViewModel) {
   return html`
     &lt;form @submit=${this.add}&gt;
-      &lt;input ref=${this.#input} .value=${vm.draft} @input=${this.type}&gt;
+      &lt;input ref=${this.#input} bind=${vm.draft}&gt;
     &lt;/form&gt;
   `;
 }
@@ -268,7 +260,7 @@ private add(e: Event) {
 render(vm: TodoListViewModel) {
   return (
     &lt;form on:submit={this.add}&gt;
-      &lt;input ref={this.#input} prop:value={vm.draft} on:input={this.type} /&gt;
+      &lt;input ref={this.#input} bind={vm.draft} /&gt;
     &lt;/form&gt;
   );
 }
@@ -323,10 +315,10 @@ private add(e: Event) {
 render(vm) {
   if (vm.loading) return __ekHtml(__ekT0, []);
   return __ekHtml(__ekT1, [
-    (e) =&gt; { e.preventDefault(); vm.add(); this.#input.value?.focus(); },   <span class="c">// passed as is</span>
+    this.add,                                                                  <span class="c">// a path: called on its object (TPL-21)</span>
     () =&gt; this.#input,
     () =&gt; vm.draft,                                                            <span class="c">// a thunk</span>
-    (e) =&gt; (vm.draft = e.target.value),
+    (e) =&gt; (vm.draft = e.target.value),                                      <span class="c">// the write bind lowers to</span>
     () =&gt; !vm.draft,
     () =&gt; repeat(vm.items, (t) =&gt; t.id, (t) =&gt; __ekHtml(__ekT2, [t])),
     () =&gt; vm.remaining,
