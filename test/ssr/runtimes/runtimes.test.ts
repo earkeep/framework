@@ -59,15 +59,15 @@ const renderMany = (command: string) =>
   run(command, [join(here, "render_many.mjs"), built.server, join(built.client, "index.html"), ...users]);
 
 describe("rendering many pages at once", () => {
-  it("in Node", async () => {
+  it("in Node (SSR-20)", async () => {
     expectOwnPages(JSON.parse(await renderMany(process.execPath)));
   }, 60_000);
 
-  it("in Bun", async () => {
+  it("in Bun (SSR-20)", async () => {
     expectOwnPages(JSON.parse(await renderMany(bun)));
   }, 60_000);
 
-  it("in Cloudflare Workers (workerd)", async () => {
+  it("in Cloudflare Workers (workerd) (SSR-19, SSR-20)", async () => {
     const mf = new Miniflare({
       modules: [{ type: "ESModule", path: built.server, contents: readFileSync(built.server, "utf8") }],
       modulesRoot: dirname(built.server),
@@ -84,6 +84,22 @@ describe("rendering many pages at once", () => {
       expectOwnPages(pages);
     } finally {
       await mf.dispose();
+    }
+  }, 60_000);
+});
+
+describe("Cloudflare Workers without the nodejs_compat flag", () => {
+  it("cannot load the renderer, which needs node:async_hooks to keep each page's globals apart (SSR-19)", async () => {
+    const mf = new Miniflare({
+      modules: [{ type: "ESModule", path: built.server, contents: readFileSync(built.server, "utf8") }],
+      modulesRoot: dirname(built.server),
+      compatibilityDate: "2026-08-01",
+      bindings: { PAGE: readFileSync(join(built.client, "index.html"), "utf8") },
+    });
+    try {
+      await expect(mf.ready).rejects.toThrow(/node:async_hooks/);
+    } finally {
+      await mf.dispose().catch(() => {});
     }
   }, 60_000);
 });
@@ -158,7 +174,7 @@ describe("in the browser", () => {
     server?.kill();
   });
 
-  it("hydrates the rendered page without fetching again or mismatches, and stays interactive", async () => {
+  it("hydrates the rendered page without fetching again or mismatches, and stays interactive (SSR-6, SSR-7, SSR-9)", async () => {
     const tab = await browser.newPage();
     const messages: string[] = [];
     tab.on("console", (m) => messages.push(m.text()));

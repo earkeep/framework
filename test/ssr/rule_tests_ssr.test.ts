@@ -1,0 +1,112 @@
+/** Rules of the server render that no other test file names: SSR-12 and SSR-23, asserted on rendered output. */
+import { describe, it, expect } from "vitest";
+import { build } from "vite";
+import { runInNewContext } from "node:vm";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRenderer } from "../../src/ssr/render.ts";
+import { customElements } from "../../src/ssr/install.ts";
+import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
+import { isServerRender } from "../../src/server_render.ts";
+import earkeep from "../../src/vite/index.ts";
+import { body, resumed } from "./resume_fixtures.ts";
+
+/** Every start tag of a page: its tag name and the attributes it carries, as written. */
+const startTags = (html: string) => [...html.matchAll(/<([a-z][\w-]*)((?:\s+[^\s>=]+(?:="[^"]*")?)*)\s*>/g)].map((m) => [m[1], m[2]]);
+
+describe("a resumable render", () => {
+  // The doc's example hosts: a text, an attribute, a conditional, a repeat, an event and a shadow root among them.
+  const markup = "<ek-hello></ek-hello><ek-link></ek-link><ek-panel></ek-panel><ek-files-list></ek-files-list><ek-pin></ek-pin>";
+
+  it("writes no comment marker and no attribute of the framework's on a node, where a render without resume writes markers (SSR-23)", async () => {
+    const result = await resumed(markup);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    const page = body(result.html);
+    expect(page).not.toContain("<!--");
+    // Each element has only the attributes its template wrote; the scripts the writer adds carry their type and nothing else.
+    expect(startTags(page).filter(([tag]) => tag !== "script")).toEqual([
+      ["ek-hello", ""],
+      ["p", ""],
+      ["ek-link", ""],
+      ["a", ' class="link" href="/docs"'],
+      ["ek-panel", ""],
+      ["section", ""],
+      ["div", ' class="panel"'],
+      ["ek-files-list", ""],
+      ["ul", ""],
+      ["li", ""],
+      ["li", ""],
+      ["ek-pin", ""],
+      ["form", ""],
+      ["button", ""],
+    ]);
+
+    // The same hosts without the option: the markers of SSR-7, the default.
+    const plain = await createRenderer().render({ url: "https://app.test/", html: `<!doctype html><html><body>${markup}</body></html>` });
+    expect(plain.errors).toEqual([]);
+    expect(body(plain.html)).toContain("<!--[-->");
+  });
+});
+
+describe("isServerRender", () => {
+  it("is true for the elements a render draws, from their construction, and false outside it (SSR-12)", async () => {
+    const seen: boolean[] = [];
+    customElements.define(
+      "x-asks-server",
+      class extends HTMLElement {
+        constructor() {
+          super();
+          seen.push(isServerRender());
+        }
+        connectedCallback() {
+          this.textContent = `server: ${isServerRender()}`;
+        }
+      },
+    );
+    const result = await createRenderer().render({
+      url: "https://app.test/",
+      html: "<!doctype html><html><body><x-asks-server></x-asks-server></body></html>",
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.html).toContain("<x-asks-server>server: true</x-asks-server>");
+    expect(seen).toEqual([true]);
+    expect(isServerRender()).toBe(false);
+  });
+
+  it("is always false in a build with serverRender: false (SSR-12)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "earkeep-ssr-flag-"));
+    try {
+      mkdirSync(join(root, "src"));
+      writeFileSync(
+        join(root, "src/main.ts"),
+        `import { isServerRender } from "@earkeep/framework";\n(globalThis as any).answer = isServerRender();\n`,
+      );
+      const framework = fileURLToPath(new URL("../../src/", import.meta.url));
+      const run = async (serverRender: boolean) => {
+        const result = await build({
+          root,
+          configFile: false,
+          logLevel: "silent",
+          resolve: { alias: [{ find: /^@earkeep\/framework$/, replacement: `${framework}index.ts` }] },
+          plugins: [earkeep({ gallery: false, serverRender })],
+          build: { write: false, lib: { entry: join(root, "src/main.ts"), formats: ["iife"], name: "app" } },
+        });
+        const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+        const code = outputs.map((o) => ("code" in o ? o.code : "")).join("\n");
+        // A page the renderer has marked: its document says so.
+        const document = { documentElement: { getAttribute: (name: string) => (name === "data-earkeep-render" ? "server" : null) } };
+        const context: Record<string, unknown> = { document };
+        context.globalThis = context;
+        runInNewContext(code, context);
+        return context.answer;
+      };
+      expect(await run(true)).toBe(true);
+      expect(await run(false)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
