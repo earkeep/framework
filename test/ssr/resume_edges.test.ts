@@ -35,7 +35,7 @@ async function edge(template: (el: HTMLElement) => unknown, o: Edge = {}) {
 }
 
 describe("text parts", () => {
-  it("count a newline once however the page wrote it (CR LF and a lone CR)", async () => {
+  it("count a newline once however the page wrote it (CR LF and a lone CR) (SSR-25)", async () => {
     const crlf = await edge(() => html`<p>${"a\r\nb"}${"x"}</p>`);
     expect(crlf.result.errors).toEqual([]);
     expect(crlf.html).toContain("a\r\nbx");
@@ -48,7 +48,7 @@ describe("text parts", () => {
     expect(cr.parts[1].f).toBe(3);
   });
 
-  it("survive the newline a parser drops after a <pre> start tag", async () => {
+  it("survive the newline a parser drops after a <pre> start tag (SSR-25)", async () => {
     const pre = await edge(() => html`<pre>${"\nfoo"}</pre>`);
     expect(pre.result.errors).toEqual([]);
     expect(pre.html).toContain("<pre>\n\nfoo</pre>");
@@ -59,7 +59,7 @@ describe("text parts", () => {
     expect(empty.html).toContain("<pre>\n\nfoo</pre>");
   });
 
-  it("count UTF-16 units, so a surrogate pair is two", async () => {
+  it("count UTF-16 units, so a surrogate pair is two (SSR-25)", async () => {
     const pairs = await edge(() => html`<p>${"\u{1F600}"}${"é"}${"z"}</p>`);
     expect(pairs.result.errors).toEqual([]);
     expect(pairs.parts).toEqual([
@@ -97,7 +97,7 @@ describe("text parts", () => {
 describe("ranges", () => {
   const files = ["a", "b"];
 
-  it("write one width for items of the same width, and none for width 1", async () => {
+  it("write one width for items of the same width, and none for width 1 (BLD-17)", async () => {
     const wide = await edge(
       () =>
         html`<dl>${repeat(
@@ -237,11 +237,11 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
         )}</ul>`,
       "a repeat item is not a template",
     ));
-  it("a branch that begins with text", () =>
+  it("a branch that begins with text (BLD-17)", () =>
     stale(() => html`<p>${html`hi <b>${"x"}</b>`}</p>`, "a branch or an item does not begin and end with an element", {
       branches: ["hi <b></b>"],
     }));
-  it("a branch with a comment", () =>
+  it("a branch with a comment (BLD-17)", () =>
     stale(() => html`<p>${html`<b></b><!-- c --><b></b>`}</p>`, "a branch or an item holds a comment", {
       branches: ["<b></b><!-- c --><b></b>"],
     }));
@@ -250,7 +250,7 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   it("a text part followed by a comment", () => stale(() => html`<p>${"a"}<!-- c --></p>`, "a comment follows a text part"));
   it("an overlay the build does not list", () =>
     stale(() => html`<p>x</p>`, "the overlay /nope is not in the overlay table", { resume: { overlaysOf: () => ["/nope"] } }));
-  it("a part in an item's second element", () =>
+  it("a part in an item's second element (BLD-17)", () =>
     stale(
       () =>
         html`<dl>${repeat(
@@ -673,7 +673,7 @@ describe("the wire format", () => {
     expect(wireProblem({ p: [{ kk: 1 }] })).toBe('script.p[0] has the key "kk", which is not in the key table');
   });
 
-  it("hashes with 32-bit FNV-1a over UTF-16 units, and looks tables up by value", () => {
+  it("hashes with 32-bit FNV-1a over UTF-16 units, and looks tables up by value (SSR-33)", () => {
     expect(fnv1a("")).toBe(2166136261);
     expect(fnv1a("a")).toBe(3826002220);
     expect(fnv1a("\u{1F600}")).toBe(fnv1a("😀"));

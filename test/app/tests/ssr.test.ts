@@ -48,7 +48,7 @@ describe("isServerRender", () => {
 });
 
 describe("knowing when the page is done", () => {
-  it("announces every container start as a pending task that completes once the starts have finished", async () => {
+  it("announces every container start as a pending task that completes once the starts have finished (SSR-4)", async () => {
     const { tasks, html } = await serverRender();
     expect(tasks.length).toBeGreaterThan(0);
     const markup = html.replace(/<!--.*?-->/g, "");
@@ -58,12 +58,12 @@ describe("knowing when the page is done", () => {
 });
 
 describe("handing state to the browser", () => {
-  it("writes the state of every Snapshot model into the page after a server render", async () => {
+  it("writes the state of every Snapshot model into the page after a server render (SSR-5)", async () => {
     const { state } = await serverRender();
     expect(JSON.parse(state!)).toEqual({ "x-todo-app[0]::@earkeep/framework/test/app/src/todos/todo_model#TodoModel": { items: todos } });
   });
 
-  it("restores the state before start(), so the data is not fetched again", async () => {
+  it("restores the state before start(), so the data is not fetched again (SSR-6)", async () => {
     stateScript({ "x-todo-app[0]::@earkeep/framework/test/app/src/todos/todo_model#TodoModel": { items: todos } });
     const fake = new FakeTodoApi([]);
     const host = mount("div");
@@ -77,7 +77,7 @@ describe("handing state to the browser", () => {
 });
 
 describe("hydration", () => {
-  it("adopts server-rendered children instead of creating new nodes", async () => {
+  it("adopts server-rendered children instead of creating new nodes (SSR-7)", async () => {
     const { html, state } = await serverRender();
     stateScript(JSON.parse(state!));
     const holder = document.createElement("div");
@@ -100,7 +100,7 @@ describe("hydration", () => {
     warn.mockRestore();
   });
 
-  it("reports a hydration mismatch in development and renders the right markup", async () => {
+  it("reports a hydration mismatch in development and renders the right markup (SSR-8)", async () => {
     const { html, state } = await serverRender();
     stateScript(JSON.parse(state!));
     const holder = document.createElement("div");

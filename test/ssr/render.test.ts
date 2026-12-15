@@ -29,7 +29,7 @@ const render = (body: string, options: { fetch?: Fetcher; headers?: HeadersInit;
   });
 
 describe("pending tasks", () => {
-  it("are waited for, including ones that start as others finish, and ignored when they are not promises", async () => {
+  it("are waited for, including ones that start as others finish, and ignored when they are not promises (SSR-4)", async () => {
     let finished = false;
     element("x-waits", (el) => {
       pending(el, undefined);
@@ -49,7 +49,7 @@ describe("pending tasks", () => {
     expect(finished).toBe(true);
   });
 
-  it("are waited for when they start just as the page seemed done", async () => {
+  it("are waited for when they start just as the page seemed done (SSR-4)", async () => {
     let finished = false;
     element("x-starts-late", (el) =>
       setTimeout(
@@ -84,7 +84,7 @@ describe("errors", () => {
     expect((await render("<x-reports-alone></x-reports-alone>")).errors).toEqual(["alone"]);
   });
 
-  it("fail the render with the element's path, its id and through shadow hosts", async () => {
+  it("fail the render with the element's path, its id and through shadow hosts (SSR-3)", async () => {
     element("x-throws-inside", (el) => {
       const root = el.attachShadow({ mode: "open" });
       const inner = el.ownerDocument!.createElement("i");
@@ -164,7 +164,7 @@ describe("after the render", () => {
 });
 
 describe("the page's requests", () => {
-  it("carry the visitor's headers to the page's origin, unless the page set its own", async () => {
+  it("carry the visitor's headers to the page's origin, unless the page set its own (SSR-2)", async () => {
     const seen: Request[] = [];
     element("x-fetches", () => {
       void fetch("/one");
@@ -184,7 +184,7 @@ describe("the page's requests", () => {
     );
   });
 
-  it("go to the runtime for allowed hosts, and fail for others", async () => {
+  it("go to the runtime for allowed hosts, and fail for others (SSR-2)", async () => {
     const allowing = createRenderer({ allowHosts: ["api.test", "other.test:8443"] });
     const reached: string[] = [];
     const runtimeFetch = vi.spyOn(runtime, "fetch").mockImplementation(async (r) => (reached.push((r as Request).url), new Response("")));

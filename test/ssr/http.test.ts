@@ -61,7 +61,7 @@ function upstream(handler?: (req: IncomingMessage, res: ServerResponse) => boole
 }
 
 describe("the handler", () => {
-  it("renders pages from the upstream, with Link headers, and passes the rest through", async () => {
+  it("renders pages from the upstream, with Link headers, and passes the rest through (SSR-1)", async () => {
     const origin = await upstream();
     const logs: string[] = [];
     const handle = createHandler({ renderer: createRenderer(), upstream: origin, log: (m, level) => void logs.push(`${level} ${m}`) });
@@ -87,7 +87,7 @@ describe("the handler", () => {
     expect(await (await untyped(new Request("https://public.test/"))).text()).toBe("");
   });
 
-  it("sends a page that failed to render as it came, logging why", async () => {
+  it("sends a page that failed to render as it came, logging why (SSR-3, SSR-20)", async () => {
     const logs: string[] = [];
     const handle = createHandler({
       renderer: createRenderer(),

@@ -11,7 +11,7 @@ const render = (user = "ada", path = "/", fetch = api()) =>
   renderer.render({ url: `https://app.test${path}`, html: page, headers: { cookie: `session=${user}` }, fetch });
 
 describe("a render", () => {
-  it("returns the page as the app drew it", async () => {
+  it("returns the page as the app drew it (SSR-20)", async () => {
     const result = await render();
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);
@@ -27,13 +27,13 @@ describe("a render", () => {
     expect((await render()).html).not.toContain("data-earkeep-render");
   });
 
-  it("writes shadow roots as declarative shadow DOM, with their styles", async () => {
+  it("writes shadow roots as declarative shadow DOM, with their styles (SSR-9)", async () => {
     expect((await render()).html).toMatch(
       /<x-pill data-kind="note" label="rendered on the server"><template shadowrootmode="open"><style data-earkeep-style>\s*span \{\s*color: rgb\(0, 128, 0\);\s*\}\s*<\/style><!--\[--><span data-kind="note">rendered on the server<\/span><!--\]--><\/template><\/x-pill>/,
     );
   });
 
-  it("writes the state of Snapshot models into the page", async () => {
+  it("writes the state of Snapshot models into the page (SSR-5)", async () => {
     expect(stateOf((await render()).html)).toEqual({
       "@earkeep/framework/test/ssr/app/src/items_model#ItemsModel": {
         items: expect.arrayContaining([expect.objectContaining({ title: "Hello ada" })]),
@@ -43,7 +43,7 @@ describe("a render", () => {
     });
   });
 
-  it("sends the visitor's cookies with the page's own requests, marked as the render's", async () => {
+  it("sends the visitor's cookies with the page's own requests, marked as the render's (SSR-2)", async () => {
     const hits: Request[] = [];
     await render("grace", "/", api({ hits }));
     expect(hits.map((h) => [new URL(h.url).href, h.headers.get("cookie"), h.headers.get("x-earkeep-render")])).toEqual([
@@ -56,7 +56,7 @@ describe("a render", () => {
     expect(linkHeader(preload)).toBe("</src/main.ts>; rel=modulepreload, </app.css>; rel=preload; as=style");
   });
 
-  it("stops the page's models and clears its timers once rendered", async () => {
+  it("stops the page's models and clears its timers once rendered (SSR-11)", async () => {
     const intervals: unknown[] = [];
     const setInterval = vi.spyOn(runtime, "setInterval").mockImplementation(((...args: Parameters<typeof runtime.setInterval>) => {
       const handle = globalThis.setTimeout(() => {}, 60_000);
@@ -77,7 +77,7 @@ describe("a render", () => {
 });
 
 describe("a render that fails", () => {
-  it("returns the page as it was sent, with the error and the element it came from", async () => {
+  it("returns the page as it was sent, with the error and the element it came from (SSR-3, SSR-20)", async () => {
     const result = await render("ada", "/broken");
     expect(result.ok).toBe(false);
     expect(result.html).toBe(page);
@@ -85,7 +85,7 @@ describe("a render that fails", () => {
     expect(result.errors.join("\n")).toMatch(/The items service is down in html > body > x-items-app/);
   });
 
-  it("gives up after its timeout", async () => {
+  it("gives up after its timeout (SSR-3)", async () => {
     const slow = createRenderer({ timeout: 50 });
     const result = await slow.render({
       url: "https://app.test/",
@@ -98,7 +98,7 @@ describe("a render that fails", () => {
 });
 
 describe("several renders at once", () => {
-  it("keep each page, its cookies, its state and its elements to itself", async () => {
+  it("keep each page, its cookies, its state and its elements to itself (SSR-10)", async () => {
     const users = Array.from({ length: 12 }, (_, i) => `user${i}`);
     // Answered all at once, so the pages change in one turn: each draws in its own, reading its own location.
     const fetch = api({ together: users.length });
@@ -129,7 +129,7 @@ describe("several renders at once", () => {
     );
   });
 
-  it("draw each page in its own render when shared state changes every page at once", async () => {
+  it("draw each page in its own render when shared state changes every page at once (SSR-10)", async () => {
     const { clock } = await import("../app/src/ui/clock_face.ts");
     const users = ["a", "b", "c"];
     // The pages wait for their items until the clock has ticked.
@@ -145,7 +145,7 @@ describe("several renders at once", () => {
     for (const [i, result] of (await results).entries()) expect(strip(result.html)).toContain(`<i>42 at /u/${users[i]}</i>`);
   });
 
-  it("run an effect in the page it was made in when shared state changes every page at once", async () => {
+  it("run an effect in the page it was made in when shared state changes every page at once (SSR-2, SSR-10)", async () => {
     const { clock } = await import("../app/src/ui/clock_face.ts");
     observed.length = 0;
     const users = ["a", "b", "c"];
@@ -230,7 +230,7 @@ describe("several renders at once", () => {
 });
 
 describe("the page's requests", () => {
-  it("go to an upstream origin, keeping the path and query", async () => {
+  it("go to an upstream origin, keeping the path and query (SSR-2)", async () => {
     const seen: string[] = [];
     const { createServer } = await import("node:http");
     const server = createServer((req, res) => {

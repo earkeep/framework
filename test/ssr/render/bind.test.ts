@@ -40,7 +40,7 @@ async function render(model: Partial<BoundFormViewModel>) {
 }
 
 describe("a bound view in a server render", () => {
-  it("draws the value, checked, selected and open of each row as an attribute", async () => {
+  it("draws the value, checked, selected and open of each row as an attribute (TPL-30)", async () => {
     const html = await render({
       text: "a<b",
       area: "notes",
@@ -65,7 +65,7 @@ describe("a bound view in a server render", () => {
     expect(html).toContain('<details id="more" open></details>');
   });
 
-  it("leaves the attributes out of an empty or unchecked one", async () => {
+  it("leaves the attributes out of an empty or unchecked one (TPL-30)", async () => {
     const html = await render({});
     expect(html).toContain('<input id="text">');
     expect(html).toContain('<textarea id="area"></textarea>');
