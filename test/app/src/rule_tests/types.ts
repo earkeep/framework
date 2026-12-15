@@ -19,6 +19,11 @@ export interface QuietViewModel {
   readonly online: boolean;
 }
 
+/** What Pong asks for: Ping is the class behind it. */
+export interface Pinger {
+  readonly pong: unknown;
+}
+
 export interface CycleViewModel {
   readonly text: string;
 }

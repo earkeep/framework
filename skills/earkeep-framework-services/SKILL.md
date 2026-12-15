@@ -1,6 +1,6 @@
 ---
 name: earkeep-framework-services
-description: Use when wiring dependencies in an @earkeep/framework app: writing a ViewModel implementation or model, a *.services.ts file, a @container declaration, provide(), Props, Lazy, Factory, Started, eager services, OnStart/OnStop/Snapshot hooks, or fixing a build error about Needs or missing providers, or a dependency cycle.
+description: Use when wiring dependencies in an @earkeep/framework app: writing a ViewModel implementation or model, a *.services.ts file, a @container declaration, provide(), Props, Lazy, Factory, Started, eager services, OnStart/OnStop/Snapshot hooks, fixing a build error about Needs or missing providers, or a dependency cycle thrown at run time.
 ---
 
 # Services, the container and lifecycle
@@ -89,11 +89,12 @@ A class with `static eager = true` is built and started when its overlay is read
 | view has no `@container` (DI-4) | add the line from `npx earkeep needs` |
 | Needs wrong (DI-5) | replace the list with the printed one |
 | two services fit one need, or a service exported by two services files (DI-6) | keep one implementation per interface on that path |
-| dependency cycle, thrown when the services are built, not by the build (DI-7) | inject `Lazy<T>` at the edge the error names |
 | parameter nothing can resolve (DI-2) | make it a class, interface, or function service |
 | root needs more than boundaries (DI-17) | provide it from a view below the root, or add it to `boundaries` |
 
 `tooling.html#checks` lists all of them. `VW-2` is the run-time twin: a connecting view with no provider throws, naming the token.
+
+A dependency cycle is not a build error: the overlay throws it when it builds the services (DI-7), naming the chain and the edge where to inject `Lazy<T>` (the type that edge asked for).
 
 ## Common mistakes
 

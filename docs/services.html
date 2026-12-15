@@ -159,7 +159,7 @@ __ekOverlay(TodoApp, __ekSpec_TodoApp);</code></pre>
     <li>finds its parent overlay by dispatching a probe event from its view's parent, and takes a path such as <code>x-todo-app[0]/x-todo-editor[0]</code> (tag and index among same-tag siblings), which keys its server state;</li>
     <li>indexes its members by every token they provide, and listens for <code>InjectEvent</code> on its view;</li>
     <li>imports its services modules (once per spec, then cached, <a href="#DI-12">DI-12</a>);</li>
-    <li>answers a request for a token it holds, building on first use: each dependency is resolved from this overlay up through its parents, and failing that by an <code>InjectEvent</code> dispatched from its view (<a href="#DI-15">DI-15</a>). A stack of what is being built catches a cycle (DI-7).</li>
+    <li>answers a request for a token it holds, building on first use: each dependency is resolved from this overlay up through its parents, and failing that by an <code>InjectEvent</code> dispatched from its view (<a href="#DI-15">DI-15</a>). A stack of what is being built catches a cycle (<a href="#DI-7">DI-7</a>).</li>
   </ol>
   <p>A <code>props</code> dependency sends the build to the asking view's own small overlay, which is why such an instance lives and dies with its element (<a href="#DI-11">DI-11</a>). <code>Lazy</code> is an object with a memoizing <code>get</code>; <code>Factory</code> calls the providing overlay's build with a fresh reactive props object.</p>
   <p>Wiring a whole app is therefore one manifest of plain data and one small resolver: no reflection, no decorators at runtime, and nothing to configure by hand.</p>

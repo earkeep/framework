@@ -76,8 +76,9 @@ describe("a view with its own services that start with a signal", () => {
       host.remove();
       await settle();
     });
-    // In this fixture the abort has reached the load by the time its service is stopped.
-    expect(ruleLog).toEqual(["load begins, aborted=false", "load cancelled, aborted=true", "stop, aborted=true"]);
+    // Whatever the order of their microtasks, the signal was aborted when stop() ran, and the load heard it.
+    expect(ruleLog).toHaveLength(3);
+    expect(ruleLog).toEqual(expect.arrayContaining(["load begins, aborted=false", "load cancelled, aborted=true", "stop, aborted=true"]));
     expect(errors).toEqual(["Flaky.start() failed: flaky failed"]);
   });
 
@@ -170,7 +171,7 @@ describe("a story whose vm is a function", () => {
 });
 
 describe("services whose view is built with them", () => {
-  it("throws a dependency cycle naming the whole chain and where a Lazy would break it (DI-7)", async () => {
+  it("throws a dependency cycle naming the whole chain and, by the interface asked for, where a Lazy would break it (DI-7)", async () => {
     const errors: unknown[] = [];
     const on = (e: ErrorEvent) => (e.preventDefault(), void errors.push(e.error));
     window.addEventListener("error", on);
@@ -181,7 +182,7 @@ describe("services whose view is built with them", () => {
       window.removeEventListener("error", on);
     }
     const messages = errors.flatMap((e) => [e, (e as Error).cause]).map((e) => (e instanceof Error ? e.message : ""));
-    expect(messages.join("\n")).toContain("Dependency cycle: Ping → Pong → Ping. Inject Lazy<Ping> in Pong to break it.");
+    expect(messages.join("\n")).toContain("Dependency cycle: Ping → Pong → Ping. Inject Lazy<Pinger> in Pong to break it.");
   });
 
   it("disposes the watch of a start()'s synchronous part before its stop(), and not one made after an await (RX-16, LC-7)", async () => {

@@ -114,6 +114,8 @@ const asking = <T>(requester: Element, answer: () => T): T => {
 const liveOverlays = new Set<Overlay>();
 /** Who is being built, innermost last, for messages. */
 const building: string[] = [];
+/** The token the dependency being resolved asked for, which a cycle error names (it may be an interface). */
+let asked = "";
 const NONE = Symbol("none");
 
 const isObject = (x: unknown): x is object => (typeof x === "object" && x !== null) || typeof x === "function";
@@ -280,7 +282,7 @@ export class Overlay {
   private build(m: OverlayMember, props: object): [unknown, Built[]] {
     if (building.includes(m.label))
       throw new Error(
-        `Dependency cycle: ${[...building.slice(building.indexOf(m.label)), m.label].join(" → ")}. Inject Lazy<${m.label}> in ${building[building.length - 1]} to break it.`,
+        `Dependency cycle: ${[...building.slice(building.indexOf(m.label)), m.label].join(" → ")}. Inject Lazy<${display(asked)}> in ${building[building.length - 1]} to break it.`,
       );
     building.push(m.label);
     try {
@@ -295,15 +297,20 @@ export class Overlay {
           case "props":
             return props;
           case "token":
+            asked = d.token;
             return note(this.resolve(d.token));
           case "started": {
+            asked = d.token;
             const value = note(this.resolve(d.token));
             return { instance: value, started: (isObject(value) && builtInfo.get(value)?.start) || Promise.resolve() };
           }
           case "lazy": {
             let value: unknown = NONE;
             const requester = requesters.at(-1);
-            const get = () => (value === NONE ? (value = this.resolve(d.token)) : value);
+            const get = () => {
+              asked = d.token;
+              return value === NONE ? (value = this.resolve(d.token)) : value;
+            };
             return { get: requester ? () => asking(requester, get) : get };
           }
           case "factory": {
@@ -311,7 +318,12 @@ export class Overlay {
             if (!owner)
               throw new Error(`${m.label} needs Factory<${display(d.token)}>, which nothing on the path provides.${missingHint(d.token)}`);
             const member = owner.members.get(d.token)!;
-            return { create: (p: object) => owner.build(member, reactive({ ...p }))[0] };
+            return {
+              create: (p: object) => {
+                asked = d.token;
+                return owner.build(member, reactive({ ...p }))[0];
+              },
+            };
           }
         }
       });

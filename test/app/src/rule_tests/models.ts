@@ -5,6 +5,7 @@ import type {
   GuardedViewModel,
   LazyViewModel,
   OrderViewModel,
+  Pinger,
   ProbeProps,
   ProbeViewModel,
   QuietViewModel,
@@ -120,12 +121,12 @@ export class Fixed {
 }
 
 /** Two services that need each other. */
-export class Ping {
+export class Ping implements Pinger {
   constructor(readonly pong: Pong) {}
 }
 
 export class Pong {
-  constructor(readonly ping: Ping) {}
+  constructor(readonly ping: Pinger) {}
 }
 
 export class CycleViewModelImpl implements CycleViewModel {
