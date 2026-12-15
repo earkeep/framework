@@ -9,24 +9,33 @@ export function isServerRender(): boolean {
   return SERVER_RENDER && typeof document !== "undefined" && document.documentElement?.getAttribute("data-earkeep-render") === "server";
 }
 
-const parsed = new WeakMap<Element, { text: string; state: Record<string, unknown> }>();
+const parsed = new WeakMap<Element, { text: string; state: Record<string, unknown> | null }>();
 
-/** State written by the server render, keyed by token. */
-export function serverState(): Record<string, unknown> | null {
-  if (!SERVER_RENDER || typeof document === "undefined" || isServerRender()) return null;
-  const script = document.getElementById(STATE_ID);
-  if (!script) return null;
+/** The state one script holds, or null when it is not JSON. */
+function stateOf(script: Element): Record<string, unknown> | null {
   // An element's textContent is a string, never null.
   const text = script.textContent!;
   const cached = parsed.get(script);
   if (cached && cached.text === text) return cached.state;
+  let state: Record<string, unknown> | null = null;
   try {
-    const state = JSON.parse(text || "{}");
-    parsed.set(script, { text, state });
-    return state;
+    state = JSON.parse(text || "{}");
   } catch {
-    return null;
+    // Not JSON (yet): a page being streamed may end a chunk inside it.
   }
+  parsed.set(script, { text, state });
+  return state;
+}
+
+/** State written by the server render, keyed by token: the page's state script, and the ones of the chunks it streamed in
+ * (`earkeep-state-2`, ...), which hold the state of the hosts of those chunks (SSR-32). */
+export function serverState(): Record<string, unknown> | null {
+  if (!SERVER_RENDER || typeof document === "undefined" || isServerRender()) return null;
+  const scripts = [...document.querySelectorAll(`script[id^="${STATE_ID}"]`)].filter((script) =>
+    new RegExp(`^${STATE_ID}(-[0-9]+)?$`).test(script.id),
+  );
+  const states = scripts.map(stateOf).filter((state) => state !== null);
+  return states.length ? Object.assign({}, ...states) : null;
 }
 
 /** Write the state of every live Snapshot model into the page. */

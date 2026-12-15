@@ -215,8 +215,6 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   it("a name the build does not list", () => stale(() => html`<a href=${"/"}>x</a>`, "the name href is not in the name table"));
   it("a ref", () => stale(() => html`<p ref=${createRef()}>x</p>`, "a ref binding"));
   it("a listener of the document", () => stale(() => html`<p @document:keydown=${() => {}}>x</p>`, "a global binding"));
-  it("an event outside the bootstrap's list", () =>
-    stale(() => html`<p @dblclick=${() => {}}>x</p>`, "@dblclick is not in the bootstrap's event list"));
   it("a list", () => stale(() => html`<p>${[html`<b>1</b>`, html`<b>2</b>`]}</p>`, "list content"));
   it("unsafe markup", () => stale(() => html`<p>${unsafeHTML("<b>x</b>")}</p>`, "html content"));
   it("a node", () => stale(() => html`<p>${document.createElement("b")}</p>`, "node content"));
@@ -254,8 +252,6 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
       "a part is not reachable from its base by element steps",
     ));
   it("a text with a NUL", () => stale(() => html`<p>${"a\0b"}</p>`, "a text holds a NUL, which a parser replaces"));
-  it("a listener with a modifier besides .prevent", () =>
-    stale(() => html`<p @click.stop=${() => {}}>x</p>`, "@click has a modifier besides .prevent"));
   it("rows written directly in a table", () =>
     stale(
       () =>
@@ -400,5 +396,56 @@ describe("the wire format", () => {
       tables.indexOf("branches", "<b></b>"),
     ]).toEqual([1, 0, 0, 0]);
     expect(tables.indexOf("tags", "x-c")).toBeUndefined();
+  });
+});
+
+describe("a host that cannot sleep (BLD-18)", () => {
+  it("is a host whose event the bootstrap does not hear: it wakes on load, and the event leaves its script", async () => {
+    const r = await edge(() => html`<p @dblclick=${() => {}}>x</p><b>${"y"}</b>`, { resume: { entry: "/runtime.js" } });
+    expect(r.result.errors).toEqual([]);
+    expect(r.result.warnings).toEqual([]);
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
+    expect(r.parts).toEqual([{ k: 0, a: [1], g: 0, f: 0 }]);
+    // The runtime comes as a module script after the page, to wake it.
+    expect(r.result.html).toMatch(/<script type="module" src="\/runtime\.js"><\/script><\/body>/);
+  });
+
+  it("is also a host with a modifier besides .prevent", async () => {
+    const r = await edge(() => html`<p @click.stop=${() => {}}>x</p>`);
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
+    expect(r.parts).toEqual([]);
+  });
+
+  it("replaces a wake that would hold the host asleep", async () => {
+    const r = await edge(() => html`<p @dblclick=${() => {}}>x</p>`, {
+      markup: (tag) => `<${tag} wake="interaction"></${tag}>`,
+      resume: { entry: "/r.js" },
+    });
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
+    expect(r.result.html).toContain('<script type="module" src="/r.js">');
+  });
+
+  it("keeps the wake its author wrote", async () => {
+    const r = await edge(() => html`<p @dblclick=${() => {}}>x</p>`, {
+      markup: (tag) => `<${tag} wake="idle"></${tag}>`,
+      resume: { entry: "/r.js" },
+    });
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="idle">/);
+    expect(r.result.html).toContain('<script type="module" src="/r.js">');
+  });
+
+  it("brings the runtime for a host that wakes when visible, and for none that sleeps until an event", async () => {
+    const visible = await edge(() => html`<p>${"x"}</p>`, {
+      markup: (tag) => `<${tag} wake="visible"></${tag}>`,
+      resume: { entry: "/r.js" },
+    });
+    expect(visible.result.html).toContain('<script type="module" src="/r.js">');
+    const plain = await edge(() => html`<p>${"x"}</p>`, {
+      markup: (tag) => `<${tag} wake="interaction"></${tag}>`,
+      resume: { entry: "/r.js" },
+    });
+    expect(plain.result.html).not.toContain('type="module"');
+    const noEntry = await edge(() => html`<p>${"x"}</p>`, { markup: (tag) => `<${tag} wake="load"></${tag}>` });
+    expect(noEntry.result.html).not.toContain('type="module"');
   });
 });

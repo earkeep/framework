@@ -4,7 +4,7 @@ import { mock } from "@earkeep/framework/testing";
 
 afterEach(async () => {
   document.body.replaceChildren();
-  document.querySelectorAll("script#earkeep-state").forEach((s) => s.remove());
+  document.querySelectorAll(`script[id^="earkeep-state"]`).forEach((s) => s.remove());
   document.documentElement.removeAttribute("data-earkeep-render");
   await settle();
 });

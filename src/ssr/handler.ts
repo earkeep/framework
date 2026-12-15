@@ -78,6 +78,20 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
       if (link) out.append("link", link);
     }
     out.set("content-type", "text/html; charset=utf-8");
+    // A page cut into chunks is sent a chunk at a time: the browser parses (and wakes) the first while the next is in flight.
+    if (result.ok && result.chunks) {
+      const encoder = new TextEncoder();
+      const chunks = result.chunks;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (!chunks.length) return controller.close();
+            controller.enqueue(encoder.encode(chunks.shift()));
+          },
+        }),
+        { status: 200, headers: out },
+      );
+    }
     return new Response(result.html, { status: 200, headers: out });
   };
 }

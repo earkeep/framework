@@ -137,4 +137,52 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     await until(() => win.__loaded !== undefined, "the module of the host was asked for");
     expect(win.__loaded).toEqual(["ek-card"]);
   });
+
+  it("10. two streamed chunks: the first host wakes while the second is in flight, and a script cut by a chunk waits for its end", async () => {
+    const page = await parsing({ entry });
+    const first = pin();
+    const state = (id: string, text: string) => `<script type="application/json" id="${id}">${text}</script>`;
+    await page.write(first + state("earkeep-state", '{"/::A":{"n":1}}'));
+    const [one] = [...page.doc.querySelectorAll("ek-pin")];
+    expect(page.registry.get(one)).toMatchObject({ c: 2 });
+    // The first host wakes with its chunk alone.
+    one.querySelector("button")!.click();
+    const win = page.win as Page;
+    await until(() => win.__loaded !== undefined, "the first host woke");
+    // The second chunk ends inside the host's script: nothing is known of it yet.
+    const second = hello("Grace");
+    const cut = second.indexOf('"p":[') + 3;
+    await page.write(second.slice(0, cut));
+    const grace = page.doc.querySelector("ek-hello")!;
+    expect(page.registry.has(grace)).toBe(false);
+    await page.write(second.slice(cut) + state("earkeep-state-2", '{"/::B":{"n":2}}'));
+    expect(page.registry.get(grace)).toMatchObject({ c: 0, s: 4111221743 });
+    await page.close();
+    expect(page.errors).toEqual([]);
+    expect(page.doc.querySelector("#earkeep-state-2")!.textContent).toBe('{"/::B":{"n":2}}');
+  });
+
+  it("wake=load wakes a host as the runtime loads, with no event", async () => {
+    const page = await parsing({ entry });
+    await page.write(pin().replace("<ek-pin>", '<ek-pin wake="load">'));
+    await page.write(`<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    await until(() => win.__loaded !== undefined, "the host woke by itself");
+    expect(win.__loaded).toEqual(["ek-pin"]);
+    expect(page.errors).toEqual([]);
+  });
+
+  it("wake=visible waits until the host scrolls into view", async () => {
+    const page = await parsing({ entry });
+    await page.write(`<div style="height:4000px"></div>` + pin().replace("<ek-pin>", '<ek-pin wake="visible">'));
+    await page.write(`<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    await wait(300);
+    expect(win.__loaded).toBeUndefined();
+    win.scrollTo(0, 4000);
+    await until(() => win.__loaded !== undefined, "the host woke when seen");
+    expect(win.__loaded).toEqual(["ek-pin"]);
+  });
 });

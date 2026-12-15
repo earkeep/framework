@@ -23,13 +23,13 @@
  * A record is the script's JSON with `x` (a node) added to each part of `p`.
  */
 const SOURCE =
-  'const S=\'script[type="application/earkeep+json"]\',R=self[Symbol.for("earkeep.resume")]=new WeakMap,' +
+  'const S="script[type*=earkeep]",R=self[Symbol.for("earkeep.resume")]=new WeakMap,' +
   'E="click input change submit keydown keyup focusin focusout pointerdown pointerup".split(" "),' +
   "T=n=>[...n.shadowRoot?.children||[],...n.children].flatMap(e=>[e.localName,.../-/.test(e.localName)?[]:T(e)])," +
   "Y=s=>{let j,r=0;try{j=JSON.parse(s.text)}catch{return}const h=s.parentNode;s.remove();h.shadowRoot?.querySelectorAll(S).forEach(Y);" +
   'try{j.s==T(h).join().split("").reduce((h,c)=>Math.imul(h^c.charCodeAt(),16777619),2166136261)>>>0&&' +
   '(j.p.map(p=>{p.x=p.a.reduce((n,s)=>s<0?n.shadowRoot:n.children[s],h);p.e&&(p.x["~"+E[p.n]]=1)}),r=j)}catch{}R.set(h,r)},' +
-  'X=e=>{const p=e.composedPath();p.some(n=>n["~"+e.type])&&e.preventDefault();p.some(R.has,R)&&import(@).then(m=>m.wake(e,p))},' +
+  'X=e=>{const p=e.composedPath();p.some(n=>n["~"+e.type])&&e.preventDefault();p.some(R.has,R)&&(X.i||=import(@)).then(m=>m.wake(e,p))},' +
   'M=new MutationObserver(()=>{document.querySelectorAll(S).forEach(Y);document.readyState<"l"&&M.disconnect()});' +
   "E.map(t=>addEventListener(t,X,1));M.observe(document,{childList:1,characterData:1,subtree:1})";
 

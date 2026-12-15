@@ -21,7 +21,8 @@
     "./ssr/install": "./src/ssr/install.ts",
     "./ssr/dom": "./src/ssr/dom/index.ts",
     "./ssr/node": "./src/ssr/node.ts",
-    "./ssr/vite": "./src/ssr/vite.ts"
+    "./ssr/vite": "./src/ssr/vite.ts",
+    "./resume": "./src/resume/runtime.ts"
   },
   "scripts": {
     "test": "vitest run",

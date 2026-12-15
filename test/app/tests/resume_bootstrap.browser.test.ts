@@ -27,6 +27,15 @@ describe.skipIf(!inBrowser)("the bootstrap resolves each host as its script arri
     expect(host.children).toHaveLength(1);
   });
 
+  it("leaves the page's other data scripts alone: the state, and JSON-LD", async () => {
+    const page = await parsing();
+    const state = '<script type="application/json" id="earkeep-state">{"a":1}</script>';
+    const ld = '<script type="application/ld+json">{"@context":"https://schema.org"}</script>';
+    await page.write(hello() + state + ld);
+    expect(page.doc.querySelectorAll("script[type]")).toHaveLength(2);
+    expect(page.doc.getElementById("earkeep-state")!.textContent).toBe('{"a":1}');
+  });
+
   it("2. an attribute part and 3. event parts keep their name index and resolve their nodes", async () => {
     const page = await parsing();
     await page.write(link() + pin());

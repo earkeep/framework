@@ -54,8 +54,8 @@ export function overlayPathOf(host: object): string | undefined {
 }
 
 // What the renderer's resume writer shares with the client half, reached through this file (SSR-21).
-export { EVENTS, KIND, fnv1a, wireProblem } from "./resume/wire.ts";
+export { EVENTS, KIND, defineTables, fnv1a, wireProblem } from "./resume/wire.ts";
 export { bootstrap } from "./resume/bootstrap.ts";
-export type { HostScript, PartScript, ResumeTables } from "./resume/wire.ts";
+export type { BuildTables, HostScript, PartScript, ResumeTables } from "./resume/wire.ts";
 export { END, START } from "./scan.ts";
 export { DEV } from "./flags.ts";
