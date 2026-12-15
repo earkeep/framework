@@ -74,6 +74,7 @@ Declare them as the last type parameter, a type alias of name to `detail` type (
 | `.prop=${v}` | property: objects, props of components, `.value`, `.checked` |
 | `?attr=${bool}` | boolean attribute |
 | `@event=${fn}` | event handler, `fn(event)`; a method path (`this.save`, `vm.save`) is called on its object (TPL-21) |
+| `bind=${vm.draft}` | two-way: the build picks the property, event and conversion from the element and the path's type (`input`, `textarea`, `select`, `details`, an element with `value` + `input`); the path must be assignable (BLD-8 to BLD-12, `templates.html#bind`) |
 | `<li ${spread(record)}>` | a record in attribute position: attributes, `.props`, `?bools`, `@events` (TPL-22 to TPL-24) |
 | `@document:keydown=${fn}`, `@window:…` | listener that lives while this part is drawn (TPL-9) |
 | `ref=${r}` | `createRef()` object or a callback called with the element, then `null` |
@@ -150,6 +151,7 @@ Put `<slot>` and `<slot name="x">` in a light-DOM component; given children move
 - Passing anything but a plain path as a handler and expecting it bound: only `a.b`, `a?.b`, `a[k]`, `this.#b`, `a.b!` and `a.b as T` are called on their object (the path is read as if with `?.`; `this` is that object, so a callback handed down as `on.x` or `props.x` should be an arrow function or a bound method; only event bindings are rewritten, so a method passed as a prop, `.onSave=${this.save}`, loses `this`). A conditional, a call or a variable is passed as it is (TPL-21).
 - Passing a function as a prop (`.onToggle=${fn}`, a `Props` member typed `() => void`): props carry data (BLD-13). The child declares an event (`UIElement<P, { toggle: string }>`) and the parent binds `@toggle=${this.toggled}`.
 - Giving a ViewModel an event (`open(e: CustomEvent<string>)`), or passing by path a method that declares a parameter (`@click=${vm.open}` with `open(id: string)`): the event would arrive as that argument (BLD-15). A view method reads the event and calls the ViewModel with values: `protected opened(e: CustomEvent<string>) { this.vm.open(e.detail); }`.
+- Hand-wiring a field, `.value=${vm.draft} @input=${…}` with a cast: write `bind=${vm.draft}` (JSX `bind={vm.draft}`). A write with logic is a getter and setter pair on the ViewModel, never a method as the target. An element is bound through its `value` prop and a declared `input` event whose `detail` is the value (TPL-29); `ek-dialog` is not bindable.
 - Setting an object through an attribute: use `.prop=`.
 - Using `.value=${x}` and expecting it to overwrite what the user typed when `x` did not change: it will not, by design (TPL-3).
 - Computing display strings in `render()` that several views need: put them in the ViewModel, where stories can show them.

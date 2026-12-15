@@ -23,6 +23,7 @@
 
 <ul>
   <li><a href="#casts">Casting the event target</a></li>
+  <li><a href="#hand-bind">A value and a listener wired by hand</a></li>
   <li><a href="#arrows">Arrow functions and data attributes where a method will do</a></li>
   <li><a href="#modifiers">Calling <code>preventDefault</code> and <code>stopPropagation</code> by hand</a></li>
   <li><a href="#query">Reaching into the DOM with <code>querySelector</code></a></li>
@@ -53,6 +54,19 @@
 private type(e: Event &amp; { currentTarget: HTMLInputElement }) { this.vm.draft = e.currentTarget.value; }
 private picked(e: CustomEvent&lt;string&gt;) { this.vm.pick(e.detail); }</code></pre>
 <p>Rules: <a href="templates.html#TPL-6">TPL-6</a>, <a href="templates.html#TPL-21">TPL-21</a>, <a href="first_element.html#EL-11">EL-11</a>, <a href="first_element.html#EL-14">EL-14</a>, <a href="first_element.html#BLD-6">BLD-6</a>.</p>
+
+<h2 id="hand-bind">A value and a listener wired by hand</h2>
+<p><b>The habit.</b> A <code>.value=${vm.draft}</code> and an <code>@input</code> that copies <code>e.currentTarget.value</code> back, for every field; the same pair with <code>.checked</code> and <code>change</code> for a checkbox, and <code>e.detail</code> for an element that sends its value.</p>
+<p><b>Why it hurts.</b> Each field is a read, a listener, a cast and a write, written again for every row, and each is a place to read the wrong property (<code>.value</code> of a checkbox), forget the composition of an IME, or write a string where the model holds a number.</p>
+<p><b>Instead.</b> <code>bind</code> on the element: the build picks the property, the event and the conversion from the element and the path's type, and checks them (<a href="templates.html#TPL-28">TPL-28</a>). A write with logic is a getter and setter pair on the ViewModel.</p>
+<pre><code><span class="c">// before</span>
+&lt;input .value=${vm.draft} @input=${this.typed}&gt;
+&lt;input type="checkbox" .checked=${vm.on} @change=${this.toggled}&gt;
+
+<span class="c">// after</span>
+&lt;input bind=${vm.draft}&gt;
+&lt;input type="checkbox" bind=${vm.on}&gt;</code></pre>
+<p>Rules: <a href="templates.html#TPL-28">TPL-28</a>, <a href="templates.html#TPL-29">TPL-29</a>, <a href="templates.html#BLD-8">BLD-8</a> to <a href="templates.html#BLD-12">BLD-12</a>.</p>
 
 <h2 id="arrows">Arrow functions and data attributes where a method will do</h2>
 <p><b>The habit.</b> <code>@click=${() =&gt; vm.close()}</code> for a handler that only forwards, and <code>data-act="save"</code> attributes read back by one big handler that switches on them.</p>

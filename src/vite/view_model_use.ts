@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { isEventType } from "./bind.ts";
+import { isEventType } from "./bind/handler.ts";
 import type { ClassInfo, ComponentInfo, ViewModelUse } from "./types.ts";
 
 interface Context {
@@ -327,9 +327,26 @@ class Follower {
     this.skip(`it is used as a value (${this.where(parent)}: ${parent.getText().slice(0, 40)})`);
   }
 
+  /** Whether the path is the value of a `bind` attribute, which reads it and assigns to it. */
+  private bound(path: ts.Expression): boolean {
+    let node: ts.Node = path;
+    while (ts.isParenthesizedExpression(node.parent) || ts.isNonNullExpression(node.parent)) node = node.parent;
+    const parent = node.parent;
+    if (ts.isJsxExpression(parent)) return ts.isJsxAttribute(parent.parent) && parent.parent.name.getText() === "bind";
+    if (!ts.isTemplateSpan(parent)) return false;
+    const template = parent.parent;
+    const before =
+      parent === template.templateSpans[0] ? template.head : template.templateSpans[template.templateSpans.indexOf(parent) - 1].literal;
+    return ts.isTaggedTemplateExpression(template.parent) && /\sbind=["']?$/.test(before.text);
+  }
+
   /** `vm.member`, or `vm["member"]`: a read, a write, or a call. */
   private access(access: ts.PropertyAccessExpression | ts.ElementAccessExpression, member: string) {
     const parent = access.parent;
+    if (this.bound(access)) {
+      this.written.add(member);
+      return void this.read.add(member);
+    }
     if (ts.isDeleteExpression(parent)) return void this.written.add(member);
     const written =
       (ts.isBinaryExpression(parent) && parent.left === access && ASSIGNMENT(parent.operatorToken.kind)) ||

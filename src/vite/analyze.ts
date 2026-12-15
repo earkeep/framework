@@ -586,6 +586,7 @@ class Analyzer {
       vmToken: vm?.kind === "token" ? vm.token : undefined,
       propsToken: propsSpec?.kind === "token" ? propsSpec.token : undefined,
       props: propsNode ? this.propKinds(propsNode, cls) : {},
+      propTypes: propsNode ? this.propTypes(propsNode) : {},
       events: this.declaredEvents(node),
       templateTags,
     };
@@ -607,6 +608,14 @@ class Analyzer {
     const severity = this.project.checks[check];
     if (severity === "error") this.errors.push(message);
     else if (severity === "warn") this.warnings.push(message);
+  }
+
+  /** The type of each prop, as the element's parent writes it. */
+  private propTypes(node: ts.TypeNode): Record<string, ts.Type> {
+    const out: Record<string, ts.Type> = {};
+    for (const prop of this.checker.getTypeFromTypeNode(node).getProperties())
+      out[prop.name] = this.checker.getTypeOfSymbolAtLocation(prop, node);
+    return out;
   }
 
   private propKinds(node: ts.TypeNode, cls: ClassInfo): Record<string, PropKind> {

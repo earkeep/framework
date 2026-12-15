@@ -495,7 +495,7 @@ class AttrPart implements Observer {
   private handler: unknown;
   /** Where a `@document:`/`@window:` listener is, to take it off. */
   private globalTarget: EventTarget | null = null;
-  private kind: "attr" | "prop" | "bool" | "event" | "global" | "ref" | "spread";
+  private kind: "attr" | "prop" | "bool" | "event" | "global" | "ref" | "spread" | "choices";
   /** A spread's hold on its element, made on its first value. */
   private spreading: SpreadState | null = null;
   private key: string;
@@ -520,8 +520,11 @@ class AttrPart implements Observer {
     this.count = statics.length - 1;
     const prefix = name[0];
     if (name.startsWith(SPREAD)) ((this.kind = "spread"), (this.key = name));
-    else if (prefix === ".") ((this.kind = "prop"), (this.key = name.slice(1)));
-    else if (prefix === "?") ((this.kind = "bool"), (this.key = name.slice(1)));
+    else if (prefix === ".") {
+      this.key = name.slice(1);
+      // `bind` on a `<select multiple>` reads into the options, which are the only property that holds several choices.
+      this.kind = this.key === "selectedValues" ? "choices" : "prop";
+    } else if (prefix === "?") ((this.kind = "bool"), (this.key = name.slice(1)));
     else if (prefix === "@") {
       const split = splitModifiers(name);
       this.kind = /^@(document|window):/.test(split.name) ? "global" : "event";
@@ -570,10 +573,27 @@ class AttrPart implements Observer {
         const target = this.el as unknown as Record<string, unknown>;
         if (LIVE.has(this.key)) {
           if (target[this.key] !== value) setProperty(this.el, this.key, value);
+          // A select takes the option its value names, and a select drawn in one pass has none yet when its attributes are set:
+          // the choice is made again once the options are there.
+          if (this.key === "value" && this.el.localName === "select" && target.value !== value) {
+            queueMicrotask(() => setProperty(this.el, "value", this.last));
+          }
         } else if (!Object.is(this.last, value)) {
           setProperty(this.el, this.key, value);
         }
         this.last = value;
+        return;
+      }
+      case "choices": {
+        const chosen = value as string[];
+        // The server's select keeps the choice and marks its options when the page is written.
+        if (!(this.el as HTMLSelectElement).options) return setProperty(this.el, "selectedValues", chosen);
+        const apply = () => {
+          for (const option of (this.el as HTMLSelectElement).options) option.selected = chosen.includes(option.value);
+        };
+        apply();
+        this.last = value;
+        queueMicrotask(() => apply());
         return;
       }
       case "spread":

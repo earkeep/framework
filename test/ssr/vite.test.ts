@@ -32,7 +32,7 @@ async function dev(options?: SsrPluginOptions, serverRender = true): Promise<{ s
     configFile: false,
     logLevel: "silent",
     server: { port: 0, host: "127.0.0.1", hmr: false },
-    plugins: [earkeep({ gallery: false, serverRender, external: ["AsyncLateViewModel"] }), earkeepSsr(options), api],
+    plugins: [earkeep({ gallery: false, serverRender, external: ["AsyncLateViewModel", "BoundFormViewModel"] }), earkeepSsr(options), api],
   });
   for (const level of ["info", "warn", "error"] as const) server.config.logger[level] = (m: string) => void logs.push(`${level} ${m}`);
   await server.listen();
@@ -86,7 +86,7 @@ describe("the dev server", () => {
       configFile: false,
       logLevel: "silent",
       server: { middlewareMode: true, port: 1, hmr: false },
-      plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel"] }), earkeepSsr()],
+      plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel", "BoundFormViewModel"] }), earkeepSsr()],
     });
     vite.config.logger.error = (m: string) => void logs.push(m);
     const http: Server = createHttpServer(vite.middlewares);

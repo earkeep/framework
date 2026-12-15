@@ -32,7 +32,18 @@ export interface Plan {
  * the build reads it to check the events bound on an element; a compiled template does not carry it. */
 export interface Planned extends Plan {
   tags: string[];
+  /** The element each part sits on, as the template writes it, one per part: its static attributes (names in lower case)
+   * and the names its bindings are written with, in order. The build reads it to lower `bind`; a compiled template does
+   * not carry it. */
+  sites: PlannedElement[];
 }
+
+export interface PlannedElement {
+  attrs: Record<string, string>;
+  bound: string[];
+}
+
+const NO_ELEMENT: PlannedElement = { attrs: {}, bound: [] };
 
 /** What plan() needs of a tree: the DOM's and parse5's both fit. */
 export interface Tree<N> {
@@ -88,6 +99,7 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Planned {
   // Elements and comments in document order, as a TreeWalker visits them (not into <template> content).
   const parts: PartPlan[] = [];
   const tags: string[] = [];
+  const elements: PlannedElement[] = [];
   const offsets = valueOffsets(scanned);
   let index = 0;
   let nameIndex = 0;
@@ -100,6 +112,10 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Planned {
       if (type === ELEMENT) {
         const attrs = t.attributes(node);
         const bound = attrs.map((attr) => (attr.name.endsWith(ATTR_SUFFIX.toLowerCase()) ? scanned.names[nameIndex++] : null));
+        const element: PlannedElement = {
+          attrs: Object.fromEntries(attrs.filter((_, i) => bound[i] === null).map((a) => [a.name, a.value])),
+          bound: bound.filter((n): n is string => n !== null),
+        };
         attrs.forEach((attr, i) => {
           if (bound[i] === null) return;
           t.removeAttribute(node, attr.name);
@@ -115,11 +131,13 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Planned {
               .join(" ");
           parts.push([index, offsets.next(statics.length - 1), [...path], name, statics]);
           tags.push(t.localName(node));
+          elements.push(element);
         });
         // Its content comes after its attributes, in value order too.
         if (sole.has(node)) {
           parts.push([index, offsets.next(1), [...path], 1]);
           tags.push("");
+          elements.push(NO_ELEMENT);
         }
         index++;
         visit(node);
@@ -127,6 +145,7 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Planned {
         if (t.data(node) === START) {
           parts.push([index, offsets.next(1), [...path]]);
           tags.push("");
+          elements.push(NO_ELEMENT);
           // The instance has an empty text node after the marker, ready for text.
           position++;
         }
@@ -141,7 +160,7 @@ export function plan<N>(t: Tree<N>, root: N, scanned: Scanned): Planned {
   const top = t.children(root);
   const single = top.length === 1 && t.nodeType(top[0]) === ELEMENT ? 1 : 0;
   if (single) for (const part of parts) part[2].shift();
-  return { html: t.serialize(root), parts, tags, single };
+  return { html: t.serialize(root), parts, tags, sites: elements, single };
 }
 
 /** A binding's name as the DOM knows the attribute: without its `.`, `?` or `@`, in lower case. */

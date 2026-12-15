@@ -18,7 +18,8 @@ const data = async (base = server.url, route = "/__graph") => (await (await fetc
 
 beforeAll(async () => {
   root = writeProject({});
-  cpSync(join(app, "src"), join(root, "src"), { recursive: true });
+  // Without a tsconfig the framework's types do not resolve in the copy, so the bound view (it needs an element's declared events) stays out.
+  cpSync(join(app, "src"), join(root, "src"), { recursive: true, filter: (from) => !from.endsWith("bind_host.ts") });
   cpSync(join(app, "index.html"), join(root, "index.html"));
   const external = ["asyncinject/*", "templates/*", "jsx/*", "lifetimes/*"];
   server = await startDev(root, { external, gallery: {} });

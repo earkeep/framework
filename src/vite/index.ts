@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
 import { scan, ScanError, splitModifiers } from "../scan.ts";
-import { boundHandler, isEventType, unwrap } from "./bind.ts";
+import { boundHandler, isEventType, unwrap } from "./bind/handler.ts";
+import { lowerBinds, type BindEnv } from "./bind/attr.ts";
 import { planMarkup } from "./plan.ts";
 import { isJsx, lowerJsx, JsxNodeError, type JsxContext } from "./jsx.ts";
 import { JsxError } from "../jsx_names.ts";
@@ -829,6 +830,20 @@ function eventCheck(p: Project, a: Analysis, typed: ts.SourceFile, code: string)
   };
 }
 
+/** What lowering `bind` needs: the checker's view of a path, and the props and events of the project's elements. */
+function bindEnv(p: Project, a: Analysis, typed: ts.SourceFile, code: string): BindEnv {
+  return {
+    typed: (e) => {
+      const node = typed.text === code ? typedNodeAt(typed, e) : undefined;
+      return node ? { checker: p.program().getTypeChecker(), node: node as ts.Expression } : null;
+    },
+    component: (tag) => {
+      const found = a.componentForTag(tag, typed.fileName);
+      return found ? { propTypes: found.propTypes, events: found.events } : null;
+    },
+  };
+}
+
 /** The components JSX tags name, found by the type checker: the class a tag expression is, whatever it was imported as. */
 function jsxContext(p: Project, a: Analysis, typed: ts.SourceFile, code: string): JsxContext {
   const propsOf = (c: ComponentInfo) => new Set(Object.keys(c.props));
@@ -870,6 +885,8 @@ interface TemplateEnv {
   jsx: JsxContext | null;
   /** Checks what is bound to the events of the elements an `html` template or JSX draws. */
   events: EventCheck;
+  /** What lowering `bind` asks of the project. */
+  binds: BindEnv;
   /** The severity of each check of handlers and props. */
   checks: Checks;
   /** Where the findings of the checks set to warn go. */
@@ -999,7 +1016,16 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
     // The values bound to an event: a method read off an object is called on that object (bind.ts).
     const events = new Set(planned.parts.filter((p) => typeof p[3] === "string" && p[3][0] === "@" && p[4]?.length === 2).map((p) => p[1]));
     const bound = expressions.map((e, i) => (events.has(i) ? boundHandler(e, source) : null));
+    // `bind` becomes the parts and the values an author would have written by hand, in place of its own.
+    let binds;
+    try {
+      binds = lowerBinds(planned, expressions, source, env.binds);
+    } catch (e) {
+      return fail(e, node);
+    }
     const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
+    // One flag for each value the template takes, a bind's several among them.
+    const flags = expressions.flatMap((_, i): number[] => binds?.get(i)?.map((v) => (v.lazy ? 1 : 0)) ?? [thunks[i]]);
     // With lazy elements: a loader for each element of another module the template holds.
     const loaders = lazy
       ? [...new Set([...planned.html.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
@@ -1019,9 +1045,9 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
             return `${JSON.stringify(tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load}`;
           })
       : [];
-    const lazyArg = thunks.some(Boolean) ? JSON.stringify(thunks) : "undefined";
+    const lazyArg = flags.some(Boolean) ? JSON.stringify(flags) : "undefined";
     hoisted.push(
-      `const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : thunks.some(Boolean) ? `, ${lazyArg}` : ""});`,
+      `const ${name} = __ekCompiled(${JSON.stringify(planned.html)}, ${JSON.stringify(planned.parts)}, ${planned.single}${loaders.length ? `, ${lazyArg}, { ${loaders.join(", ")} }` : flags.some(Boolean) ? `, ${lazyArg}` : ""});`,
     );
     helpers.add("__ekCompiled");
     helpers.add("__ekHtml");
@@ -1035,6 +1061,11 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       if (last) return;
       const e = expressions[i];
       const handler = bound[i];
+      const lowered = binds?.get(i);
+      if (lowered) {
+        edits.push({ pos: e.getStart(), end: e.end, text: lowered.map((v) => v.code).join(", ") });
+        return;
+      }
       if (handler) {
         // The method, read as the event arrives, called on its object.
         edits.push({
@@ -1198,6 +1229,7 @@ function transformSource(
       imported: options.lazy ? importedHere(source, file, program.getCompilerOptions()) : new Set(),
       jsx: file.endsWith(".tsx") ? jsxContext(p, a, typed, code) : null,
       events: eventCheck(p, a, typed, code),
+      binds: bindEnv(p, a, typed, code),
       checks: options.checks,
       warnings,
     });

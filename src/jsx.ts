@@ -115,6 +115,8 @@ export interface Shared<T extends Element> {
   for?: string;
   slot?: string;
   ref?: RefValue<T>;
+  /** Two-way binding to a path that can be assigned: the build picks the property and the event (`templates.html#bind`). */
+  bind?: unknown;
   children?: Children;
   [name: `data-${string}`]: unknown;
   [name: `aria-${string}`]: string | number | boolean | null | undefined;

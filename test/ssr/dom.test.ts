@@ -17,7 +17,7 @@ import {
   connectTree,
   shadowOf,
 } from "../../src/ssr/dom/nodes.ts";
-import { parseDocument } from "../../src/ssr/dom/html.ts";
+import { parseDocument, serializeChildren } from "../../src/ssr/dom/html.ts";
 import { RUN } from "../../src/server_protocol.ts";
 
 /** A live document with its own registry, as a render has. */
@@ -676,5 +676,55 @@ describe("before a window takes over", () => {
     expect(error).toHaveBeenCalled();
     error.mockRestore();
     expect(() => new (class extends fresh.HTMLElement {})()).toThrow(/No document to create an element in/);
+  });
+});
+
+describe("form controls on the server", () => {
+  const controls = () => {
+    const { body } = page(
+      "<input id=i><textarea id=t></textarea><select id=s><option value=a>A</option><option>b</option></select><details id=d></details>",
+    );
+    return { body, get: (id: string) => body.querySelector(`#${id}`) as never as Record<string, unknown> & Element };
+  };
+
+  it("draw value, checked and open as the attributes the browser starts from", () => {
+    const { get } = controls();
+    const input = get("i");
+    input.value = "x";
+    input.checked = true;
+    expect(input.getAttribute("value")).toBe("x");
+    expect(input.value).toBe("x");
+    expect(input.hasAttribute("checked")).toBe(true);
+    expect(input.checked).toBe(true);
+    input.value = null;
+    input.checked = false;
+    expect(input.hasAttribute("value")).toBe(false);
+    expect(input.value).toBe("");
+    const area = get("t");
+    area.value = "notes";
+    expect(area.textContent).toBe("notes");
+    expect(area.value).toBe("notes");
+    const details = get("d");
+    details.open = true;
+    expect(details.open).toBe(true);
+    expect(details.getAttribute("open")).toBe("");
+  });
+
+  it("mark the options a select's value or values name when the page is written", () => {
+    const { get, body } = controls();
+    const select = get("s");
+    expect(select.value).toBe("");
+    expect(select.selectedValues).toEqual([]);
+    expect(serializeChildren(body)).toContain('<option value="a">A</option><option>b</option>');
+    select.value = "b";
+    expect(select.value).toBe("b");
+    expect(serializeChildren(body)).toContain('<option value="a">A</option><option selected>b</option>');
+    select.selectedValues = ["a", "b"];
+    expect(select.selectedValues).toEqual(["a", "b"]);
+    expect(serializeChildren(body)).toContain('<option value="a" selected>A</option><option selected>b</option>');
+    const [a, b] = [...(select as unknown as Element).querySelectorAll("option")] as never as Record<string, unknown>[];
+    expect([a.selected, a.value, b.value]).toEqual([true, "a", "b"]);
+    a.selected = false;
+    expect(a.selected).toBe(false);
   });
 });

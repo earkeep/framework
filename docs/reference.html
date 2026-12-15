@@ -48,7 +48,7 @@
   protected emits&lt;K extends keyof E &amp; string&gt;(type: K, ...args: EmitArgs&lt;E[K]&gt;): () =&gt; void;
 }
 
-<span class="c">/** The events an element declares: a map of name to detail type (`void` for none); a name of the DOM is refused. */</span>
+<span class="c">/** The events an element declares: a map of name to detail type (`void` for none); a name of the DOM is refused, except `input`. */</span>
 type EventMap = { [name: string]: unknown } &amp; { [K in keyof HTMLElementEventMap]?: never };
 <span class="c">/** What follows the name: `[detail, init?]`, or `[undefined?, init?]` for a `void` event. */</span>
 type EmitArgs&lt;D&gt; = [D] extends [void] ? [detail?: undefined, init?: EmitInit] : [detail: D, init?: EmitInit];

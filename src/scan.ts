@@ -71,6 +71,8 @@ export function scan(strings: readonly string[]): Scanned {
   let bound = false;
   const names: string[] = [];
   const kinds: ValueKind[] = [];
+  /** How many `bind` the tag being read has: the parser keeps one of two attributes of a name, so a second is refused here. */
+  let binds = 0;
 
   const bindAttr = () => {
     if (!bound) {
@@ -78,6 +80,7 @@ export function scan(strings: readonly string[]): Scanned {
       else if (attrName.slice(1).includes(".")) {
         throw new ScanError(`${attrName}: modifiers (.prevent, .stop…) belong on a listener, written @name.modifier=\${…}.`);
       }
+      if (attrName === "bind" && ++binds > 1) throw new ScanError(`<${tagName}> binds twice: bind is written once on an element (BLD-12).`);
       out = out.slice(0, nameEnd) + ATTR_SUFFIX + out.slice(nameEnd);
       names.push(attrName);
       bound = true;
@@ -109,6 +112,7 @@ export function scan(strings: readonly string[]): Scanned {
             else if (/[a-zA-Z/]/.test(s[j + 1] ?? "")) {
               state = S.TagName;
               tagName = "";
+              binds = 0;
             }
           }
           break;

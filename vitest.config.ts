@@ -72,7 +72,7 @@ export default defineConfig({
       // A framework app, built by the framework's plugin, rendered in process.
       {
         root: "test/ssr/app",
-        plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel"] })],
+        plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel", "BoundFormViewModel"] })],
         test: {
           name: "ssr-app",
           environment: "node",

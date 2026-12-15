@@ -995,6 +995,91 @@ export class HTMLSlotElement extends HTMLElement {
   }
 }
 
+/** What a form control's properties are on the server: the markup the browser starts from (`value`, `checked`, `selected`,
+ * `open` are attributes there), so a `.value=${x}` or a `bind` is drawn into the page and the client keeps what it finds. */
+const text = (value: unknown) => (value === null || value === undefined ? "" : String(value));
+
+export class HTMLInputElement extends HTMLElement {
+  get value(): string {
+    return this.getAttribute("value") ?? "";
+  }
+
+  set value(value: unknown) {
+    if (text(value) === "") this.removeAttribute("value");
+    else this.setAttribute("value", text(value));
+  }
+
+  get checked(): boolean {
+    return this.hasAttribute("checked");
+  }
+
+  set checked(value: boolean) {
+    this.toggleAttribute("checked", !!value);
+  }
+}
+
+export class HTMLTextAreaElement extends HTMLElement {
+  get value(): string {
+    return this.textContent as string;
+  }
+
+  set value(value: unknown) {
+    this.textContent = text(value);
+  }
+}
+
+export class HTMLOptionElement extends HTMLElement {
+  get value(): string {
+    return this.getAttribute("value") ?? (this.textContent as string);
+  }
+
+  get selected(): boolean {
+    return this.hasAttribute("selected");
+  }
+
+  set selected(value: boolean) {
+    this.toggleAttribute("selected", !!value);
+  }
+}
+
+/** A select takes its value, or its values, before its options are drawn into it (attributes come before content), so it
+ * keeps the choice and marks the options when the page is written (`choose`). */
+export class HTMLSelectElement extends HTMLElement {
+  #chosen: string[] | null = null;
+
+  get value(): string {
+    return this.#chosen?.[0] ?? "";
+  }
+
+  set value(value: unknown) {
+    this.#chosen = [text(value)];
+  }
+
+  get selectedValues(): string[] {
+    return this.#chosen ?? [];
+  }
+
+  set selectedValues(values: string[]) {
+    this.#chosen = [...values];
+  }
+
+  /** Mark the options the choice names. */
+  choose() {
+    if (this.#chosen === null) return;
+    for (const option of this.querySelectorAll("option") as HTMLOptionElement[]) option.selected = this.#chosen.includes(option.value);
+  }
+}
+
+export class HTMLDetailsElement extends HTMLElement {
+  get open(): boolean {
+    return this.hasAttribute("open");
+  }
+
+  set open(value: boolean) {
+    this.toggleAttribute("open", !!value);
+  }
+}
+
 export class SVGElement extends Element {}
 
 /** The document `new MyElement()` creates its element in: the current request's. Set by the window. */
@@ -1003,7 +1088,15 @@ export function setCurrentDocument(get: () => Document) {
   currentDocument = get;
 }
 
-const HTML_CLASSES: Record<string, new () => HTMLElement> = { template: HTMLTemplateElement, slot: HTMLSlotElement };
+const HTML_CLASSES: Record<string, new () => HTMLElement> = {
+  template: HTMLTemplateElement,
+  slot: HTMLSlotElement,
+  input: HTMLInputElement,
+  textarea: HTMLTextAreaElement,
+  select: HTMLSelectElement,
+  option: HTMLOptionElement,
+  details: HTMLDetailsElement,
+};
 
 /** Create an element. `sync`: construct a defined custom element now, as `createElement()` does; otherwise it
  * is left to upgrade, as the parser and `cloneNode()` do. */

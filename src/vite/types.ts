@@ -53,6 +53,8 @@ export interface ComponentInfo {
   vmToken?: string;
   propsToken?: string;
   props: Record<string, PropKind>;
+  /** The type of each prop, as written. */
+  propTypes: Record<string, ts.Type>;
   /** The events it declares (`UIElement<Props, Events>`), each as the `CustomEvent` type a handler receives. */
   events: Record<string, ts.Type>;
   templateTags: string[];

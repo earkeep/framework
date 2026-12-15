@@ -86,8 +86,9 @@ export function refreshLive(ctor?: Function) {
 }
 
 /** The events an element declares: a map of name to detail type (`void` for none), written as a type alias. A name the DOM
- * already has (`click`, `close`) is refused, so a declared event is never one a native element also sends. */
-export type EventMap = { [name: string]: unknown } & { [K in keyof HTMLElementEventMap]?: never };
+ * already has (`click`, `close`) is refused, so a declared event is never one a native element also sends. `input` is the
+ * one exception: it is the event a bound element sends its new value with (`bind`), its `detail` the value. */
+export type EventMap = { [name: string]: unknown } & { [K in Exclude<keyof HTMLElementEventMap, "input">]?: never };
 
 /** What a call to `emit` may override of its `CustomEvent`: the options a native UI event has. */
 export interface EmitInit {

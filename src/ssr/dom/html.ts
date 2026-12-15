@@ -80,6 +80,7 @@ export function serializeChildren(parent: ParentNode, options: SerializeOptions 
 export function serializeElement(el: Element, options: SerializeOptions = {}): string {
   if (options.strip?.has(el)) return "";
   const name = el.localName;
+  (el as { choose?: () => void }).choose?.();
   let out = `<${name}`;
   for (const a of el.attributes) out += a.value === "" ? ` ${a.name}` : ` ${a.name}="${escapeAttr(a.value)}"`;
   out += ">";

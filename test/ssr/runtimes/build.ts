@@ -23,7 +23,7 @@ export async function buildApp(): Promise<Built> {
     root,
     configFile: false as const,
     logLevel: "silent" as const,
-    plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel"] })],
+    plugins: [earkeep({ gallery: false, external: ["AsyncLateViewModel", "BoundFormViewModel"] })],
   };
   await build({ ...common, build: { outDir: client, emptyOutDir: true } });
   await build({

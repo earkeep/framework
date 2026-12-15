@@ -1,0 +1,245 @@
+/**
+ * `bind` at run time: each row of the table reads its model into the element and writes the user's change back, and the
+ * view follows, in happy-dom and in Chrome.
+ */
+import { describe, it, expect, vi } from "vitest";
+import { mock } from "@earkeep/framework/testing";
+import { flush } from "@earkeep/framework";
+import { BindHost, type BindHostViewModel } from "../src/templates/bind_host";
+import { render, settle } from "./helpers";
+
+function drawn(over: Partial<BindHostViewModel> = {}) {
+  const vm = mock<BindHostViewModel>({
+    text: "",
+    area: "",
+    amount: null,
+    level: 5,
+    day: null,
+    clock: "",
+    flag: false,
+    days: [],
+    picks: new Set<string>(),
+    kind: "",
+    mode: "b",
+    options: ["a", "b", "c"],
+    tags: [],
+    open: false,
+    name: "",
+    typed: vi.fn(),
+    ...over,
+  });
+  const el = render(BindHost, vm);
+  const $ = <T extends HTMLElement>(id: string) => el.querySelector<T>(`#${id}`) as T;
+  /** What the user does: change the control and tell the page. */
+  const type = (control: HTMLElement, type: string) => control.dispatchEvent(new Event(type, { bubbles: true }));
+  return { vm, el, $, type };
+}
+
+describe("a text field", () => {
+  it("shows the model, and the model follows what is typed", async () => {
+    const { vm, $, type } = drawn({ text: "hello" });
+    await settle();
+    expect($<HTMLInputElement>("text").value).toBe("hello");
+    $<HTMLInputElement>("text").value = "typed";
+    type($("text"), "input");
+    expect(vm.text).toBe("typed");
+    vm.text = "set";
+    await settle();
+    expect($<HTMLInputElement>("text").value).toBe("set");
+  });
+
+  it("runs the generated listener before the element's own, which sees the model updated", async () => {
+    const seen: string[] = [];
+    const { vm, $, type } = drawn({ typed: () => seen.push(vm.text) });
+    await settle();
+    $<HTMLInputElement>("text").value = "now";
+    type($("text"), "input");
+    expect(seen).toEqual(["now"]);
+  });
+
+  it("does not write while a composition is going on, and writes when it ends", async () => {
+    const { vm, $ } = drawn();
+    await settle();
+    const field = $<HTMLInputElement>("text");
+    field.value = "か";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    expect(vm.text).toBe("");
+    field.dispatchEvent(new Event("compositionend"));
+    expect(vm.text).toBe("か");
+  });
+
+  it("is a textarea too", async () => {
+    const { vm, $, type } = drawn({ area: "x" });
+    await settle();
+    expect($<HTMLTextAreaElement>("area").value).toBe("x");
+    $<HTMLTextAreaElement>("area").value = "y";
+    type($("area"), "input");
+    expect(vm.area).toBe("y");
+  });
+});
+
+describe("numbers, dates and times", () => {
+  it("writes a number, and null when the field is emptied", async () => {
+    const { vm, $, type } = drawn({ amount: 3 });
+    await settle();
+    expect($<HTMLInputElement>("amount").value).toBe("3");
+    $<HTMLInputElement>("amount").value = "7.5";
+    type($("amount"), "input");
+    expect(vm.amount).toBe(7.5);
+    $<HTMLInputElement>("amount").value = "";
+    type($("amount"), "input");
+    expect(vm.amount).toBeNull();
+    vm.amount = null;
+    await settle();
+    expect($<HTMLInputElement>("amount").value).toBe("");
+  });
+
+  it("does not write an empty field to a number that cannot be null", async () => {
+    const { vm, $, type } = drawn({ level: 4 });
+    await settle();
+    expect($<HTMLInputElement>("level").value).toBe("4");
+    $<HTMLInputElement>("level").value = "9";
+    type($("level"), "input");
+    expect(vm.level).toBe(9);
+  });
+
+  it("reads and writes a Date", async () => {
+    const { vm, $, type } = drawn({ day: new Date(Date.UTC(2026, 11, 15)) });
+    await settle();
+    expect($<HTMLInputElement>("day").value).toBe("2026-12-15");
+    $<HTMLInputElement>("day").value = "2027-01-02";
+    type($("day"), "input");
+    expect(vm.day?.toISOString().slice(0, 10)).toBe("2027-01-02");
+    $<HTMLInputElement>("day").value = "";
+    type($("day"), "input");
+    expect(vm.day).toBeNull();
+  });
+
+  it("reads and writes a time as text", async () => {
+    const { vm, $, type } = drawn({ clock: "08:30" });
+    await settle();
+    expect($<HTMLInputElement>("clock").value).toBe("08:30");
+    $<HTMLInputElement>("clock").value = "09:45";
+    type($("clock"), "input");
+    expect(vm.clock).toBe("09:45");
+  });
+});
+
+describe("checkboxes and radios", () => {
+  it("binds a boolean", async () => {
+    const { vm, $, type } = drawn({ flag: true });
+    await settle();
+    expect($<HTMLInputElement>("flag").checked).toBe(true);
+    $<HTMLInputElement>("flag").checked = false;
+    type($("flag"), "change");
+    expect(vm.flag).toBe(false);
+  });
+
+  it("binds membership in a string[]", async () => {
+    const { vm, $, type } = drawn({ days: ["mon"] });
+    await settle();
+    expect($<HTMLInputElement>("mon").checked).toBe(true);
+    expect($<HTMLInputElement>("tue").checked).toBe(false);
+    $<HTMLInputElement>("tue").checked = true;
+    type($("tue"), "change");
+    expect(vm.days).toEqual(["mon", "tue"]);
+    // Already there: not added twice.
+    $<HTMLInputElement>("tue").checked = true;
+    type($("tue"), "change");
+    expect(vm.days).toEqual(["mon", "tue"]);
+    $<HTMLInputElement>("mon").checked = false;
+    type($("mon"), "change");
+    expect(vm.days).toEqual(["tue"]);
+  });
+
+  it("binds membership in a Set<string>", async () => {
+    const { vm, $, type } = drawn();
+    await settle();
+    $<HTMLInputElement>("a").checked = true;
+    type($("a"), "change");
+    expect([...vm.picks]).toEqual(["a"]);
+    $<HTMLInputElement>("a").checked = false;
+    type($("a"), "change");
+    expect([...vm.picks]).toEqual([]);
+    vm.picks = new Set(["a"]);
+    await settle();
+    expect($<HTMLInputElement>("a").checked).toBe(true);
+  });
+
+  it("binds a group of radios with no name: the path is the group", async () => {
+    const { vm, $, type } = drawn({ kind: "daily" });
+    await settle();
+    expect($<HTMLInputElement>("daily").checked).toBe(true);
+    expect($<HTMLInputElement>("weekly").checked).toBe(false);
+    $<HTMLInputElement>("weekly").checked = true;
+    type($("weekly"), "change");
+    expect(vm.kind).toBe("weekly");
+    await settle();
+    expect($<HTMLInputElement>("daily").checked).toBe(false);
+    // A radio that became unchecked writes nothing.
+    $<HTMLInputElement>("daily").checked = false;
+    type($("daily"), "change");
+    expect(vm.kind).toBe("weekly");
+  });
+});
+
+/** happy-dom keeps one option selected in a select multiple. */
+const inBrowser = !navigator.userAgent.includes("HappyDOM");
+
+describe("selects", () => {
+  it("applies the value once the options exist, and writes the chosen one", async () => {
+    const { vm, $, type } = drawn();
+    await settle();
+    expect($<HTMLSelectElement>("mode").value).toBe("b");
+    $<HTMLSelectElement>("mode").value = "c";
+    type($("mode"), "change");
+    expect(vm.mode).toBe("c");
+  });
+
+  it("applies the value again when the options arrive after it", async () => {
+    const { vm, $ } = drawn({ options: [], mode: "c" });
+    await settle();
+    (vm as { options: readonly string[] }).options = ["a", "b", "c"];
+    vm.mode = "b";
+    await settle();
+    expect($<HTMLSelectElement>("mode").value).toBe("b");
+  });
+
+  it.skipIf(!inBrowser)("binds the chosen options of a select multiple", async () => {
+    const { vm, $, type } = drawn({ tags: ["y"] });
+    await settle();
+    const chosen = () => [...$<HTMLSelectElement>("tags").selectedOptions].map((o) => o.value);
+    expect(chosen()).toEqual(["y"]);
+    $<HTMLSelectElement>("tags").options[2].selected = true;
+    type($("tags"), "change");
+    expect(vm.tags).toEqual(["y", "z"]);
+    vm.tags = ["x"];
+    await settle();
+    expect(chosen()).toEqual(["x"]);
+  });
+});
+
+describe("details and a custom element", () => {
+  it("binds open, and writes when the element toggles", async () => {
+    const { vm, $ } = drawn({ open: true });
+    await settle();
+    expect($<HTMLDetailsElement>("more").open).toBe(true);
+    $<HTMLDetailsElement>("more").open = false;
+    $("more").dispatchEvent(new Event("toggle"));
+    expect(vm.open).toBe(false);
+  });
+
+  it("binds the value prop and the input event of an element, by its detail", async () => {
+    const { vm, $, el } = drawn({ name: "ann" });
+    await settle();
+    expect(($<HTMLElement>("field") as unknown as { value: string }).value).toBe("ann");
+    const inner = el.querySelector<HTMLInputElement>("#field .inner")!;
+    inner.value = "bob";
+    inner.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(vm.name).toBe("bob");
+    // An input of something inside the element, which reaches it, is none of its value.
+    inner.dispatchEvent(new CustomEvent("input", { bubbles: true, detail: "ignored" }));
+    expect(vm.name).toBe("bob");
+  });
+});
