@@ -6,12 +6,14 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { html } from "../../src/template.ts";
 import { createRenderer } from "../../src/ssr/render.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
 import { isServerRender } from "../../src/server_render.ts";
 import earkeep from "../../src/vite/index.ts";
-import { body, resumed } from "./resume_fixtures.ts";
+import { defineTables } from "../../src/resume/wire.ts";
+import { body, define, resumed } from "./resume_fixtures.ts";
 
 /** Every start tag of a page: its tag name and the attributes it carries, as written. */
 const startTags = (html: string) => [...html.matchAll(/<([a-z][\w-]*)((?:\s+[^\s>=]+(?:="[^"]*")?)*)\s*>/g)].map((m) => [m[1], m[2]]);
@@ -48,6 +50,32 @@ describe("a resumable render", () => {
     const plain = await createRenderer().render({ url: "https://app.test/", html: `<!doctype html><html><body>${markup}</body></html>` });
     expect(plain.errors).toEqual([]);
     expect(body(plain.html)).toContain("<!--[-->");
+  });
+
+  it('writes the two attributes it names and no other: data-earkeep-style on an adopted sheet\'s style, wake="load" on a host it cannot describe (SSR-23)', async () => {
+    const card = await resumed("<ek-card>Light text</ek-card>");
+    expect(card.errors).toEqual([]);
+    const shadow = body(card.html);
+    expect(shadow).not.toContain("<!--");
+    expect(startTags(shadow).filter(([tag]) => tag !== "script")).toEqual([
+      ["ek-card", ""],
+      ["template", ' shadowrootmode="open"'],
+      ["style", " data-earkeep-style"],
+      ["h3", ""],
+      ["slot", ""],
+    ]);
+
+    // A host whose tag the build does not list: drawn again by the browser, and told to wake as the page loads.
+    define("ek-unlisted", () => html`<p>${"x"}</p>`);
+    const none = defineTables({ v: 7, tags: [], names: [], overlays: [], branches: [] });
+    const stale = await resumed("<ek-unlisted></ek-unlisted>", { tables: none });
+    expect(stale.errors).toEqual([]);
+    const staleBody = body(stale.html);
+    expect(staleBody).not.toContain("<!--");
+    expect(startTags(staleBody).filter(([tag]) => tag !== "script")).toEqual([
+      ["ek-unlisted", ' wake="load"'],
+      ["p", ""],
+    ]);
   });
 });
 

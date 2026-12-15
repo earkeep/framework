@@ -8,7 +8,7 @@ import "../app/src/cellar_view.ts";
 const page = '<!DOCTYPE html><html lang="en"><head></head><body><x-cellar></x-cellar></body></html>';
 
 describe("a view with an overlay in a server render", () => {
-  it("waits for its services file, then writes the view, not the loading content", async () => {
+  it("waits for its services file, then writes the view, not the loading content (SSR-4)", async () => {
     const result = await createRenderer().render({ url: "https://app.test/", html: page });
     expect(result.errors).toEqual([]);
     expect(strip(result.html)).toContain('<p class="cellar">from the cellar</p>');

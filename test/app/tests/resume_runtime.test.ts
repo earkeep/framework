@@ -167,11 +167,15 @@ describe("a host with one part", () => {
 });
 
 describe("text beside static text", () => {
-  it("4. keeps both parts and the static text between them", async () => {
+  it("4. keeps both parts and the static text between them, splitting the text only as the host adopts it (SSR-25)", async () => {
     const box = served(summary());
     const h2 = box.querySelector("h2")!;
+    const texts = () => [...h2.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent);
+    // The text is one node until the host adopts it, which splits it where the parts are.
+    expect(texts()).toEqual(["Hello Ada, you have 2 files"]);
     await resume(box);
     expect(box.querySelector("h2")).toBe(h2);
+    expect(texts()).toContain("Hello ");
     expect(shown(h2)).toBe("Hello Ada, you have 2 files");
     state.count = 12;
     await settle();
@@ -423,7 +427,7 @@ describe("stale hosts are drawn again, and only they", () => {
     expect(registry().has(box.firstElementChild!)).toBe(false);
   });
 
-  it("a script of another build", async () => {
+  it("a script of another build (SSR-33)", async () => {
     const { box, first } = await stale(hello().replace('"v":7', '"v":8'));
     expect(box.querySelector("p")).not.toBe(first);
   });

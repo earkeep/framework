@@ -25,7 +25,7 @@ function render(answer: () => Promise<Late>) {
 }
 
 describe("a pending answer in a server render", () => {
-  it("waits for it, then writes the view, not the loading content", async () => {
+  it("waits for it, then writes the view, not the loading content (SSR-4)", async () => {
     const result = await render(() => new Promise((r) => setTimeout(() => r({ label: "after 50 ms", count: 0, inc() {} }), 50)));
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);

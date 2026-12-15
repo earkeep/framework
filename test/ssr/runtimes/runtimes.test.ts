@@ -88,6 +88,16 @@ describe("rendering many pages at once", () => {
   }, 60_000);
 });
 
+describe("a Worker's module", () => {
+  it("imports node:async_hooks from the runtime and nothing of node:http or node:fs, which ssr/node would bring (SSR-19)", () => {
+    const imported = new Set(
+      [...readFileSync(built.server, "utf8").matchAll(/(?:from|import)\s*\(?\s*["'](node:[^"']+)["']/g)].map((m) => m[1]),
+    );
+    expect(imported).toContain("node:async_hooks");
+    expect([...imported].filter((m) => /^node:(http|https|fs|path|net)/.test(m))).toEqual([]);
+  });
+});
+
 describe("Cloudflare Workers without the nodejs_compat flag", () => {
   it("cannot load the renderer, which needs node:async_hooks to keep each page's globals apart (SSR-19)", async () => {
     const mf = new Miniflare({

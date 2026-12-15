@@ -48,7 +48,7 @@ describe("isServerRender", () => {
 });
 
 describe("knowing when the page is done", () => {
-  it("announces every container start as a pending task that completes once the starts have finished (SSR-4)", async () => {
+  it("announces every container start as a pending task that completes once the starts have finished", async () => {
     const { tasks, html } = await serverRender();
     expect(tasks.length).toBeGreaterThan(0);
     const markup = html.replace(/<!--.*?-->/g, "");

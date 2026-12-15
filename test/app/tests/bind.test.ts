@@ -198,7 +198,7 @@ describe("selects", () => {
     expect(vm.mode).toBe("c");
   });
 
-  it("applies the value again when the options arrive after it", async () => {
+  it("applies the value again when the options arrive after it (TPL-30)", async () => {
     const { vm, $ } = drawn({ options: [], mode: "c" });
     await settle();
     (vm as { options: readonly string[] }).options = ["a", "b", "c"];
@@ -247,7 +247,7 @@ describe("details and a custom element", () => {
 });
 
 describe("a select whose options arrive later", () => {
-  it("keeps the choice the model holds when the options fill in", async () => {
+  it("keeps the choice the model holds when the options fill in (TPL-30)", async () => {
     const { vm, $ } = drawn({ options: [], mode: "c" });
     await settle();
     (vm as { options: readonly string[] }).options = ["a", "b", "c"];

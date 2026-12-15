@@ -22,6 +22,9 @@ export class BoundForm extends ViewElement<BoundFormViewModel> {
       <textarea id="area" bind=${vm.area}></textarea>
       <input id="amount" type="number" bind=${vm.amount} />
       <input id="day" type="date" bind=${vm.day} />
+      <input id="time" type="time" bind=${vm.day} />
+      <input id="month" type="month" bind=${vm.day} />
+      <input id="week" type="week" bind=${vm.day} />
       <input id="flag" type="checkbox" bind=${vm.flag} />
       <input id="mon" type="checkbox" value="mon" bind=${vm.days} />
       <input id="daily" type="radio" value="daily" bind=${vm.kind} />

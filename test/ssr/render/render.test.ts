@@ -11,7 +11,7 @@ const render = (user = "ada", path = "/", fetch = api()) =>
   renderer.render({ url: `https://app.test${path}`, html: page, headers: { cookie: `session=${user}` }, fetch });
 
 describe("a render", () => {
-  it("returns the page as the app drew it (SSR-20)", async () => {
+  it("returns the page as the app drew it, once its starts and its late elements are done (SSR-4, SSR-20)", async () => {
     const result = await render();
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);

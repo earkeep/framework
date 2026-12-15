@@ -76,3 +76,17 @@ describe("a bound view in a server render", () => {
     expect(html).toContain('<details id="more"></details>');
   });
 });
+
+describe("a bound view in a server render, by what the model holds", () => {
+  it("draws a Date as its text in a date, time, month or week input (TPL-30)", async () => {
+    const html = await render({ day: new Date(Date.UTC(2026, 11, 15, 7, 30)) });
+    expect(html).toContain('<input id="day" type="date" value="2026-12-15">');
+    expect(html).toContain('<input id="time" type="time" value="07:30">');
+    expect(html).toContain('<input id="month" type="month" value="2026-12">');
+    expect(html).toContain('<input id="week" type="week" value="2026-W51">');
+  });
+
+  it("draws a number that is not finite as an empty number field (TPL-30)", async () => {
+    for (const amount of [Infinity, -Infinity, NaN]) expect(await render({ amount })).toContain('<input id="amount" type="number">');
+  });
+});
