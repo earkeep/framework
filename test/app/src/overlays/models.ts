@@ -44,7 +44,7 @@ export class ShelfViewModelImpl implements ShelfViewModel, OnStart, OnStop {
   async start() {
     NamesModel.log.push("shelf start");
     await this.ready.started;
-    this.started = this.later.get() === this.ready.instance ? "yes" : "mismatch";
+    this.started = this.later.get() === this.ready.instance && this.model.names.length > 0 ? "yes" : "mismatch";
   }
 
   stop() {

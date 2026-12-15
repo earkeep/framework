@@ -9,7 +9,7 @@ const panel = (count: number): CounterPanelViewModel => ({ count, doubled: count
 describe("provide", () => {
   afterEach(() => document.body.replaceChildren());
 
-  it("answers the elements of one class inside a host with the view model given", async () => {
+  it("answers the elements of one class inside a host with the view model given (DI-18)", async () => {
     const host = mount("div");
     provide(host, CounterPanel, panel(3));
     const el = mount("x-counter-panel", undefined, host);
@@ -18,7 +18,7 @@ describe("provide", () => {
     expect(text(el.querySelector(".doubled"))).toBe("6");
   });
 
-  it("asks a function each time an element asks, and answers no more once disposed", async () => {
+  it("asks a function each time an element asks, and answers no more once disposed (DI-18)", async () => {
     const host = mount("div");
     let count = 1;
     const stop = provide(host, CounterPanel, () => panel(count++));
@@ -37,7 +37,7 @@ describe("provide", () => {
     expect(errors.length).toBe(1);
   });
 
-  it("supplies an instance for a type, as an app's entry hands its root a boundary", async () => {
+  it("supplies an instance for a type, as an app's entry hands its root a boundary (DI-16)", async () => {
     const host = mount("div");
     const backend: Backend = { name: "entry", load: async () => ["ann"] };
     const stop = provide<Backend>(host, backend);
@@ -47,7 +47,7 @@ describe("provide", () => {
     stop();
   });
 
-  it("needs the type argument, which the plugin turns into the token", () => {
+  it("needs the type argument, which the plugin turns into the token (DI-16)", () => {
     expect(() => (provide as (host: Element, instance: unknown) => unknown)(document.body, {})).toThrow(/needs its type argument/);
   });
 });

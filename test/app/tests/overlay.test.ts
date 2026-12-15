@@ -17,7 +17,7 @@ function entry(names: string[] = ["ann", "bob"]) {
 const q = (el: Element, selector: string) => el.querySelector(selector);
 
 describe("the overlay of a view that provides a services file", () => {
-  it("loads the services as the view connects, and draws the loading content until then", async () => {
+  it("loads the services as the view connects, and draws the loading content until then (DI-9)", async () => {
     NamesModel.log.length = 0;
     const shelf = mount("x-shelf", undefined, entry());
     expect(q(shelf, ".shelf-loading")?.textContent).toBe("loading the shelf");
@@ -28,14 +28,14 @@ describe("the overlay of a view that provides a services file", () => {
     expect(q(shelf, "h2")).not.toBeNull();
   });
 
-  it("gives each child view the instance its nearest providing view holds, built for its props", async () => {
+  it("gives each child view the instance its nearest providing view holds, built for its props (DI-11)", async () => {
     const shelf = mount("x-shelf", undefined, entry(["ann", "bob", "cy"]));
     await settle();
     const rows = [...shelf.querySelectorAll(".row")].map((r) => r.textContent);
     expect(rows).toEqual(["hello ann of 3", "hello bob of 3", "hello cy of 3"]);
   });
 
-  it("starts what a service depends on first, and Started waits for it", async () => {
+  it("starts what a service depends on first, and Started waits for it (LC-1, LC-2, LC-3, DI-10, DI-21)", async () => {
     NamesModel.log.length = 0;
     const shelf = mount("x-shelf", undefined, entry());
     await settle();
@@ -43,14 +43,14 @@ describe("the overlay of a view that provides a services file", () => {
     expect(q(shelf, ".started")?.textContent).toBe("yes");
   });
 
-  it("makes a static eager service when the overlay is ready, though nothing asks for it", async () => {
+  it("makes a static eager service when the overlay is ready, though nothing asks for it (DI-22)", async () => {
     const before = ShelfTicker.ticks;
     mount("x-shelf", undefined, entry());
     await settle();
     expect(ShelfTicker.ticks).toBe(before + 1);
   });
 
-  it("is ready at once the second time, with no loading content", async () => {
+  it("is ready at once the second time, with no loading content (DI-12)", async () => {
     mount("x-shelf", undefined, entry());
     await settle();
     const again = mount("x-shelf", undefined, entry());
@@ -60,7 +60,7 @@ describe("the overlay of a view that provides a services file", () => {
     expect(q(again, ".greeting")?.textContent).toBe("hello shelf of 2");
   });
 
-  it("stops its services, dependents first, when the view disconnects", async () => {
+  it("stops its services, dependents first, when the view disconnects (LC-6)", async () => {
     const host = entry();
     mount("x-shelf", undefined, host);
     await settle();
@@ -70,7 +70,7 @@ describe("the overlay of a view that provides a services file", () => {
     expect(NamesModel.log).toEqual(["shelf stop", "names stop"]);
   });
 
-  it("keeps everything when the view moves within the page", async () => {
+  it("keeps everything when the view moves within the page (LC-10)", async () => {
     const host = entry();
     const shelf = mount("x-shelf", undefined, host);
     await settle();

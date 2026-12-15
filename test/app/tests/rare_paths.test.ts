@@ -75,7 +75,7 @@ describe("rendered() hooks", () => {
     expect(String(errors[0])).toContain("rendered failed");
   });
 
-  it("runs what a rendered() hook queues within the same run", async () => {
+  it("runs what a rendered() hook queues within the same run (RX-14)", async () => {
     const seen: string[] = [];
     const host = { rendered: () => scheduleRender(() => seen.push("queued by rendered()")) };
     scheduleRender(() => noteRendered(host));
@@ -85,7 +85,7 @@ describe("rendered() hooks", () => {
 });
 
 describe("element modules a template loads", () => {
-  it("reports a module that fails to load, and lets a server render wait for it", async () => {
+  it("reports a module that fails to load, and lets a server render wait for it (SSR-17)", async () => {
     const plan = planStrings(["<x-rare-never-defined></x-rare-never-defined>"]);
     const failing = () => Promise.reject(new Error("module missing"));
     const errors = await reported(() =>
@@ -128,7 +128,7 @@ describe("element modules a template loads", () => {
 });
 
 describe("the testing helpers", () => {
-  it("mock() makes a plain object observable in place", async () => {
+  it("mock() makes a plain object observable in place (RX-18, TST-6)", async () => {
     const state = mock({ count: 0 });
     const seen: number[] = [];
     effect(() => void seen.push(state.count));

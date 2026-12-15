@@ -7,7 +7,7 @@ import type { CounterPanelViewModel } from "../src/components/counter_panel";
 import { mount, settle, text } from "./helpers";
 
 describe("ViewModel factories", () => {
-  it("creates a ViewModel per element from its props, and keeps it when props change", async () => {
+  it("creates a ViewModel per element from its props, and keeps it when props change (VW-7)", async () => {
     const fake = new FakeTodoApi([
       { id: "1", title: "Buy milk", done: false },
       { id: "2", title: "Write docs", done: true },
@@ -28,7 +28,7 @@ describe("ViewModel factories", () => {
 });
 
 describe("provide", () => {
-  it("replaces what a boundary is for everything inside the element, including inside its views", async () => {
+  it("replaces what a boundary is for everything inside the element, including inside its views (DI-15)", async () => {
     const fake = new FakeTodoApi([{ id: "1", title: "Supplied", done: false }]);
     const host = mount("div");
     const dispose = provide<TodoApi>(host, fake);

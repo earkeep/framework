@@ -133,7 +133,7 @@ describe("elements", () => {
   });
 
   // happy-dom does not upgrade an element made before its definition.
-  it.skipIf(navigator.userAgent.includes("HappyDOM"))("reuses a server-rendered shadow root, dropping its styles", async () => {
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))("reuses a server-rendered shadow root, dropping its styles (SL-10)", async () => {
     const name = tag("declarative");
     const el = document.createElement(name);
     el.attachShadow({ mode: "open" }).innerHTML = `<style data-earkeep-style>b { color: red }</style>`;
@@ -381,7 +381,7 @@ describe("the scheduler", () => {
     expect(drawn).toEqual([1]);
   });
 
-  it("flush runs queued effects now, and what a microtask set off once more when its promise resolves", async () => {
+  it("flush runs queued effects now, and what a microtask set off once more when its promise resolves (RX-12, TST-6)", async () => {
     const state = reactive({ n: 0 });
     const seen: number[] = [];
     effect(() => void seen.push(state.n));
@@ -437,7 +437,7 @@ describe("stories", () => {
 });
 
 describe("elements, less common", () => {
-  it("wakes the elements that connected before an element above them, in page order, leaving out any gone meanwhile", async () => {
+  it("wakes the elements that connected before an element above them, in page order, leaving out any gone meanwhile (LC-11)", async () => {
     const parentTag = tag("late-parent");
     const parent = document.body.appendChild(document.createElement(parentTag));
     const childTag = define(uiClass(UIElement), { kind: "ui", props: { label: "string" } });

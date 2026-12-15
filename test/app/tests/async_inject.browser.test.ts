@@ -46,7 +46,7 @@ const q = (host: Element, selector: string) => host.querySelector(selector);
 const html = (el: Element) => el.innerHTML.replace(/<!--.*?-->/g, "").trim();
 
 describe("an answer that is a value", () => {
-  it("renders at once, with no loading content and no pending task", async () => {
+  it("renders at once, with no loading content and no pending task (DI-14)", async () => {
     const { host } = overlay(new Map([[AsyncOwn, () => ({ label: "now" })]]));
     const el = mount<AsyncOwn>("x-async-own", undefined, host);
     // Synchronously, in the connectedCallback: not even a microtask.
@@ -58,7 +58,7 @@ describe("an answer that is a value", () => {
 });
 
 describe("a pending answer", () => {
-  it("draws its own renderLoading, then the view", async () => {
+  it("draws its own renderLoading, then the view (VW-10, DI-14)", async () => {
     const d = defer();
     const { host } = overlay(new Map([[AsyncOwn, () => d.promise]]));
     const el = mount("x-async-own", undefined, host);
@@ -72,7 +72,7 @@ describe("a pending answer", () => {
     expect(q(el, ".own")?.textContent).toBe("loaded");
   });
 
-  it("uses the nearest ancestor's renderLoading, drawn in the waiting view's own place, handed the waiting view", async () => {
+  it("uses the nearest ancestor's renderLoading, drawn in the waiting view's own place, handed the waiting view (VW-11)", async () => {
     const d = defer();
     const { host } = overlay(
       new Map<Function, () => Answer>([
@@ -93,7 +93,7 @@ describe("a pending answer", () => {
     expect(plain.querySelector(".plain")?.textContent).toBe("plain loaded");
   });
 
-  it("draws nothing when no view on the way has renderLoading, then the view", async () => {
+  it("draws nothing when no view on the way has renderLoading, then the view (VW-11)", async () => {
     const d = defer();
     const { host } = overlay(new Map([[AsyncPlain, () => d.promise]]));
     const el = mount("x-async-plain", undefined, host);
@@ -106,7 +106,7 @@ describe("a pending answer", () => {
 });
 
 describe("a rejected answer", () => {
-  it("draws its own renderError", async () => {
+  it("draws its own renderError (VW-10)", async () => {
     const d = defer();
     const { host } = overlay(new Map([[AsyncOwn, () => d.promise]]));
     const el = mount("x-async-own", undefined, host);
@@ -121,7 +121,7 @@ describe("a rejected answer", () => {
     expect(() => (el as unknown as AsyncOwn).label()).toThrow("chunk 404");
   });
 
-  it("reports the failure as an error event as well", async () => {
+  it("reports the failure as an error event as well (VW-10)", async () => {
     const d = defer();
     const { host } = overlay(new Map([[AsyncOwn, () => d.promise]]));
     mount("x-async-own", undefined, host);
@@ -135,7 +135,7 @@ describe("a rejected answer", () => {
     expect((errors[0] as Error).message).toBe("chunk 404");
   });
 
-  it("uses the ancestor's renderError, in the waiting view's place", async () => {
+  it("uses the ancestor's renderError, in the waiting view's place (VW-11)", async () => {
     const d = defer();
     const { host } = overlay(
       new Map<Function, () => Answer>([
@@ -282,7 +282,7 @@ describe.skipIf("happyDOM" in window)("hydrating a view that waits", () => {
       },
     });
 
-  it("leaves the server's markup, the same nodes, until it resolves, then makes it live", async () => {
+  it("leaves the server's markup, the same nodes, until it resolves, then makes it live (VW-12)", async () => {
     const d = defer();
     const { host } = overlay(new Map([[AsyncHydrate, () => d.promise]]));
     const warn = vi.spyOn(console, "warn");

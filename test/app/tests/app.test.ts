@@ -112,7 +112,7 @@ describe("the todo app", () => {
     expect(titles()[1]).toBe("Write better docs");
   });
 
-  it("gives a new editor a fresh EditedTodo", async () => {
+  it("gives a new editor a fresh EditedTodo (LC-8)", async () => {
     await settle();
     (app.querySelectorAll("x-todo-item .edit")[0] as HTMLButtonElement).click();
     await flush();

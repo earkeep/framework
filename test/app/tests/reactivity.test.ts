@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 describe("observable fields", () => {
-  it("calls watch with the new and the previous value", () => {
+  it("calls watch with the new and the previous value (RX-15)", () => {
     const counter = new Counter();
     const seen: [number, number][] = [];
     watch(
@@ -72,7 +72,7 @@ describe("observable fields", () => {
     expect(logged).toEqual([1]);
   });
 
-  it("does not notify when the same value is assigned again", () => {
+  it("does not notify when the same value is assigned again (RX-1)", () => {
     const counter = new Counter();
     const seen: number[] = [];
     watch(
@@ -115,7 +115,7 @@ describe("observable fields", () => {
     expect(seen).toEqual([true, false]);
   });
 
-  it("runs effect at once and again after every change", () => {
+  it("runs effect at once and again after every change (RX-1, RX-15)", () => {
     const counter = new Counter();
     const { values } = record(() => counter.count);
     counter.increment();
@@ -136,7 +136,7 @@ describe("observable fields", () => {
     expect(values).toEqual([0, 3]);
   });
 
-  it("reports only the start and the end of several writes to watch", () => {
+  it("reports only the start and the end of several writes to watch (RX-15)", () => {
     const counter = new Counter();
     const seen: [number, number][] = [];
     watch(
@@ -289,7 +289,7 @@ describe("observable fields", () => {
 });
 
 describe("getters are cached computed values", () => {
-  it("computes once for several reads and again only after a change", () => {
+  it("computes once for several reads and again only after a change (RX-2)", () => {
     const counter = new Counter();
     const { values } = record(() => counter.doubled);
     expect(counter.doubled).toBe(0);
@@ -346,7 +346,7 @@ describe("getters are cached computed values", () => {
 });
 
 describe("getters tell their readers only of a change", () => {
-  it("does not rerun an effect when a getter's inputs change but its value does not", () => {
+  it("does not rerun an effect when a getter's inputs change but its value does not (RX-7)", () => {
     const parity = new Parity();
     const { values } = record(() => parity.even);
     parity.n = 2;
@@ -370,7 +370,7 @@ describe("getters tell their readers only of a change", () => {
     expect(values).toEqual(["even", "odd"]);
   });
 
-  it("works a getter out once the writes are done, never from half of them, and runs its reader once", () => {
+  it("works a getter out once the writes are done, never from half of them, and runs its reader once (RX-6, RX-7)", () => {
     const range = new Range();
     const { values } = record(() => range.width);
     // lo = 5 alone would make the range invalid: the getter settles only when the queue runs.
@@ -381,7 +381,7 @@ describe("getters tell their readers only of a change", () => {
     expect(values).toEqual([0, 5]);
   });
 
-  it("still gives a getter read between writes its value at that moment", () => {
+  it("still gives a getter read between writes its value at that moment (RX-7)", () => {
     const parity = new Parity();
     const seen: boolean[] = [];
     const { values } = record(() => parity.even);
@@ -442,7 +442,7 @@ describe("getters tell their readers only of a change", () => {
 });
 
 describe("the real instance", () => {
-  it("keeps `this` the real instance, so #private fields and arrow functions work", () => {
+  it("keeps `this` the real instance, so #private fields and arrow functions work (RX-5)", () => {
     const counter = new Counter();
     expect(counter.revealSecret()).toBe(42);
     expect(counter.self()).toBe(counter);
@@ -507,7 +507,7 @@ describe("arrays", () => {
     expect(values).toEqual(["0/0", "1/1", "2/2"]);
   });
 
-  it("tracks changes to objects inside the array", () => {
+  it("tracks changes to objects inside the array (RX-3)", () => {
     const a = board.add("a");
     board.add("b");
     flush();
@@ -519,7 +519,7 @@ describe("arrays", () => {
     expect(values).toEqual(["a,b", "b", "B"]);
   });
 
-  it("notifies once for a mutation that moves many items, and returns observable items", () => {
+  it("notifies once for a mutation that moves many items, and returns observable items (RX-8)", () => {
     ["a", "b", "c", "d"].forEach((t) => board.add(t));
     const { values } = record(() => board.titles);
     board.cards.splice(0, 1);
@@ -665,7 +665,7 @@ describe("arrays", () => {
   });
 });
 
-describe("plain objects", () => {
+describe("plain objects (RX-3)", () => {
   it("tracks nested properties", () => {
     const board = new Board();
     const { values } = record(() => board.meta.owner.name);
@@ -699,7 +699,7 @@ describe("plain objects", () => {
   });
 });
 
-describe("Map and Set", () => {
+describe("Map and Set (RX-3)", () => {
   it("tracks set, get, has, delete and size on a Map", () => {
     const dir = new Directory();
     const { values } = record(() => `${dir.size}:${dir.people.has("a")}:${dir.people.get("a")?.name ?? "-"}`);
@@ -906,7 +906,7 @@ describe("dependencies a run no longer reads", () => {
 });
 
 describe("selector", () => {
-  it("notifies only what asked about the previous or the new key", () => {
+  it("notifies only what asked about the previous or the new key (RX-17)", () => {
     const counter = new Counter();
     const isCurrent = selector(() => counter.count);
     const runs = [0, 0, 0, 0];

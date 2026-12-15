@@ -17,7 +17,7 @@ function mount(n = 5) {
 beforeEach(() => document.body.replaceChildren());
 
 describe("compiled templates update only the parts that read changed data", () => {
-  it("a changed title updates its text without calling render() or rendering rows", async () => {
+  it("a changed title updates its text without calling render() or rendering rows (TPL-17)", async () => {
     const { el, vm } = mount();
     vm.title = "Renamed";
     await flush();
@@ -36,7 +36,7 @@ describe("compiled templates update only the parts that read changed data", () =
     expect(listHostStats).toEqual({ renders: 0, rows: 0, indexedRows: 0 });
   });
 
-  it("a changed label updates that row's text only", async () => {
+  it("a changed label updates that row's text only (RX-10)", async () => {
     const { el, vm } = mount();
     vm.rows[1].label = "changed";
     await flush();

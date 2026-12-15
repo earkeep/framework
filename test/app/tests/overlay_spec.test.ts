@@ -5,7 +5,8 @@ import { Overlay, type OverlayDep, type OverlayMember, type OverlaySpec } from "
 import { InjectEvent, type Token } from "../../../src/container.ts";
 import { STATE_ID } from "../../../src/server_render.ts";
 import { overlayFilesOf } from "../../../src/server_protocol.ts";
-import { effect } from "../../../src/reactivity.ts";
+import { effect, reactive, watch } from "../../../src/reactivity.ts";
+import { flush } from "../../../src/scheduler.ts";
 import { settle } from "./helpers";
 
 const member = (name: string, deps: OverlayDep[] = [], extra: Partial<OverlayMember> = {}): OverlayMember => ({
@@ -42,7 +43,7 @@ const errorsDuring = async (fn: () => Promise<void>) => {
 };
 
 describe("an overlay of a hand-written spec", () => {
-  it("refuses a cycle, naming it and the way out", async () => {
+  it("refuses a cycle, naming it and the way out (DI-7)", async () => {
     class A {
       constructor(readonly b: unknown) {}
     }
@@ -54,7 +55,7 @@ describe("an overlay of a hand-written spec", () => {
     expect(() => overlay.resolve("spec#A")).toThrow("Dependency cycle: A → B → A. Inject Lazy<T> to break it.");
   });
 
-  it("makes instances with a Factory, each for the props it is given, and a Lazy that is made on first use", async () => {
+  it("makes instances with a Factory, each for the props it is given, and a Lazy that is made on first use (DI-19, DI-20)", async () => {
     class Item {
       constructor(readonly props: { n: number }) {}
     }
@@ -90,7 +91,7 @@ describe("an overlay of a hand-written spec", () => {
     expect(() => overlay.resolve("spec#Maker")).toThrow("Maker needs Factory<Nowhere>, which nothing on the path provides.");
   });
 
-  it("reports a start() that throws or rejects, as the service's own failure, and goes on", async () => {
+  it("reports a start() that throws or rejects, as the service's own failure, and goes on (LC-4)", async () => {
     class Sync {
       start() {
         throw new Error("boom");
@@ -390,17 +391,27 @@ describe("an overlay of a hand-written spec", () => {
     expect(built).toEqual(["quitter"]);
   });
 
-  it("ends what a service began in start(), a watch of its own, when it stops", async () => {
-    let runs = 0;
+  it("ends what a service began in start(), a watch of its own, when it stops (RX-16, LC-7)", async () => {
+    const state = reactive({ n: 0 });
+    const seen: number[] = [];
     class Watcher {
       start() {
-        effect(() => void runs++);
+        effect(() => void seen.push(state.n));
+        watch(
+          () => state.n,
+          (n) => seen.push(-n),
+        );
       }
     }
     const { overlay } = overlayOf({ Watcher }, [member("Watcher")]);
     await overlay.whenStarted();
     overlay.resolve("spec#Watcher");
+    state.n = 1;
+    await flush();
+    expect(seen).toEqual([0, 1, -1]);
     await overlay.dispose();
-    expect(runs).toBe(1);
+    state.n = 2;
+    await flush();
+    expect(seen).toEqual([0, 1, -1]);
   });
 });

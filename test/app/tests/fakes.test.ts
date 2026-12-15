@@ -23,7 +23,7 @@ const backend = (names: string[]): Backend => ({ name: "fake", load: async () =>
 const text = (el: Element, selector: string) => el.querySelector(selector)?.textContent;
 
 describe("mount: fake by default, real by choice", () => {
-  it("builds what is listed real in the overlay of the view that provides it, over the fakes", async () => {
+  it("builds what is listed real in the overlay of the view that provides it, over the fakes (TST-2, TST-4)", async () => {
     const mounted = await mount(ShelfView, {
       real: [shelf, ShelfRowViewModelImpl],
       fakes: [fake<Backend>(backend(["ann", "bob"]))],
@@ -35,7 +35,7 @@ describe("mount: fake by default, real by choice", () => {
     mounted.dispose();
   });
 
-  it("names the chain and the production provider of what is missing, and what nothing reaches", async () => {
+  it("names the chain and the production provider of what is missing, and what nothing reaches (TST-3)", async () => {
     const error = await mount(ShelfView, { real: [shelf], fakes: [fake<ShelfOptions>({ title: "x" }), fake(LoudGreeter, {})] }).catch(
       (e: Error) => e,
     );
@@ -50,7 +50,7 @@ describe("mount: fake by default, real by choice", () => {
 });
 
 describe("story, container and test services", () => {
-  it("is a story the gallery mounts, with the tree read in after()", async () => {
+  it("is a story the gallery mounts, with the tree read in after() (GAL-4)", async () => {
     let seen = "";
     const s = story(ShelfView, {
       real: [shelf, ShelfRowViewModelImpl],
@@ -64,7 +64,7 @@ describe("story, container and test services", () => {
     expect(story(ShelfView).layout).toBe("fullscreen");
   });
 
-  it("builds in the test's own overlay what no view provides, with no DOM views", async () => {
+  it("builds in the test's own overlay what no view provides, with no DOM views (TST-2)", async () => {
     const c = container(ShelfView, { real: [shelf, ShelfRowViewModelImpl], fakes: [fake<Backend>(backend(["ann"]))] });
     c.get(NamesModel);
     await c.settle();
@@ -161,7 +161,7 @@ describe("what a story gets wrong", () => {
     expect(message).toContain("real: module [Ant, Bee, Cat, …] is not reached by ShelfView");
   });
 
-  it("builds a class that takes the place of a function, with the needs it has", async () => {
+  it("builds a class that takes the place of a function, with the needs it has (TST-1)", async () => {
     const mounted = await mount(ShelfView, {
       real: [shelf, ShelfRowViewModelImpl],
       fakes: [fake(shelf.greeter, LoudGreeter), fake<Backend>(backend(["ann"]))],

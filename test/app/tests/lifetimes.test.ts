@@ -15,13 +15,13 @@ beforeEach(() => {
 const connects = () => lifetimeLog.filter((l) => l.startsWith("connected"));
 
 describe("a view's connected(vm, props, signal)", () => {
-  it("runs once, after the first commit and before the first rendered(), with the DOM, the ViewModel and the props", async () => {
+  it("runs once, after the first commit and before the first rendered(), with the DOM, the ViewModel and the props (LC-15)", async () => {
     render(LifetimeView, { title: "T" }, { label: "a" });
     await settle();
     expect(lifetimeLog.slice(0, 2)).toEqual(["connected T T a", "rendered"]);
   });
 
-  it("is handed the live props: a watch in it sees a prop change, and it does not connect again", async () => {
+  it("is handed the live props: a watch in it sees a prop change, and it does not connect again (LC-17)", async () => {
     const el = render(LifetimeView, { title: "T" }, { label: "a" }) as HTMLElement & { label: string };
     await settle();
     el.label = "b";
@@ -30,7 +30,7 @@ describe("a view's connected(vm, props, signal)", () => {
     expect(connects()).toHaveLength(1);
   });
 
-  it("is not aborted by a move within the page", async () => {
+  it("is not aborted by a move within the page (LC-16)", async () => {
     const el = render(LifetimeView, { title: "T" }, { label: "a" });
     await settle();
     const parent = el.parentElement!;
@@ -42,7 +42,7 @@ describe("a view's connected(vm, props, signal)", () => {
     expect(lifetimeLog).not.toContain("aborted");
   });
 
-  it("aborts on teardown, stopping what was given the signal, and runs again with a fresh signal on reconnect", async () => {
+  it("aborts on teardown, stopping what was given the signal, and runs again with a fresh signal on reconnect (LC-16)", async () => {
     const el = render(LifetimeView, { title: "T" }, { label: "a" }) as HTMLElement & { label: string };
     const parent = el.parentElement!;
     await settle();
@@ -168,7 +168,7 @@ describe("a hot update", () => {
 });
 
 describe("on the server", () => {
-  it("never runs connected", async () => {
+  it("never runs connected (LC-18)", async () => {
     document.documentElement.setAttribute("data-earkeep-render", "server");
     render(LifetimeView, { title: "T" }, { label: "a" });
     await settle();
@@ -192,7 +192,7 @@ describe("a teardown whose abort listener puts the element back", () => {
 });
 
 describe("a UIElement's connected(props, signal)", () => {
-  it("runs after the first commit and aborts on teardown", async () => {
+  it("runs after the first commit and aborts on teardown (LC-15)", async () => {
     const el = mount("x-lifetime-ui", (e) => ((e as unknown as { label: string }).label = "u"));
     await settle();
     expect(lifetimeLog).toEqual(["ui connected u u"]);
@@ -203,7 +203,7 @@ describe("a UIElement's connected(props, signal)", () => {
 });
 
 describe("watch and effect with a signal", () => {
-  it("dispose on abort, and make nothing when already aborted", async () => {
+  it("dispose on abort, and make nothing when already aborted (LC-19)", async () => {
     const state = reactive({ n: 0 });
     const seen: number[] = [];
     const runs: number[] = [];
@@ -247,7 +247,7 @@ describe("watch and effect with a signal", () => {
 });
 
 describe("every and after", () => {
-  it("run on the clock and stop on abort", () => {
+  it("run on the clock and stop on abort (LC-20)", () => {
     vi.useFakeTimers();
     try {
       const ctl = new AbortController();

@@ -15,7 +15,7 @@ import { render, text } from "./helpers";
 const fakeApi = new FakeTodoApi([{ id: "1", title: "Buy milk", done: false }]);
 
 describe("the examples from the docs", () => {
-  it("tests ViewModels and models as plain classes", async () => {
+  it("tests ViewModels and models as plain classes (VW-6)", async () => {
     const todos = new TodoModel(new FakeTodoApi());
     await todos.start(new AbortController().signal);
     const vm = new TodoListViewModel(todos);
@@ -25,7 +25,7 @@ describe("the examples from the docs", () => {
     expect(vm.draft).toBe("");
   });
 
-  it("tests the real wiring with container", async () => {
+  it("tests the real wiring with container (TST-4)", async () => {
     const tree = container(TodoApp, { real: [app, editor], fakes: [fake<TodoApi>(fakeApi)] });
     tree.get(TodoModel);
     await tree.settle();
@@ -33,7 +33,7 @@ describe("the examples from the docs", () => {
     tree.dispose();
   });
 
-  it("reuses stories", async () => {
+  it("reuses stories (TST-5)", async () => {
     const { WithItems, FromApi } = composeStories(stories);
     expect((await WithItems()).querySelectorAll("x-todo-item")).toHaveLength(2);
     expect((await FromApi()).textContent).toContain("From the fake API");
@@ -41,23 +41,23 @@ describe("the examples from the docs", () => {
 });
 
 describe("composeStories", () => {
-  it("returns one function per story", () => {
+  it("returns one function per story (TST-5)", () => {
     expect(Object.keys(composeStories(stories)).sort()).toEqual(["Empty", "FromApi", "Loading", "WithItems", "WithItemsCompact"]);
   });
 
-  it("renders a vm story with its mock", async () => {
+  it("renders a vm story with its mock (GAL-2)", async () => {
     const { Loading, Empty } = composeStories(stories);
     expect(text(await Loading(), ".loading")).toBe("Loading…");
     expect(text(await Empty(), ".remaining")).toBe("0 left");
   });
 
-  it("gives child view elements their ViewModel from nested", async () => {
+  it("gives child view elements their ViewModel from nested (GAL-3)", async () => {
     const { WithItems } = composeStories(stories);
     const el = await WithItems();
     expect([...el.querySelectorAll("x-todo-item .title")].map((t) => t.textContent)).toEqual(["Buy milk", "Write docs"]);
   });
 
-  it("falls back to the first story of the child's own stories module", async () => {
+  it("falls back to the first story of the child's own stories module (GAL-3)", async () => {
     const { WithItemsCompact } = composeStories(stories);
     const compact = await WithItemsCompact();
     expect(compact.localName).toBe("x-todo-list-compact");
@@ -70,14 +70,14 @@ describe("composeStories", () => {
     expect(text(item, ".title")).toBe("Fallback item");
   });
 
-  it("renders the real services in a story over fakes", async () => {
+  it("renders the real services in a story over fakes (GAL-4)", async () => {
     const { FromApi } = composeStories(stories);
     const el = await FromApi();
     expect(text(el, "x-todo-item .title")).toBe("From the fake API");
     expect(text(el, ".remaining")).toBe("1 left");
   });
 
-  it("renders a mock that reacts to interaction", async () => {
+  it("renders a mock that reacts to interaction (GAL-2)", async () => {
     const { Empty } = composeStories(stories);
     const el = await Empty();
     const input = el.querySelector("input")!;
