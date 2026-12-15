@@ -54,6 +54,8 @@ export function parseFragment(html: string, context: Element): DocumentFragment 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const RAW = new Set(["style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext", "noscript"]);
 
+const NEWLINE_DROPPED = new Set(["pre", "textarea", "listing"]);
+
 const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/ /g, "&nbsp;");
 
@@ -74,7 +76,8 @@ export function serializeChildren(parent: ParentNode, options: SerializeOptions 
     // Children are text, comments and elements.
     else out += serializeElement(n as Element, options);
   }
-  return out;
+  // A parser drops one newline right after these start tags, so one that is content is written twice.
+  return parent instanceof Element && NEWLINE_DROPPED.has(parent.localName) && out.startsWith("\n") ? `\n${out}` : out;
 }
 
 export function serializeElement(el: Element, options: SerializeOptions = {}): string {

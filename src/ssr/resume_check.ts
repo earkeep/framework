@@ -1,0 +1,85 @@
+/**
+ * The development check of resumable output (SSR-27): parse the page the server wrote as a browser would, find each host's
+ * script, and resolve its paths the way the bootstrap does. Every path must land on the node the writer meant, the
+ * signature must be the one the tree has, and the script must hold integers and one-character keys only (SSR-24).
+ */
+import { CustomElementRegistry, Document, Element, HTMLTemplateElement, Text, type Node } from "./dom/nodes.ts";
+import { parseDocument } from "./dom/html.ts";
+import { fnv1a, wireProblem, type HostScript } from "../server_protocol.ts";
+import { isScript, kidsOf, signatureText, type Check, type ShadowView } from "./resume.ts";
+
+type Parent = Element | { children: Element[]; lastChild: Node | null };
+
+/** A host's shadow root as a browser makes it of a declarative `<template shadowrootmode>`: its content. */
+function shadowOf(el: Element): { children: Element[]; lastChild: Node | null } | null {
+  const first = el.firstChild;
+  return first instanceof HTMLTemplateElement && first.hasAttribute("shadowrootmode") ? first.content : null;
+}
+
+/** The elements a browser leaves a parent: no resume script, and no declarative shadow root, which it turns into the shadow root itself. */
+const kids = (parent: { children: Element[] }) =>
+  kidsOf(parent).filter((e) => !(e instanceof HTMLTemplateElement && e.hasAttribute("shadowrootmode")));
+
+const shadowView = (el: Element): ShadowView | null => {
+  const root = shadowOf(el);
+  return root ? { styles: 0, kids: kidsOf(root) } : null;
+};
+
+/** The elements that carry a script as their last child, a shadow root's first, then the light children. */
+function* scripted(parent: Parent): Generator<Element> {
+  for (const el of parent.children) {
+    const last = el.lastChild;
+    if (last instanceof Element && isScript(last)) yield el;
+    const shadow = shadowOf(el);
+    if (shadow) yield* scripted(shadow);
+    yield* scripted(el);
+  }
+}
+
+/** The bootstrap's walk: a step is an index into the elements without resume scripts, -1 the shadow root. */
+function walk(host: Element, path: number[]): Parent | undefined {
+  let n: Parent | undefined = host;
+  for (const step of path) n = n && (step === -1 ? (shadowOf(n as Element) ?? undefined) : kids(n)[step]);
+  return n;
+}
+
+/** The last child a gap can end at: not the host's own resume script, which follows its content. */
+function lastNode(parent: Parent): Node | null {
+  let n = parent.lastChild;
+  while (n instanceof Element && isScript(n)) n = n.previousSibling;
+  return n;
+}
+
+/** Walk the paths of the script; the problem, if any. */
+function problemOf(host: Element, checks: Check[]): string | null {
+  for (const { path, tag, text } of checks) {
+    const node = walk(host, path);
+    if (!node) return `the path [${path}] leaves the tree`;
+    if (tag !== undefined && !(node instanceof Element && node.localName === tag)) return `the path [${path}] does not land on a <${tag}>`;
+    if (text && text.value !== "") {
+      const siblings = kids(node);
+      const gap = text.g < siblings.length ? siblings[text.g].previousSibling : lastNode(node);
+      if (!(gap instanceof Text && gap.data.startsWith(text.value, text.f)))
+        return `the path [${path}] gap ${text.g} does not hold "${text.value}"`;
+    }
+  }
+  return null;
+}
+
+/** Check the page `html` against what the writer meant (`hosts`, in document order). The problems, as messages. */
+export function checkResume(html: string, hosts: Check[][]): string[] {
+  const doc = new Document(new CustomElementRegistry());
+  parseDocument(html, doc);
+  const found = [...scripted(doc)];
+  if (found.length !== hosts.length) return [`${hosts.length} hosts got a script, and the parsed page has ${found.length}`];
+  const problems: string[] = [];
+  found.forEach((host, i) => {
+    const script = JSON.parse((host.lastChild as Element).textContent!) as HostScript;
+    const problem =
+      wireProblem(script) ??
+      (script.s === fnv1a(signatureText(host, shadowView, kids)) ? null : "its signature is not the parsed tree's") ??
+      problemOf(host, hosts[i]);
+    if (problem) problems.push(`<${host.localName}>: ${problem}`);
+  });
+  return problems;
+}

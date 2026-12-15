@@ -16,6 +16,7 @@ import { flushNow, flushRenders, noteRendered, scheduleFlush } from "./scheduler
 import { reportError } from "./errors.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
+import { partRoots } from "./server_protocol.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Plan {
@@ -1616,7 +1617,7 @@ export function whenRefsSet(fn: () => void): void {
 
 // Rendering into a container.
 
-const roots = new WeakMap<Node, ChildPart>();
+const roots = partRoots<ChildPart>() as WeakMap<Node, ChildPart>;
 
 /** Custom elements a client template gave a part of its own among their children. Their first render
  * adopts nothing: a server's drawing never begins and ends with a caller's part markers. */

@@ -5,9 +5,11 @@
  */
 import { install, customElements, pages, runtime, type Page } from "./install.ts";
 import { connectTree, Document, Element, shadowOf, type Node } from "./dom/nodes.ts";
-import { overlayFilesOf, RUN } from "../server_protocol.ts";
+import { DEV, overlayFilesOf, RUN } from "../server_protocol.ts";
 import { parseDocument, serializeDocument } from "./dom/html.ts";
 import { Window } from "./window.ts";
+import { writeResume, type ResumeOptions } from "./resume.ts";
+import { checkResume } from "./resume_check.ts";
 
 /** Serves the page's own requests: a server, a service binding, the app's own handler. */
 export type Fetcher = (request: Request) => Promise<Response>;
@@ -32,6 +34,9 @@ export interface RendererOptions {
   chunks?: (file: string) => string[];
   /** Runs in each render, before the page's elements upgrade: per-request work such as picking a language. */
   setup?: (page: PageSetup) => void | Promise<void>;
+  /** Write resumable pages: clean markup, with a script on each host that addresses its dynamic parts by position
+   * (SSR-23 to SSR-27). Without it the pages keep the comment markers a hydrating browser walks (SSR-7). */
+  resume?: ResumeOptions;
 }
 
 export interface RenderRequest {
@@ -212,17 +217,26 @@ class Render implements Page {
   }
 
   #result(): RenderResult {
+    let html = "";
+    if (!this.#failed) {
+      const doc = this.document;
+      doc.documentElement!.removeAttribute("data-earkeep-render");
+      const strip = new Set<Node>();
+      for (const selector of this.#options.strip ?? []) for (const el of everyElement(doc)) if (el.matches(selector)) strip.add(el);
+      // Hosts inside what is stripped are gone before the scripts are written, so the check counts the page's.
+      if (this.#options.resume) for (const el of strip) el.parentNode!.removeChild(el);
+      const resumed = this.#options.resume ? writeResume(doc, this.#options.resume) : null;
+      html = serializeDocument(doc, { shadowRoots: true, strip });
+      this.#warnings.push(...(resumed?.skipped ?? []));
+      if (resumed && (this.#options.resume!.check ?? DEV)) {
+        for (const problem of checkResume(html, resumed.hosts))
+          this.#errors.push(`The resumable page does not match its scripts: ${problem}`);
+        this.#failed = this.#errors.length > 0;
+      }
+    }
     const outcome = { ok: !this.#failed, errors: this.#errors, warnings: this.#warnings };
     if (this.#failed) return { ...outcome, html: this.#request.html, preload: [] };
-    const doc = this.document;
-    doc.documentElement!.removeAttribute("data-earkeep-render");
-    const strip = new Set<Node>();
-    for (const selector of this.#options.strip ?? []) for (const el of everyElement(doc)) if (el.matches(selector)) strip.add(el);
-    return {
-      ...outcome,
-      html: serializeDocument(doc, { shadowRoots: true, strip }),
-      preload: preloadOf(doc, this.#url, this.#options.chunks),
-    };
+    return { ...outcome, html, preload: preloadOf(this.document, this.#url, this.#options.chunks) };
   }
 
   /** Done: the page's elements connected, every pending task finished, and nothing new started meanwhile. */

@@ -29,3 +29,32 @@ export function recordOverlayFile(doc: object, file: string) {
   if (!files) byPage.set(doc, (files = new Set()));
   files.add(file);
 }
+
+/** What each container rendered into holds: its root part. Kept on the global object (see above), so the resume writer
+ * of the renderer finds the parts of the app's templates whichever copy of the template module drew them. */
+const PART_ROOTS = Symbol.for("earkeep.partRoots");
+
+/** The map of containers to the root parts rendered into them, made on first use. */
+export function partRoots<T extends object>(): WeakMap<object, T> {
+  const global = globalThis as Record<symbol, WeakMap<object, T> | undefined>;
+  return (global[PART_ROOTS] ??= new WeakMap());
+}
+
+const OVERLAY_PATHS = Symbol.for("earkeep.overlayPaths");
+
+/** Note the path of the overlay a view made while rendering on the server: the resume writer lists a host's overlays. */
+export function recordOverlayPath(host: object, path: string) {
+  const global = globalThis as Record<symbol, WeakMap<object, string> | undefined>;
+  (global[OVERLAY_PATHS] ??= new WeakMap()).set(host, path);
+}
+
+/** The path of the overlay `host` made on the server, if it made one. */
+export function overlayPathOf(host: object): string | undefined {
+  return (globalThis as Record<symbol, WeakMap<object, string> | undefined>)[OVERLAY_PATHS]?.get(host);
+}
+
+// What the renderer's resume writer shares with the client half, reached through this file (SSR-21).
+export { EVENTS, KIND, fnv1a, wireProblem } from "./resume/wire.ts";
+export type { HostScript, PartScript, ResumeTables } from "./resume/wire.ts";
+export { END, START } from "./scan.ts";
+export { DEV } from "./flags.ts";

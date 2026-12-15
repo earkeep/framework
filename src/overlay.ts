@@ -5,7 +5,7 @@ import { observeMock, reactive, withScope, type Dispose } from "./reactivity.ts"
 import { flushRenders } from "./scheduler.ts";
 import { reportError } from "./errors.ts";
 import { isServerRender, serverState, PendingTaskEvent } from "./server_render.ts";
-import { recordOverlayFile } from "./server_protocol.ts";
+import { recordOverlayFile, recordOverlayPath } from "./server_protocol.ts";
 import { SERVER_RENDER } from "./flags.ts";
 import { metaOf } from "./meta.ts";
 import { InjectEvent, TOKEN, snapshotSources, writeSnapshots, type Token } from "./container.ts";
@@ -180,6 +180,7 @@ export class Overlay {
     }
     if (SERVER_RENDER && isServerRender()) {
       for (const file of spec.files) recordOverlayFile(host.ownerDocument, file);
+      recordOverlayPath(host, this.path);
       // The server render waits until it is loaded and started, then writes the state of what it holds.
       const done = this.whenStarted()
         .then(() => flushRenders())
