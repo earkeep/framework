@@ -27,6 +27,7 @@
   "scripts": {
     "test": "vitest run",
     "coverage": "vitest run --coverage",
+    "test:merge": "vitest run --merge-reports --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json && tsc --noEmit -p test/ssr/tsconfig.json",
     "dev": "vite test/app",
     "test:runtimes": "vitest run --project ssr-runtimes"

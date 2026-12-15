@@ -3,9 +3,13 @@ import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 import { ensureChrome } from "./src/server/chrome.ts";
 import earkeep from "./src/vite/index.ts";
+import ShardSequencer from "./test/shard_sequencer.ts";
+
+// Merging the shards' blobs (CI's framework-coverage job) runs no test, so it needs no browser.
+const merging = process.argv.some((arg) => arg.startsWith("--merge-reports"));
 
 // The machine's one headless Chrome (src/server/chrome.ts), shared with every other run.
-const wsEndpoint = await ensureChrome();
+const wsEndpoint = merging ? "" : await ensureChrome();
 
 // Vitest defaults to one worker per core less one. The build tests type-check whole projects and run Vite builds, and
 // the browser project drives Chrome: nine of them at once on ten cores, beside the user's app and other agents' runs,
@@ -23,6 +27,8 @@ const runtimes =
 export default defineConfig({
   test: {
     maxWorkers,
+    // `--shard=i/N` (CI splits the suite across jobs) balances by what each file costs: test/shard_sequencer.ts.
+    sequence: { sequencer: ShardSequencer },
     // One suite run on the machine at a time, so parallel runs do not fail each other on timing (test/run_slot.ts).
     globalSetup: ["test/run_slot.ts"],
     coverage: {
@@ -33,7 +39,11 @@ export default defineConfig({
       reportOnFailure: true,
       // Every statement, branch, function and line: what a change adds comes with the test that runs it.
       // Enforced by the pre-commit hook when the framework changes (.githooks/pre-commit).
-      thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
+      // A shard (`--shard`, CI) covers only its share of the files, so the thresholds are held on the merged run instead
+      // (`--merge-reports`, which takes no `--shard`): see the framework-coverage job in tests.yml.
+      thresholds: process.argv.some((arg) => arg.startsWith("--shard"))
+        ? undefined
+        : { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
     projects: [
       // The black-box suite in happy-dom.
