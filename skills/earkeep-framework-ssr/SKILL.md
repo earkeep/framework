@@ -48,6 +48,17 @@ A view that connects with server-rendered children adopts them by walking the co
 
 Slotted content is not yet covered by server render tests; an element whose children are its server-rendered drawing takes no given content (`composition.html#given`).
 
+## Resumable pages
+
+An opt-in alternative to marker hydration (`ssr.html#resume`): `createRenderer({ resume: { tables, entry } })`. The markup has no markers (SSR-23); each host that drew a template ends with one `application/earkeep+json` script of one-character keys and integers (SSR-24) that says where its parts are; no element module loads until an event reaches a host, a `wake` attribute asks (`load`, `idle`, `visible`, SSR-34), and then the event is replayed once (SSR-28).
+
+- The tables (`defineTables({ v, tags, names, overlays, branches })`) are shared by the server and the runtime entry, which calls `configureResume({ tables, load })` and exports `wake` (`@earkeep/framework/resume`). A tag, name, overlay or branch missing from them makes that host stale: no script, a warning, drawn in the browser (SSR-26).
+- A host binding an event outside the ten the bootstrap hears, or with a modifier besides `.prevent`, wakes on load (BLD-18). A part directly in a `<table>` (BLD-16), repeat items that are not whole elements (BLD-17), `ref`, spread, `@document:` listeners, lists and unsafe HTML leave a host stale (SSR-26): no script, a warning, drawn in the browser.
+- The head bootstrap needs a CSP hash: `await bootstrapHash(entry)` (SSR-31). It is at most 1 KB (SSR-30): changing it means counting bytes, and the test says so.
+- `resume.check` re-parses the output in development (SSR-27): fix a failure by looking at the host's script, not by turning the check off.
+- `resume.chunks` adds `RenderResult.chunks` and the handler streams them; the state splits into `earkeep-state`, `earkeep-state-2` (SSR-32, SSR-35). The render has finished before the cut.
+- Markers remain the default: the build does not emit the tables yet.
+
 ## Lazy elements
 
 By default only the root element is imported up front; each compiled template loads the elements it holds when first drawn, together with their services files (`ssr.html#lazy-elements`). `earkeep({ lazyElements: false })` loads all.
