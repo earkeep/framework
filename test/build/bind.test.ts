@@ -97,8 +97,13 @@ const template = (code: string) => code.slice(code.indexOf("var __ekT0 = compile
 /** The values the view hands the template, in order. */
 const values = (code: string) => code.slice(code.indexOf("htmlCompiled(__ekT0, [")).split("]);")[0].replace(/\s+/g, " ");
 
-const failing = async (setup: Setup, pattern: RegExp) => {
-  await expect(built(project(setup))).rejects.toThrow(pattern);
+const failing = async (setup: Setup, ...patterns: RegExp[]) => {
+  const error = await built(project(setup)).then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  expect(error, "the build should have been refused").toBeInstanceOf(Error);
+  for (const pattern of patterns) expect((error as Error).message).toMatch(pattern);
 };
 
 describe("a text field", () => {
@@ -285,28 +290,27 @@ describe("a path that can be assigned (BLD-8)", () => {
     );
   });
 
-  it("is refused when it is a call, a literal, a const, an import, readonly, or a member that cannot be assigned", async () => {
-    const cases: [string, string, RegExp][] = [
-      ["vm.draft.trim()", "readonly draft: string;", /not one/],
-      ['"x"', "", /not one/],
-      ["vm?.draft", "readonly draft: string;", /not one/],
-      ["vm.item?.title", "readonly item: { title: string };", /not one/],
-      ["vm.draft as string", "readonly draft: string;", /not one/],
-      ["vm.item.get().title", "readonly item: { get(): { title: string } };", /not one/],
-      ["keyed[key()]", "", /not one/],
-      ['key()["a"]', "", /not one/],
-      ["constant", "", /is a const/],
-      ["imported", "", /is an import/],
-      ["vm.fixed", "readonly fixed: string;", /is readonly/],
-      ["vm.run", "run(): void;", /is a method/],
-      ["Enum.A", "", /is not a variable or a property/],
-    ];
-    for (const [expression, vm, reason] of cases) {
-      const setup = { body: "html`<input bind=${" + expression + "}>`", vm, preamble };
-      await failing(setup, reason);
-      await failing(setup, /BLD-8/);
-    }
-  });
+  // One test per case, each with its own timeout: a build takes seconds on a two-core runner.
+  it.each<[string, string, RegExp]>([
+    ["vm.draft.trim()", "readonly draft: string;", /not one/],
+    ['"x"', "", /not one/],
+    ["vm?.draft", "readonly draft: string;", /not one/],
+    ["vm.item?.title", "readonly item: { title: string };", /not one/],
+    ["vm.draft as string", "readonly draft: string;", /not one/],
+    ["vm.item.get().title", "readonly item: { get(): { title: string } };", /not one/],
+    ["keyed[key()]", "", /not one/],
+    ['key()["a"]', "", /not one/],
+    ["constant", "", /is a const/],
+    ["imported", "", /is an import/],
+    ["vm.fixed", "readonly fixed: string;", /is readonly/],
+    ["vm.run", "run(): void;", /is a method/],
+    ["Enum.A", "", /is not a variable or a property/],
+  ])(
+    "is refused when it is a call, a literal, a const, an import, readonly, or a member that cannot be assigned: %s",
+    async (expression, vm, reason) => {
+      await failing({ body: "html`<input bind=${" + expression + "}>`", vm, preamble }, reason, /BLD-8/);
+    },
+  );
 
   it("is refused for a getter with no setter, and for a parameter", async () => {
     await failing({ body: "html`<input bind=${vm.ro}>`", vm: "get ro(): string;" }, /is a getter with no setter[\s\S]*BLD-8/);
@@ -376,26 +380,22 @@ describe("what bind is for (BLD-9)", () => {
 });
 
 describe("the type of the path (BLD-10)", () => {
-  it("is refused when it does not fit the element", async () => {
-    const cases: [string, string, RegExp][] = [
-      ['<input type="text" bind=${vm.p}>', "number", /needs a path of type string: vm\.p is number/],
-      ['<input type="number" bind=${vm.p}>', "string", /needs a path of type number/],
-      ['<input type="date" bind=${vm.p}>', "number", /a Date where the type has one/],
-      ['<input type="datetime-local" bind=${vm.p}>', "Date", /needs a path of type string/],
-      ['<input type="checkbox" bind=${vm.p}>', "number", /boolean, string\[\] or Set<string>/],
-      ['<input type="radio" value="x" bind=${vm.p}>', "number", /needs a path of type string/],
-      ['<input type="radio" value="x" bind=${vm.p}>', '"a" | "b"', /one that admits the value of the radio/],
-      ['<input type="checkbox" bind=${vm.p}>', "number[]", /boolean, string\[\] or Set<string>/],
-      ['<input type="checkbox" value="x" bind=${vm.p}>', "string[] | null", /boolean, string\[\] or Set<string>/],
-      ["<select bind=${vm.p}></select>", "number", /needs a path of type string/],
-      ["<select multiple bind=${vm.p}></select>", "string", /string\[\]/],
-      ["<details bind=${vm.p}></details>", "string", /boolean/],
-      ["<x-field bind=${vm.p}></x-field>", "number", /value prop \(string\) does not take/],
-    ];
-    for (const [markup, type, reason] of cases) {
-      await failing({ body: "html`" + markup + "`", vm: `p: ${type};` }, reason);
-      await failing({ body: "html`" + markup + "`", vm: `p: ${type};` }, /BLD-10/);
-    }
+  it.each<[string, string, RegExp]>([
+    ['<input type="text" bind=${vm.p}>', "number", /needs a path of type string: vm\.p is number/],
+    ['<input type="number" bind=${vm.p}>', "string", /needs a path of type number/],
+    ['<input type="date" bind=${vm.p}>', "number", /a Date where the type has one/],
+    ['<input type="datetime-local" bind=${vm.p}>', "Date", /needs a path of type string/],
+    ['<input type="checkbox" bind=${vm.p}>', "number", /boolean, string\[\] or Set<string>/],
+    ['<input type="radio" value="x" bind=${vm.p}>', "number", /needs a path of type string/],
+    ['<input type="radio" value="x" bind=${vm.p}>', '"a" | "b"', /one that admits the value of the radio/],
+    ['<input type="checkbox" bind=${vm.p}>', "number[]", /boolean, string\[\] or Set<string>/],
+    ['<input type="checkbox" value="x" bind=${vm.p}>', "string[] | null", /boolean, string\[\] or Set<string>/],
+    ["<select bind=${vm.p}></select>", "number", /needs a path of type string/],
+    ["<select multiple bind=${vm.p}></select>", "string", /string\[\]/],
+    ["<details bind=${vm.p}></details>", "string", /boolean/],
+    ["<x-field bind=${vm.p}></x-field>", "number", /value prop \(string\) does not take/],
+  ])("is refused when it does not fit the element: %s with p: %s", async (markup, type, reason) => {
+    await failing({ body: "html`" + markup + "`", vm: `p: ${type};` }, reason, /BLD-10/);
   });
 
   it("is refused when the input detail does not fit the path", async () => {
