@@ -36,6 +36,18 @@ function setterOf(proto: object | null, key: string): ((v: unknown) => void) | u
   return undefined;
 }
 
+/** The setters defineComponent makes for declared props: a setter not in here is a class's own. */
+const propSetters = new WeakSet<object>();
+
+function propSetter(key: string) {
+  const set = function (this: BaseElement, value: unknown) {
+    if (DEV && typeof value === "function") warnFunctionProp(this, key);
+    this[PROPS][key] = value;
+  };
+  propSetters.add(set);
+  return set;
+}
+
 const attributeName = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** Called by generated code right after a component class. */
@@ -51,10 +63,7 @@ export function defineComponent(ctor: typeof BaseElement, meta: ComponentMeta) {
       get(this: BaseElement) {
         return this[PROPS][key];
       },
-      set(this: BaseElement, value: unknown) {
-        if (DEV && typeof value === "function") warnFunctionProp(this, key);
-        this[PROPS][key] = value;
-      },
+      set: propSetter(key),
     });
   }
 }
@@ -171,7 +180,9 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
     // Props set on the element before it was upgraded.
     const meta = metaOf(this.constructor);
     for (const key of Object.keys(meta?.props ?? {})) {
-      if (Object.hasOwn(this, key)) {
+      // A prop the class has its own accessor for is set again through it below (EL-3).
+      const own = setterOf(Object.getPrototypeOf(this), key);
+      if (Object.hasOwn(this, key) && !(own && !propSetters.has(own))) {
         const value = (this as unknown as Record<string, unknown>)[key];
         delete (this as unknown as Record<string, unknown>)[key];
         this[PROPS][key] = value;
