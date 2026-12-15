@@ -574,6 +574,8 @@ class AttrPart implements Observer {
       case "prop": {
         const target = this.el as unknown as Record<string, unknown>;
         if (LIVE.has(this.key)) {
+          // An infinite number is no number a field can hold: it is empty.
+          if (this.key === "valueAsNumber" && !Number.isFinite(value)) value = NaN;
           // Object.is: an empty number field holds NaN, which is the value of a model without a number.
           if (!Object.is(target[this.key], value)) setProperty(this.el, this.key, value);
           // A select takes the option its value names, and has none yet when it is drawn before its options (a list

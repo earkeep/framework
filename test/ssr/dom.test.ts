@@ -707,6 +707,21 @@ describe("form controls on the server", () => {
     input.setAttribute("type", "month");
     input.valueAsDate = day;
     expect(input.value).toBe("2026-12");
+    input.setAttribute("type", "time");
+    input.valueAsDate = new Date(Date.UTC(2026, 11, 15, 7, 30, 15));
+    expect(input.value).toBe("07:30:15");
+    input.valueAsDate = new Date(Date.UTC(2026, 11, 15, 7, 30, 15, 250));
+    expect(input.value).toBe("07:30:15.250");
+    input.setAttribute("type", "week");
+    for (const [at, week] of [
+      [Date.UTC(2026, 11, 15), "2026-W51"],
+      [Date.UTC(2021, 0, 1), "2020-W53"],
+      [Date.UTC(2024, 11, 30), "2025-W01"],
+      [Date.UTC(2026, 0, 4), "2026-W01"],
+    ] as const) {
+      input.valueAsDate = new Date(at);
+      expect(input.value).toBe(week);
+    }
     input.valueAsDate = new Date(NaN);
     expect(input.hasAttribute("value")).toBe(false);
     input.valueAsDate = day;

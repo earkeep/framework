@@ -445,7 +445,8 @@ function lowerOne(
         [".value", "@input"],
         // The event the element declared: an input of something inside it that bubbles up is none of its value, and a
         // native one an element with a shadow root lets through reaches its host retargeted, as an InputEvent, not a CustomEvent.
-        [read(P), listener(`if (__e instanceof CustomEvent && __e.target === __e.currentTarget) ${P} = __e.detail;`)],
+        // A composed one of an element inside its shadow root is retargeted too: where it came from is the first of its path.
+        [read(P), listener(`if (__e instanceof CustomEvent && __e.composedPath()[0] === __e.currentTarget) ${P} = __e.detail;`)],
       );
     }
   }

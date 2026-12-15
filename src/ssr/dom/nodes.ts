@@ -1029,12 +1029,28 @@ export class HTMLInputElement extends HTMLElement {
     return this.value === "" ? null : new Date(this.value);
   }
 
-  /** The text the control's type writes a date as: `2026-12-15`, `07:30`, `2026-12`. */
+  /** The text the control's type writes a date as: `2026-12-15`, `07:30`, `2026-12`, `2026-W51`. */
   set valueAsDate(value: Date | null) {
-    const iso = value === null || Number.isNaN(value.getTime()) ? "" : value.toISOString();
-    const type = this.getAttribute("type");
-    this.value = type === "time" ? iso.slice(11, 16) : type === "month" ? iso.slice(0, 7) : iso.slice(0, 10);
+    this.value = value === null || Number.isNaN(value.getTime()) ? "" : dateText(this.getAttribute("type"), value);
   }
+}
+
+/** A date as the text of an input of that type, in UTC, as the browser writes it. */
+function dateText(type: string | null, date: Date): string {
+  const iso = date.toISOString();
+  if (type === "time") {
+    // Seconds and milliseconds only when they are not zero.
+    if (iso.slice(20, 23) !== "000") return iso.slice(11, 23);
+    return iso.slice(11, iso.slice(17, 19) !== "00" ? 19 : 16);
+  }
+  if (type === "month") return iso.slice(0, 7);
+  if (type === "week") {
+    // The ISO week: the one that holds the Thursday of this one.
+    const thursday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 4 - (date.getUTCDay() || 7)));
+    const week = Math.ceil(((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / 86_400_000 + 1) / 7);
+    return `${String(thursday.getUTCFullYear()).padStart(4, "0")}-W${String(week).padStart(2, "0")}`;
+  }
+  return iso.slice(0, 10);
 }
 
 export class HTMLTextAreaElement extends HTMLElement {

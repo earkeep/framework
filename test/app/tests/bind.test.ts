@@ -26,6 +26,7 @@ function drawn(over: Partial<BindHostViewModel> = {}) {
     open: false,
     name: "",
     nick: "",
+    wrapped: "",
     typed: vi.fn(),
     ...over,
   });
@@ -278,6 +279,37 @@ describe("an element with a shadow root", () => {
     expect(vm.nick).toBe("ann");
     inner.dispatchEvent(new Event("change"));
     expect(vm.nick).toBe("bob");
+  });
+});
+
+describe("an element with a shadow root that holds an element of the project", () => {
+  it("does not take the inner element's input, which crosses the boundary retargeted to the host", async () => {
+    const { vm, $ } = drawn({ wrapped: "ann" });
+    await settle();
+    const wrap = $<HTMLElement>("wrap");
+    const inner = wrap.shadowRoot!.querySelector("x-bind-field .inner") as HTMLInputElement;
+    expect(inner.value).toBe("ann");
+    inner.value = "bob";
+    inner.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(vm.wrapped).toBe("ann");
+    wrap.dispatchEvent(new CustomEvent("input", { detail: "cy" }));
+    expect(vm.wrapped).toBe("cy");
+  });
+});
+
+describe("a number that is not finite", () => {
+  it("is an empty field, not an error", async () => {
+    const { vm, $ } = drawn({ amount: 4 });
+    await settle();
+    expect($<HTMLInputElement>("amount").value).toBe("4");
+    vm.amount = Infinity;
+    await settle();
+    expect($<HTMLInputElement>("amount").value).toBe("");
+    vm.amount = 6;
+    await settle();
+    vm.amount = -Infinity;
+    await settle();
+    expect($<HTMLInputElement>("amount").value).toBe("");
   });
 });
 

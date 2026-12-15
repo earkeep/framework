@@ -254,7 +254,7 @@ describe("a custom element", () => {
   it("binds its value prop and its input event, whose detail is the value", async () => {
     const code = await built(project({ body: "html`<x-field bind=${vm.draft} type=url></x-field>`", vm: "draft: string;" }));
     expect(template(code)).toMatch(/\.value[\s\S]*@input/);
-    expect(values(code)).toContain("if (__e instanceof CustomEvent && __e.target === __e.currentTarget) vm.draft = __e.detail;");
+    expect(values(code)).toContain("if (__e instanceof CustomEvent && __e.composedPath()[0] === __e.currentTarget) vm.draft = __e.detail;");
   });
 
   it("is the same in JSX, by tag and by class", async () => {

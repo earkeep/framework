@@ -26,6 +26,15 @@ export class BindShadowField extends UIElement<{ value: string }, { input: strin
   }
 }
 
+/** An element with a shadow root that holds another element of the project: that one's `input` crosses the boundary too. */
+export class BindShadowWrap extends UIElement<{ value: string }, { input: string }> {
+  static shadow = true;
+
+  render({ value }: { value: string }) {
+    return html`<x-bind-field .value=${value}></x-bind-field>`;
+  }
+}
+
 /** The rows `bind` has, each on its own state: what the tests draw and drive. */
 export interface BindHostViewModel {
   text: string;
@@ -44,6 +53,7 @@ export interface BindHostViewModel {
   open: boolean;
   name: string;
   nick: string;
+  wrapped: string;
   typed(): void;
 }
 
@@ -84,6 +94,7 @@ export class BindHost extends ViewElement<BindHostViewModel> {
       </select>
       <x-bind-field id="field" bind=${vm.name}></x-bind-field>
       <x-bind-shadow-field id="shadow" bind=${vm.nick}></x-bind-shadow-field>
+      <x-bind-shadow-wrap id="wrap" bind=${vm.wrapped}></x-bind-shadow-wrap>
     `;
   }
 }
