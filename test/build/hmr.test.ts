@@ -150,18 +150,19 @@ describe("hot module replacement", () => {
     await expect
       .poll(async () => (await fetch(`${server.url}/@earkeep/registry`)).text(), { timeout: 15_000 })
       .toContain("Needs does not match");
-    await page.waitForSelector("vite-error-overlay", { timeout: 5_000 }).catch(() => {});
+    // The page has settled once the overlay shows; a mark set before that could be lost to a late reload.
+    await page.waitForSelector("vite-error-overlay", { timeout: 10_000 });
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[], []>()", "@container<[typeof Impl], []>()"));
     await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
   });
   it("moving a view's services into a services file, and editing that file, reload the page: the overlay is placed again (HMR-3)", async () => {
-    await connected(5);
+    await connected(6);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("count = 100", "count = 200"));
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 200");
-    await connected(6);
+    await connected(7);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     writeFileSync(join(root, "src/counter.services.ts"), `export { CounterAppViewModel } from "./CounterAppViewModel";\n`);
     editFile(root, "src/CounterApp.ts", (c) =>
@@ -171,7 +172,7 @@ describe("hot module replacement", () => {
     );
     await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 200");
-    await connected(7);
+    await connected(8);
     // A constructing function in the services file: its body cannot be swapped into the live overlay, so the page reloads.
     writeFileSync(
       join(root, "src/counter.services.ts"),
@@ -179,5 +180,11 @@ describe("hot module replacement", () => {
 export const counter = (): Model => { const m = new Model(); m.count = 300; return m; };\n`,
     );
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 300");
+    await connected(9);
+    // Editing the body again, with the exports and the wiring as they were, reloads the page too.
+    await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
+    editFile(root, "src/counter.services.ts", (c) => c.replace("m.count = 300", "m.count = 400"));
+    await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);
+    await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 400");
   }, 90_000);
 });
