@@ -58,12 +58,24 @@ export class MainPanel extends ViewElement<MainPanelViewModel> {
   });
 }
 
+/**
+ * Builds a project and returns the warnings the build reported. Rolldown's own slow-build notice (code PLUGIN_TIMINGS; its option
+ * was renamed bundlerTimings) is switched off: it appears only when a machine is loaded, so a test that expects an empty
+ * list would fail there. Every other warning, the framework's included, is kept.
+ */
 export async function built(root: string, checks?: Partial<Checks>) {
   const warnings: string[] = [];
   await build({
     ...viteConfig(root, { external: ["MainPanelViewModel"], include: "src/**/*.{ts,tsx}", checks }),
     mode: "production",
-    build: { write: false, minify: false, rollupOptions: { onwarn: (w) => warnings.push(w.message) } },
+    build: {
+      write: false,
+      minify: false,
+      rollupOptions: {
+        checks: { bundlerTimings: false, pluginTimings: false },
+        onwarn: (w) => warnings.push(w.message),
+      },
+    },
   });
   return warnings;
 }
