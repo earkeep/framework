@@ -69,7 +69,7 @@ async function built(root: string) {
 }
 
 describe("events bound on an element that declares events", () => {
-  it("accepts a declared event with a handler that takes its CustomEvent, or any wider event", async () => {
+  it("accepts a declared event with a handler that takes its CustomEvent, or any wider event (EL-14)", async () => {
     const root = project(
       `html\`
       <x-picker @pick=\${(e: CustomEvent<string>) => e.detail} @back=\${vm.back}></x-picker>
@@ -94,12 +94,12 @@ describe("events bound on an element that declares events", () => {
     await expect(built(root)).resolves.toBeUndefined();
   });
 
-  it("refuses an event the element does not declare, naming the ones it does", async () => {
+  it("refuses an event the element does not declare, naming the ones it does (EL-11)", async () => {
     const root = project(`html\`<x-picker @pik=\${() => 1}></x-picker>\``);
     await expect(built(root)).rejects.toThrow(/<x-picker> emits no "pik": the events it declares are pick, back\./);
   });
 
-  it("refuses a handler that cannot take the event's CustomEvent", async () => {
+  it("refuses a handler that cannot take the event's CustomEvent (EL-14)", async () => {
     for (const handler of [
       "(e: CustomEvent<number>) => e.detail",
       "(e: MouseEvent) => e.button",
@@ -143,7 +143,7 @@ describe("events bound on an element that declares events", () => {
     await expect(built(root)).resolves.toBeUndefined();
   });
 
-  it("takes an event a descendant sends up when some element declares it, checking the handler against it", async () => {
+  it("takes an event a descendant sends up when some element declares it, checking the handler against it (EL-14)", async () => {
     const ok = project(`html\`<x-picker @act=\${(e: CustomEvent<string>) => e.detail}><x-row></x-row></x-picker>\``);
     await expect(built(ok)).resolves.toBeUndefined();
     // Another element declaring the name with another detail does not make this handler wrong.

@@ -75,7 +75,7 @@ describe("a .tsx file", () => {
     expect(out).not.toContain("jsx-runtime");
   });
 
-  it("names the tag of a component class, however it is imported, and writes a property where it says prop:", async () => {
+  it("names the tag of a component class, however it is imported, and writes a property where it says prop: (TPL-26)", async () => {
     const root = project(`<><Chip label={String(vm.n)} prop:items={[]} /><ui.Chip label="q" /></>`, {}, "readonly n: number");
     const out = await code(root);
     expect(out).toContain("<x-chip");
@@ -83,7 +83,7 @@ describe("a .tsx file", () => {
     expect(out.match(/x-chip/g)!.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("counts a component tag as an element the view draws", () => {
+  it("counts a component tag as an element the view draws (TPL-26)", () => {
     const root = project(`<Chip label="x" />`);
     const main = new Project(root, options).analysis().components.find((c) => c.cls.name === "MainPanel")!;
     expect(main.templateTags).toContain("x-chip");
@@ -106,7 +106,7 @@ describe("a .tsx file", () => {
     expect(new Project(root, options).analysis().errors.join("\n")).toMatch(/gets away from MainPanel/);
   });
 
-  it("fails the build with the file and line for what it cannot lower", async () => {
+  it("fails the build with the file and line for what it cannot lower (TPL-26, BLD-5)", async () => {
     const message = async (body: string) => {
       const root = project(body);
       return build({ ...viteConfig(root, { external: options.external }), build: { write: false } }).then(

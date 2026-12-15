@@ -91,7 +91,7 @@ async function prepareState() {
 }
 
 describe("hot module replacement", () => {
-  it("a changed render() updates the page in place, keeping state and untouched DOM", async () => {
+  it("a changed render() updates the page in place, keeping state and untouched DOM (HMR-1)", async () => {
     await prepareState();
     editFile(root, "src/CounterApp.ts", (c) => c.replace("Count: ", "Clicks: "));
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 2");
@@ -116,14 +116,14 @@ describe("hot module replacement", () => {
     expect(await reloaded()).toBe(false);
   });
 
-  it("a changed field reloads the page, since live instances cannot get it", async () => {
+  it("a changed field reloads the page, since live instances cannot get it (HMR-3)", async () => {
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterAppViewModel.ts", (c) => c.replace("count = 0", "count = 100"));
     await page.waitForFunction(() => document.querySelector("p.label")?.textContent === "Clicks: 100");
     expect(await reloaded()).toBe(true);
   });
 
-  it("a class with #private members reloads the page, since methods using them cannot move to the live class", async () => {
+  it("a class with #private members reloads the page, since methods using them cannot move to the live class (HMR-3)", async () => {
     await connected(2);
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterAppViewModel.ts", (c) =>

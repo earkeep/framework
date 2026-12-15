@@ -48,7 +48,7 @@ async function openCanvas(title: string, query = "") {
 }
 
 describe("the index", () => {
-  it("lists every canvas grouped by the first segment of the title", async () => {
+  it("lists every canvas grouped by the first segment of the title (GAL-1)", async () => {
     await page.goto(gallery());
     await page.waitForSelector(".ek-index a");
     const groups = await page.locator(".ek-index h2").allTextContents();
@@ -65,7 +65,7 @@ describe("the index", () => {
 });
 
 describe("a canvas", () => {
-  it("lays out rows from the meta, with unlisted stories in Other", async () => {
+  it("lays out rows from the meta, with unlisted stories in Other (GAL-8)", async () => {
     await openCanvas("Components/Todo list");
     const rows = await page
       .locator(".ek-row")
@@ -85,7 +85,7 @@ describe("a canvas", () => {
     await page.waitForFunction(() => document.querySelector('.ek-frame[data-story="FromApi"]')?.textContent?.includes("From the fake API"));
   });
 
-  it("puts variants next to their base in a labelled set", async () => {
+  it("puts variants next to their base in a labelled set (GAL-6)", async () => {
     const set = page.locator(".ek-versions");
     expect(await set.locator(".ek-versions-label").textContent()).toBe("versions");
     expect(await set.locator(".ek-frame").evaluateAll((els) => els.map((e) => e.getAttribute("data-story")))).toEqual([
@@ -95,7 +95,7 @@ describe("a canvas", () => {
     expect(await set.locator(".ek-chip").textContent()).toBe("compact");
   });
 
-  it("draws every frame with the picks as data attributes, from URL parameters", async () => {
+  it("draws every frame with the picks as data attributes, from URL parameters (GAL-12)", async () => {
     await openCanvas("Components/Todo list", "&theme=dark&platform=windows");
     const picks = await page
       .locator(".ek-frame-body")
@@ -110,7 +110,7 @@ describe("a canvas", () => {
     expect(new URL(page.url()).searchParams.get("theme")).toBe("light");
   });
 
-  it("frames ignore input until double-clicked, and Esc leaves", async () => {
+  it("frames ignore input until double-clicked, and Esc leaves (GAL-11)", async () => {
     await openCanvas("Components/Todo list");
     const input = page.locator('.ek-frame[data-story="Empty"] input').first();
     await input.click({ force: true });
@@ -155,7 +155,7 @@ describe("a canvas", () => {
 });
 
 describe("a single story", () => {
-  it("renders alone with no controls, with the picks on the page", async () => {
+  it("renders alone with no controls, with the picks on the page (GAL-13)", async () => {
     await page.goto(gallery("?story=Components/Todo list/WithItems&theme=dark"));
     await page.waitForFunction(() => document.documentElement.dataset.earkeepStory === "ready");
     expect(await page.locator(".ek-toolbar").count()).toBe(0);
@@ -170,7 +170,7 @@ describe("a single story", () => {
 });
 
 describe("rendering inside a frame", () => {
-  it("redirects viewport units and showModal() to the frame", async () => {
+  it("redirects viewport units and showModal() to the frame (GAL-10)", async () => {
     writeFile(
       root,
       "src/ui/Sheet.ts",
@@ -226,7 +226,7 @@ describe("hot updates", () => {
 });
 
 describe("annotations", () => {
-  it("a comment on an element is saved as a Markdown file", async () => {
+  it("a comment on an element is saved as a Markdown file (GAL-16)", async () => {
     await openCanvas("Components/Todo list", "&theme=dark");
     await page.keyboard.press("c");
     const label = page.locator('.ek-frame[data-story="WithItems"] x-todo-item').nth(1).locator("label").first();
@@ -250,7 +250,7 @@ describe("annotations", () => {
     expect(md).toContain("Done items should be struck through.");
   });
 
-  it("pins come back after a reload, and deleting the file removes the pin", async () => {
+  it("pins come back after a reload, and deleting the file removes the pin (GAL-14, GAL-15)", async () => {
     await openCanvas("Components/Todo list");
     // The frames load their views' services as modules, slowly when the machine is busy.
     await page.waitForSelector(".ek-pin", { timeout: 80_000 });

@@ -92,7 +92,7 @@ const edge = (g: GraphData, from: string, to: string, kind?: string) =>
 describe("the nodes", () => {
   const g = graph();
 
-  it("holds views, elements, view models, services and boundaries, each once, with where they are", () => {
+  it("holds views, elements, view models, services and boundaries, each once, with where they are (GAL-18)", () => {
     const kinds = Object.fromEntries(g.nodes.map((n) => [n.name, n.kind]));
     expect(kinds).toMatchObject({
       AppView: "view",
@@ -117,7 +117,7 @@ describe("the nodes", () => {
     expect(g.errors).toEqual([]);
   });
 
-  it("lists the members of a view model with who reads, writes and calls each", () => {
+  it("lists the members of a view model with who reads, writes and calls each (GAL-19)", () => {
     const vm = byName(g, "AppViewModel");
     const app = byName(g, "AppView").id;
     const member = (name: string) => vm.members!.find((m) => m.name === name)!;
@@ -127,7 +127,7 @@ describe("the nodes", () => {
   });
 });
 
-describe("the edges", () => {
+describe("the edges (GAL-18)", () => {
   const g = graph();
 
   it("a view renders the elements in its template, once each", () => {
@@ -370,7 +370,7 @@ export class InnerBadge extends UIElement<{}> {
   });
 });
 
-describe("folding the ViewModel interfaces into edges", () => {
+describe("folding the ViewModel interfaces into edges (GAL-27)", () => {
   const g = collapseViewModels(graph());
 
   it("leaves no ViewModel interface that something implements", () => {

@@ -102,7 +102,7 @@ const stories = (g: ReturnType<typeof build>, name: string) =>
 describe("the stories that draw an element", () => {
   const g = build();
 
-  it("finds those whose component it is, those that name its class, and those whose template or createElement draws its tag", () => {
+  it("finds those whose component it is, those that name its class, and those whose template or createElement draws its tag (GAL-25)", () => {
     expect(stories(g, "List")).toEqual([
       "Components/List/Plain",
       "Components/List/WithChip",

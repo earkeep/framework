@@ -20,7 +20,7 @@ const ssr = join(framework, "ssr");
 const protocol = join(framework, "server_protocol.ts");
 const sources = files(framework);
 
-describe("the import rule", () => {
+describe("the import rule (SSR-22)", () => {
   it("keeps the renderer's files in src/ssr and finds imports in them", () => {
     expect(files(ssr).length).toBeGreaterThan(5);
     expect(importsOf(join(ssr, "render.ts"))).toContain("../server_protocol.ts");

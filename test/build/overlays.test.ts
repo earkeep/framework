@@ -68,7 +68,7 @@ const fails = (files: Files, opts: EarkeepOptions = options) =>
   );
 
 describe("what the plugin writes", () => {
-  it("erases the decorator and the import of container, and registers the overlay after the view", async () => {
+  it("erases the decorator and the import of container, and registers the overlay after the view (DI-8)", async () => {
     const { code } = await buildProject({});
     expect(code).not.toContain("@container");
     expect(code).not.toMatch(/\bcontainer\b\s*\(/);
@@ -143,7 +143,7 @@ export class ItemRowView extends ViewElement<RowViewModel> {
 describe("a root the entry appends, named by the root option", () => {
   const appended = { "index.html": `<!doctype html><html><body></body></html>` };
 
-  it("is checked as the root is: its Needs are the boundaries and nothing else", async () => {
+  it("is checked as the root is: its Needs are the boundaries and nothing else (DI-17)", async () => {
     await expect(buildProject(appended, { ...options, root: "AppView" })).resolves.toBeDefined();
     const message = await fails(appended, { root: "AppView" });
     expect(message).toContain(
@@ -296,7 +296,7 @@ export class ItemRowView extends ViewElement<RowViewModel> {
 });
 
 describe("the Needs of a view must be exactly what it needs", () => {
-  it("reports a missing and an unused entry, with the path to the child that needs it", async () => {
+  it("reports a missing and an unused entry, with the path to the child that needs it (DI-5)", async () => {
     const message = await fails({
       "src/app_view.ts": `
 import { ViewElement, container, html } from "@earkeep/framework";
@@ -334,7 +334,7 @@ export class ShellApp extends ViewElement<AppViewModel> {
 });
 
 describe("what a root may need", () => {
-  it("is only the boundaries: another need is provided nowhere on the path", async () => {
+  it("is only the boundaries: another need is provided nowhere on the path (DI-17)", async () => {
     const message = await fails({}, {});
     expect(message).toContain(
       "Backend (AppViewModelImpl needs it) is provided nowhere on the path, and is not one of the app's boundaries.",
@@ -584,7 +584,7 @@ export class AppView extends ViewElement<t.AppViewModel> {
     expect(code).toContain("x-app");
   });
 
-  it("refuses an export of a services file that is not a service", async () => {
+  it("refuses an export of a services file that is not a service (DI-3)", async () => {
     const message = await fails({ "src/odd.services.ts": `export const answer = 42;` });
     expect(message).toContain(
       "answer (exported by src/odd.services.ts) is neither a class in the scanned sources nor a constructing function",

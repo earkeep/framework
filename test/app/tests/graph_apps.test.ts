@@ -87,7 +87,7 @@ describe("the regions", () => {
   });
 });
 
-describe("the package regions", () => {
+describe("the package regions (GAL-21)", () => {
   const inPackage = (id: string, kind: NodeKind, pkg?: string): GraphNode => ({ ...node(id, kind), ...(pkg ? { package: pkg } : {}) });
   const named = data(
     [

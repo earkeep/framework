@@ -74,7 +74,7 @@ describe("lazy elements", () => {
     expect(panel).toBeDefined();
   });
 
-  it("render them once their module has loaded, with their ViewModels built by the container", async () => {
+  it("render them once their module has loaded, with their ViewModels built by the container (SSR-15)", async () => {
     const root = writeProject(files);
     const server = await startDev(root, { lazyElements: true });
     try {

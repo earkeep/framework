@@ -40,20 +40,20 @@ afterAll(async () => {
 });
 
 describe("the data", () => {
-  it("is the graph of the app", async () => {
+  it("is the graph of the app (GAL-17)", async () => {
     const g = await data();
     expect(g.nodes.some((n) => n.kind === "view")).toBe(true);
     expect(g.edges.some((e) => e.kind === "uses")).toBe(true);
     expect(g.dir).toBe(realpathSync(root));
   });
 
-  it("has the ViewModel interfaces folded into labelled edges", async () => {
+  it("has the ViewModel interfaces folded into labelled edges (GAL-27)", async () => {
     const g = await data();
     expect(g.nodes.some((n) => n.kind === "viewmodel")).toBe(false);
     expect(g.edges.some((e) => e.kind === "uses" && e.label)).toBe(true);
   });
 
-  it("is served without the gallery when asked for, on the route given, and not at all when off", async () => {
+  it("is served without the gallery when asked for, on the route given, and not at all when off (GAL-17)", async () => {
     expect((await data(bare.url, "/g")).nodes.length).toBeGreaterThan(0);
     expect((await fetch(`${bare.url}/__graph/data.json`)).headers.get("content-type")).not.toContain("json");
     expect((await fetch(`${off.url}/__graph/data.json`)).headers.get("content-type")).not.toContain("json");

@@ -32,7 +32,7 @@ describe("rows of a canvas", () => {
     ]);
   });
 
-  it("follows meta.order, puts unlisted stories in Other, and orphaned variants last", () => {
+  it("follows meta.order, puts unlisted stories in Other, and orphaned variants last (GAL-8)", () => {
     const mod = {
       default: meta({ rows: { First: ["C", "Missing"], Second: ["A"] }, order: ["D", "C"] }),
       A: { props: {} },
@@ -228,7 +228,7 @@ describe.runIf(inBrowser)("the gallery", () => {
   });
 
   describe("a canvas", () => {
-    it("lays out rows, versions, frame sizes and errors", async () => {
+    it("lays out rows, versions, frame sizes and errors (GAL-9)", async () => {
       await open("?canvas=Loose");
       expect(document.title).toBe("Loose · Gallery");
       expect(frame("Sized").querySelector<HTMLElement>(".ek-frame-body")!.style.width).toBe("200px");
@@ -567,7 +567,7 @@ describe.runIf(inBrowser)("the gallery", () => {
       gallery.renderPins();
     });
 
-    it("reloads the pins when the plugin reports changed annotation files", async () => {
+    it("reloads the pins when the plugin reports changed annotation files (GAL-15)", async () => {
       await open("?canvas=Components/Todo list");
       saved = [];
       await gallery.loadAnnotations();

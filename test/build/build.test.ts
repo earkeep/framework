@@ -63,13 +63,13 @@ async function buildProject(files: Files, options: { mode?: string; minify?: boo
 }
 
 describe("a project that builds", () => {
-  it("adds the script that defines every element to index.html", async () => {
+  it("adds the script that defines every element to index.html (BLD-1)", async () => {
     const { html, code } = await buildProject({});
     expect(html).toMatch(/<script type="module"[^>]*src="[^"]+\.js"/);
     expect(code).toContain("x-hello-app");
   });
 
-  it("keeps tag names in a minified build", async () => {
+  it("keeps tag names in a minified build (EL-7)", async () => {
     const { code } = await buildProject({}, { minify: true });
     expect(code).toMatch(/["'`]x-hello-app["'`]/);
   });
@@ -92,7 +92,7 @@ export class TestViewModel implements HelloAppViewModel { text = "test"; }`,
 });
 
 describe("a client build leaves out what it does not use", () => {
-  it("the template scanner, when every template is compiled", async () => {
+  it("the template scanner, when every template is compiled (SSR-14)", async () => {
     const { code } = await buildProject({}, { minify: true });
     expect(code).not.toContain("are not supported");
   });
@@ -103,7 +103,7 @@ describe("a client build leaves out what it does not use", () => {
     expect(code).not.toContain("datalist");
   });
 
-  it("hot updates", async () => {
+  it("hot updates (SSR-14)", async () => {
     const { code } = await buildProject({}, { minify: true });
     // The keys hot updates swap classes under.
     expect(code).not.toMatch(/`(element|class):\$\{/);
@@ -115,7 +115,7 @@ describe("a client build leaves out what it does not use", () => {
     expect(code).toContain("expected nothing");
   });
 
-  it("and leaves it out with serverRender: false", async () => {
+  it("and leaves it out with serverRender: false (SSR-13)", async () => {
     const { code } = await buildProject({}, { minify: true, serverRender: false });
     expect(code).not.toContain("earkeep-state");
     expect(code).not.toContain("data-earkeep-render");
@@ -157,7 +157,7 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     await expect(buildProject(handedOver, { external: ["Hello*"] })).resolves.toBeDefined();
   });
 
-  it("a constructor parameter that cannot be resolved", async () => {
+  it("a constructor parameter that cannot be resolved (DI-2)", async () => {
     await expect(
       buildProject({
         "src/HelloAppViewModel.ts": `
@@ -167,7 +167,7 @@ export class HelloAppViewModel implements ViewModel { constructor(readonly text:
     ).rejects.toThrow(/HelloAppViewModel[\s\S]*string/);
   });
 
-  it("two services provided for one need", async () => {
+  it("two services provided for one need (DI-6)", async () => {
     await expect(
       buildProject({
         "src/types.ts": `export interface Greeting { text: string }`,
@@ -194,7 +194,7 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
 });
 
 describe("component rules are build errors", () => {
-  it("a one-word view element name", async () => {
+  it("a one-word view element name (BLD-4)", async () => {
     await expect(
       buildProject({
         "src/Editor.ts": view("Editor", "EditorViewModel"),
@@ -216,7 +216,7 @@ export class EditorViewModel implements ViewModel { text = "x"; }`,
     ).rejects.toThrow(/x-todo-list[\s\S]*static tag/);
   });
 
-  it("a UI element that imports a model", async () => {
+  it("a UI element that imports a model (BLD-2)", async () => {
     await expect(
       buildProject({
         "src/CounterModel.ts": `export class CounterModel { count = 0; }`,
@@ -231,7 +231,7 @@ export class CountBadge extends UIElement<{ label: string }> {
     ).rejects.toThrow(/CountBadge[\s\S]*CounterModel/);
   });
 
-  it("a UI element that imports the reactivity API", async () => {
+  it("a UI element that imports the reactivity API (BLD-2)", async () => {
     await expect(
       buildProject({
         "src/ui/Clock.ts": `
@@ -351,7 +351,7 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
     expect(code).toContain("<i>after</i>");
   });
 
-  it("a binding in element position is a build error with its location", async () => {
+  it("a binding in element position is a build error with its location (BLD-5)", async () => {
     await expect(
       buildProject({
         "src/HelloApp.ts": `

@@ -118,7 +118,7 @@ describe("what code creates", () => {
     expect(creates("Store", "DialogElement")).toBe(true);
   });
 
-  it("a class that makes an element with new, or hands its class to a call, creates it", () => {
+  it("a class that makes an element with new, or hands its class to a call, creates it (GAL-28)", () => {
     expect(creates("Store", "ToastElement")).toBe(true);
     expect(creates("Store", "ChipElement")).toBe(true);
   });
@@ -159,7 +159,7 @@ describe("what code creates", () => {
   });
 });
 
-describe("the entries", () => {
+describe("the entries (GAL-29)", () => {
   it("an element in an HTML page's body is an entry, with the page", () => {
     expect(g.nodes.find((n) => n.name === "PillElement")!.entry).toBe("pages/pill.html");
   });

@@ -383,7 +383,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("the camera", () => {
+  describe("the camera (GAL-20)", () => {
     it("zooms with the wheel around the cursor", async () => {
       await start();
       const view = page.viewport.getBoundingClientRect();
@@ -563,7 +563,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("search, kinds and scope", () => {
+  describe("search, kinds and scope (GAL-20)", () => {
     it("dims what does not match, counts the matches, and goes to the first on Enter", async () => {
       await start();
       page.search.value = "view";
@@ -694,7 +694,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("an edit", () => {
+  describe("an edit (GAL-20)", () => {
     it("loads the graph again when the server says a source changed, and keeps the selection and the camera", async () => {
       await start();
       click(node("badge").querySelector("rect")!);
@@ -744,7 +744,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     const startApps = (query = "") => start(query, { gallery: null, apps });
     beforeEach(() => (body = withApps));
 
-    it("sets one region per package, the apps' first, then the others by name, then the boxes with none, each titled", async () => {
+    it("sets one region per package, the apps' first, then the others by name, then the boxes with none, each titled (GAL-21)", async () => {
       await startApps();
       const titles = [...page.root.querySelectorAll(".eg-region-title")].map((t) => t.textContent);
       expect(titles).toEqual(["@t/desktop-app", "@t/phone-app", "@t/ui", "No package"]);
@@ -860,7 +860,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     };
     const theme = () => document.documentElement.dataset.theme;
 
-    it("follows the system by default, live, and has no picker or key of its own", async () => {
+    it("follows the system by default, live, and has no picker or key of its own (GAL-23)", async () => {
       const system = stubQuery(true);
       await start();
       expect(theme()).toBe("dark");
@@ -873,7 +873,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(system.listeners.size).toBe(0);
     });
 
-    it("is asked for in the address, which the system no longer moves, and ignores what is not a palette", async () => {
+    it("is asked for in the address, which the system no longer moves, and ignores what is not a palette (GAL-23)", async () => {
       const system = stubQuery(false);
       await start("?theme=dark");
       expect(theme()).toBe("dark");
@@ -886,7 +886,7 @@ describe.runIf(inBrowser)("the graph page", () => {
       expect(theme()).toBe("light");
     });
 
-    it("is restyled by a host's stylesheet, in either palette", async () => {
+    it("is restyled by a host's stylesheet, in either palette (GAL-22)", async () => {
       stubQuery(false);
       await start();
       const host = document.createElement("style");
@@ -966,7 +966,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("history", () => {
+  describe("history (GAL-26)", () => {
     const selected = () => new URLSearchParams(location.search).get("select");
     const popped = async (go: () => void) => {
       const done = new Promise((r) => addEventListener("popstate", r, { once: true }));
@@ -1122,7 +1122,7 @@ describe.runIf(inBrowser)("the graph page", () => {
     });
   });
 
-  describe("the dot grid", () => {
+  describe("the dot grid (GAL-24)", () => {
     const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     const grid = () => page.viewport.querySelector<HTMLCanvasElement>("canvas.eg-grid")!;
     const pixels = () => {
