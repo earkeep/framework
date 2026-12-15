@@ -172,16 +172,24 @@ describe("the page's requests", () => {
       void fetch(new Request("https://app.test/three", { method: "POST", body: "b" }), { method: "PUT" });
     });
     await render("<x-fetches></x-fetches>", {
-      headers: { cookie: "session=a", "accept-language": "cs", "x-other": "no" },
+      headers: { cookie: "session=a", authorization: "Bearer t", "accept-language": "cs", "user-agent": "agent/1", "x-other": "no" },
       fetch: async (r) => (seen.push(r), new Response("")),
     });
-    expect(seen.map((r) => [r.method, r.url, r.headers.get("cookie"), r.headers.get("accept-language"), r.headers.get("x-other")])).toEqual(
-      [
-        ["GET", "https://app.test/one", "session=a", "cs", null],
-        ["GET", "https://app.test/two", "own=1", "cs", null],
-        ["PUT", "https://app.test/three", "session=a", "cs", null],
-      ],
-    );
+    expect(
+      seen.map((r) => [
+        r.method,
+        r.url,
+        r.headers.get("cookie"),
+        r.headers.get("authorization"),
+        r.headers.get("accept-language"),
+        r.headers.get("user-agent"),
+        r.headers.get("x-other"),
+      ]),
+    ).toEqual([
+      ["GET", "https://app.test/one", "session=a", "Bearer t", "cs", "agent/1", null],
+      ["GET", "https://app.test/two", "own=1", "Bearer t", "cs", "agent/1", null],
+      ["PUT", "https://app.test/three", "session=a", "Bearer t", "cs", "agent/1", null],
+    ]);
   });
 
   it("go to the runtime for allowed hosts, and fail for others (SSR-2)", async () => {

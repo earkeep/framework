@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { html } from "../../src/template.ts";
+import { html, render } from "../../src/template.ts";
 import { createRenderer } from "../../src/ssr/render.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
@@ -28,7 +28,13 @@ describe("a resumable render", () => {
     expect(result.warnings).toEqual([]);
     const page = body(result.html);
     expect(page).not.toContain("<!--");
-    // Each element has only the attributes its template wrote; the scripts the writer adds carry their type and nothing else.
+    // The scripts the writer adds carry their type and nothing else.
+    expect(
+      startTags(page)
+        .filter(([tag]) => tag === "script")
+        .every(([, attrs]) => attrs === ' type="application/earkeep+json"'),
+    ).toBe(true);
+    // Each other element has only the attributes its template wrote.
     expect(startTags(page).filter(([tag]) => tag !== "script")).toEqual([
       ["ek-hello", ""],
       ["p", ""],
@@ -96,11 +102,14 @@ describe("isServerRender", () => {
     );
     const result = await createRenderer().render({
       url: "https://app.test/",
-      html: "<!doctype html><html><body><x-asks-server></x-asks-server></body></html>",
+      html: '<!doctype html><html lang="en"><body><x-asks-server></x-asks-server></body></html>',
     });
     expect(result.errors).toEqual([]);
     expect(result.html).toContain("<x-asks-server>server: true</x-asks-server>");
     expect(seen).toEqual([true]);
+    // The mark is taken off before the page is sent: the whole document, its <html> included, says nothing of a render.
+    expect(result.html).toMatch(/^<!DOCTYPE html><html lang="en">/i);
+    expect(result.html).not.toContain("data-earkeep-render");
     expect(isServerRender()).toBe(false);
   });
 
@@ -137,4 +146,12 @@ describe("isServerRender", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("bind in a template the build did not prepare", () => {
+  it("is an attribute like any other: the lowering that reads and writes the model needs the Vite plugin (TPL-30)", () => {
+    const host = document.createElement("div");
+    render(html`<input bind=${"x"} />`, host as never, { host: host as never });
+    expect(host.querySelector("input")!.getAttribute("bind")).toBe("x");
+  });
 });

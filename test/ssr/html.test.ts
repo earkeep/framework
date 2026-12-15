@@ -60,7 +60,7 @@ describe("serializing", () => {
     );
   });
 
-  it("writes shadow roots as declarative shadow DOM when asked, with their stylesheets", () => {
+  it("writes shadow roots as declarative shadow DOM when asked, with their stylesheets (SSR-9)", () => {
     const doc = page("");
     const host = doc.createElement("x-host");
     host.append("light");

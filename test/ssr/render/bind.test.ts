@@ -22,6 +22,7 @@ async function render(model: Partial<BoundFormViewModel>) {
     options: ["a", "b"],
     tags: [],
     open: false,
+    name: "",
     ...model,
   };
   const renderer = createRenderer({
@@ -84,6 +85,10 @@ describe("a bound view in a server render, by what the model holds", () => {
     expect(html).toContain('<input id="time" type="time" value="07:30">');
     expect(html).toContain('<input id="month" type="month" value="2026-12">');
     expect(html).toContain('<input id="week" type="week" value="2026-W51">');
+  });
+
+  it("draws the prop of an element of the project, which draws itself from it (TPL-30)", async () => {
+    expect(await render({ name: "ann" })).toContain('<x-bind-field id="field"><input class="inner" value="ann"></x-bind-field>');
   });
 
   it("draws a number that is not finite as an empty number field (TPL-30)", async () => {

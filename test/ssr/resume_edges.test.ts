@@ -241,6 +241,40 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
     stale(() => html`<p>${html`hi <b>${"x"}</b>`}</p>`, "a branch or an item does not begin and end with an element", {
       branches: ["hi <b></b>"],
     }));
+  it("a branch that ends with text (BLD-17)", () =>
+    stale(() => html`<p>${html`<b>${"x"}</b> tail`}</p>`, "a branch or an item does not begin and end with an element", {
+      branches: ["<b></b> tail"],
+    }));
+  it("a repeat item that begins with text (BLD-17)", () =>
+    stale(
+      () =>
+        html`<ul>${repeat(
+          ["a"],
+          (k) => k,
+          (k) => html`hi <b>${k}</b>`,
+        )}</ul>`,
+      "a branch or an item does not begin and end with an element",
+    ));
+  it("a repeat item that ends with text (BLD-17)", () =>
+    stale(
+      () =>
+        html`<ul>${repeat(
+          ["a"],
+          (k) => k,
+          (k) => html`<b>${k}</b> tail`,
+        )}</ul>`,
+      "a branch or an item does not begin and end with an element",
+    ));
+  it("a repeat item with a comment (BLD-17)", () =>
+    stale(
+      () =>
+        html`<ul>${repeat(
+          ["a"],
+          (k) => k,
+          (k) => html`<b></b><!-- c --><b>${k}</b>`,
+        )}</ul>`,
+      "a branch or an item holds a comment",
+    ));
   it("a branch with a comment (BLD-17)", () =>
     stale(() => html`<p>${html`<b></b><!-- c --><b></b>`}</p>`, "a branch or an item holds a comment", {
       branches: ["<b></b><!-- c --><b></b>"],

@@ -91,7 +91,7 @@ describe("rendering many pages at once", () => {
 describe("a Worker's module", () => {
   it("imports node:async_hooks from the runtime and nothing of node:http or node:fs, which ssr/node would bring (SSR-19)", () => {
     const imported = new Set(
-      [...readFileSync(built.server, "utf8").matchAll(/(?:from|import)\s*\(?\s*["'](node:[^"']+)["']/g)].map((m) => m[1]),
+      [...readFileSync(built.server, "utf8").matchAll(/(?:from|import|require)\s*\(?\s*["'](node:[^"']+)["']/g)].map((m) => m[1]),
     );
     expect(imported).toContain("node:async_hooks");
     expect([...imported].filter((m) => /^node:(http|https|fs|path|net)/.test(m))).toEqual([]);
@@ -184,7 +184,7 @@ describe("in the browser", () => {
     server?.kill();
   });
 
-  it("hydrates the rendered page without fetching again or mismatches, and stays interactive (SSR-6, SSR-7, SSR-9)", async () => {
+  it("hydrates the rendered page without fetching again or mismatches, and stays interactive (SSR-6, SSR-7, SSR-9, SSR-12)", async () => {
     const tab = await browser.newPage();
     const messages: string[] = [];
     tab.on("console", (m) => messages.push(m.text()));
@@ -201,6 +201,8 @@ describe("in the browser", () => {
     await tab.waitForTimeout(200);
     expect(await tab.locator("h1[data-from-server]").textContent()).toBe("Items of ada");
     expect(JSON.parse(await (await fetch(`${url}/__hits`)).text())).toEqual([]);
+    // No server render any more: the page the browser got says nothing of one.
+    expect(await tab.evaluate(() => document.documentElement.getAttribute("data-earkeep-render"))).toBeNull();
     expect(messages.filter((m) => /mismatch|error/i.test(m))).toEqual([]);
     expect(await tab.locator("x-pill").evaluate((el) => getComputedStyle(el.shadowRoot!.querySelector("span")!).color)).toBe(
       "rgb(0, 128, 0)",

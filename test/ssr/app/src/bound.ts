@@ -1,4 +1,4 @@
-import { ViewElement, html, repeat } from "@earkeep/framework";
+import { UIElement, ViewElement, html, repeat } from "@earkeep/framework";
 
 export interface BoundFormViewModel {
   text: string;
@@ -12,6 +12,14 @@ export interface BoundFormViewModel {
   readonly options: readonly string[];
   tags: string[];
   open: boolean;
+  name: string;
+}
+
+/** An element of the project bound through its `value` prop and its `input` event, whose detail is the new value. */
+export class BindField extends UIElement<{ value: string }, { input: string }> {
+  render({ value }: { value: string }) {
+    return html`<input class="inner" .value=${value} />`;
+  }
 }
 
 /** Every native row of `bind`: the server draws what the client would read. */
@@ -40,6 +48,7 @@ export class BoundForm extends ViewElement<BoundFormViewModel> {
         <option>y</option>
       </select>
       <details id="more" bind=${vm.open}></details>
+      <x-bind-field id="field" bind=${vm.name}></x-bind-field>
     `;
   }
 }
