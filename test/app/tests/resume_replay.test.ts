@@ -168,6 +168,39 @@ describe("a replayed event", () => {
     expect(loaded).toBe(1);
   });
 
+  it("wakes a host drawn again before the hosts inside it, and drops the one that left the page with it, without waiting", async () => {
+    vi.useFakeTimers();
+    const loaded: string[] = [];
+    const outerTag = `ek-replay-${n++}`;
+    const innerTag = `ek-replay-${n++}`;
+    const box = document.createElement("div");
+    box.innerHTML = `<${outerTag}><${innerTag}><button>Go</button></${innerTag}></${outerTag}>`;
+    document.body.append(box);
+    const [outer, inner] = [box.firstElementChild!, box.querySelector(innerTag)!];
+    // The outer host is sent as it was given (`u`), the inner one is stale: both are drawn again.
+    registry().set(outer, { v: 7, c: 0, s: 0, u: 1, p: [] });
+    registry().set(inner, 0);
+    configureResume({
+      tables,
+      load: async (tag) => {
+        loaded.push(tag);
+        // The outer host's drawing takes the inner host with it.
+        inner.remove();
+        resumeAwake(outer);
+      },
+    });
+    const seen: string[] = [];
+    window.addEventListener("click", () => seen.push("click"), { once: true });
+    const button = inner.querySelector("button")!;
+    const done = wake(click(), [button, inner, outer]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(loaded).toEqual([outerTag]);
+    // Settled at once, not after the patience (10 s).
+    expect(seen).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("replays a click on a radio as the visitor left the group", async () => {
     configureResume({ tables });
     const { host } = sleeping(`ek-replay-${n++}`);

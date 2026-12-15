@@ -24,6 +24,9 @@
 // An element with no `<slot>` in its templates leaves its children as they
 // are, as before slots: after its rendered content.
 
+import { SERVER_RENDER } from "./flags.ts";
+import { isServerRender } from "./server_render.ts";
+import { recordGiven } from "./server_protocol.ts";
 import { renderedRange, serverDrawn } from "./template.ts";
 
 /** Where a slot shows what it does, once it is placed: between two markers. */
@@ -103,6 +106,7 @@ export class LightSlots {
   constructor(readonly host: HTMLElement) {
     this.nodes = serverDrawn(host) ? [] : [...host.childNodes];
     slotsOf.set(host, this);
+    if (SERVER_RENDER && isServerRender()) recordGiven(host, () => this.nodes.flatMap(expand));
   }
 
   /** Whether `node` is among this element's given content, rather than its own drawing. */

@@ -82,11 +82,13 @@ export interface HostScript {
   v: number;
   c: number;
   s: number;
+  /** The host is not described: its children are what it was given, and its element draws beside them (SSR-26). */
+  u?: number;
   o?: number[];
   p: PartScript[];
 }
 
-const KEYS = new Set("vcsopkanglefrmwybq");
+const KEYS = new Set("vcsuopkanglefrmwybq");
 
 /** Whether `value` is a host script's JSON: only the key alphabet, and no value that is not an integer, an array or an object. */
 export function wireProblem(value: unknown, at = "script"): string | null {

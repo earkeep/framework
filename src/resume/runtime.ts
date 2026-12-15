@@ -57,7 +57,14 @@ function ready(host: Element): Promise<void> {
 
 async function replay(event: Event, path: EventTarget[]) {
   const hosts = path.filter((node): node is Element => node instanceof Element && registry().has(node));
-  await Promise.all(hosts.map(ready));
+  // A host drawn again (stale, or sent as it was given) takes what is inside it with it: the hosts above the target wake first,
+  // the outermost first, and one that has left the page by then is not waited for, whose event has no target either.
+  const drawnAgain = (host: Element) => {
+    const record = registry().get(host)!;
+    return record === 0 || !!record.u;
+  };
+  for (const host of hosts.filter(drawnAgain).reverse()) if (host.isConnected) await ready(host);
+  await Promise.all(hosts.filter((host) => host.isConnected).map(ready));
   // Each host is out of the registry now (it took over its drawing, or was given up on), so the bootstrap does not hear the replay.
   const target = path[0];
   if (!(target instanceof Node) || !target.isConnected) return;

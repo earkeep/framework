@@ -53,6 +53,20 @@ export function overlayPathOf(host: object): string | undefined {
   return (globalThis as Record<symbol, WeakMap<object, string> | undefined>)[OVERLAY_PATHS]?.get(host);
 }
 
+const GIVEN = Symbol.for("earkeep.given");
+
+/** Note how to read what a light-DOM element was given before it first rendered, as the server draws it: the resume writer
+ * puts a host it cannot describe back to that (SSR-26). */
+export function recordGiven(host: object, nodes: () => unknown[]) {
+  const global = globalThis as Record<symbol, WeakMap<object, () => unknown[]> | undefined>;
+  (global[GIVEN] ??= new WeakMap()).set(host, nodes);
+}
+
+/** The nodes `host` was given, when it drew them on the server (a slot passed on is its markers and what is between them). */
+export function givenOf(host: object): unknown[] | undefined {
+  return (globalThis as Record<symbol, WeakMap<object, () => unknown[]> | undefined>)[GIVEN]?.get(host)?.();
+}
+
 // What the renderer's resume writer shares with the client half, reached through this file (SSR-21).
 export { EVENTS, KIND, defineTables, fnv1a, wireProblem } from "./resume/wire.ts";
 export { bootstrap } from "./resume/bootstrap.ts";

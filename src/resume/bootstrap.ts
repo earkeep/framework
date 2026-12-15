@@ -12,8 +12,8 @@
  * The source is hand-minified and at most 1 KB with a runtime URL of 35 characters (SSR-30; the test counts it). That
  * budget is why it differs from the doc's listing:
  * - a part is resolved to its base node `x` only. What lies inside a range (a repeat's items, a conditional's branch) and
- *   a text part's gap are found by the runtime from `x`, at the wake, from the indexes the script holds; so a `.prevent`
- *   inside a range is not known before the wake.
+ *   a text part's gap are found by the runtime from `x`, at the wake, from the indexes the script holds. A `.prevent`
+ *   inside a range is listed by the writer as a part of its own, with its path from the host, so it is flagged all the same.
  * - a script of a host inside a shadow root is not seen by the document's observer, so a host's `take` first takes the
  *   scripts in its own shadow root (their hosts come earlier in the document, inside it).
  * - the host's script is detached before its signature is computed, so no step skips it (it is the last child, and indexes

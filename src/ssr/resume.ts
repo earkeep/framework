@@ -15,6 +15,7 @@ import {
   KIND,
   START,
   fnv1a,
+  givenOf,
   overlayPathOf,
   partRoots,
   bootstrap,
@@ -118,6 +119,9 @@ interface Ctx {
   wakeLoad?: boolean;
   /** How many repeats and conditionals the part being described is inside. */
   nested: number;
+  /** The `.prevent` events of parts inside a repeat or a conditional, each by its path from the host: the bootstrap flags
+   * their nodes as it does a part of the host itself (BLD-18). */
+  flags: PartScript[];
 }
 
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
@@ -168,6 +172,12 @@ function elementsOf(nodes: Node[]): Element[] {
   return real.filter((n): n is Element => n instanceof Element);
 }
 
+/** Whether a host put back to what it was given is somewhere in what `host` drew (its shadow root and light children, hosts' drawings included). */
+function drawsPutBack(host: Element, putBack: Set<Element>): boolean {
+  const roots = [shadowOf(host), host];
+  return roots.some((root) => root && root.children.some((child) => putBack.has(child) || drawsPutBack(child, putBack)));
+}
+
 function textPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): PartScript {
   const node = part.textNode!;
   let first: Node = node;
@@ -202,10 +212,10 @@ function attrPart(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): PartS
   ctx.checks.push({ path: [...prefix, ...a], tag: part.el.localName });
   if (part.kind === "event") {
     const n = (EVENTS as readonly string[]).indexOf(part.key);
-    // The default of an event is prevented before any code loads only for a part of the host itself: the bootstrap flags the
-    // node of each of its parts, not those of an item or a branch, which are found when the host wakes (BLD-18).
-    if (part.mods.includes("prevent") && ctx.nested)
-      throw new Unsupported(`@${part.key}.prevent inside a repeat or a conditional (BLD-18)`);
+    // The default of an event is prevented before any code loads for the node of a part the script lists: a part inside a repeat
+    // or a conditional is listed again, by its path from the host, among the host's own (BLD-18).
+    if (ctx.nested && n >= 0 && part.mods.length && part.mods.every((mod) => mod === "prevent"))
+      ctx.flags.push({ k: KIND.event, a: [...prefix, ...a], n, e: 1 });
     // An event the bootstrap cannot hear before the host's code loads: the host does not sleep, it wakes on load (BLD-18).
     if (n < 0 || part.mods.some((mod) => mod !== "prevent")) {
       ctx.wakeLoad = true;
@@ -283,8 +293,13 @@ function describeInstance(instance: InstanceLike, base: Node, prefix: number[], 
 /** The parts of what a host drew: its template's parts from the host, or the one part when it drew a text or a list. */
 function describeRoot(root: ChildLike, host: Element, ctx: Ctx): PartScript[] {
   const { content } = root;
-  if (content.kind === "template") return describeInstance(content.instance, host, [], ctx);
-  return content.kind === "empty" ? [] : [childPart(root, host, [], ctx)];
+  const parts =
+    content.kind === "template"
+      ? describeInstance(content.instance, host, [], ctx)
+      : content.kind === "empty"
+        ? []
+        : [childPart(root, host, [], ctx)];
+  return [...parts, ...ctx.flags];
 }
 
 /** The hosts of a tree in document order: a shadow root's before the light children, a host before the hosts inside it. */
@@ -324,33 +339,71 @@ const shadowView = (el: Element): ShadowView | null => {
   return root ? { styles: root.adoptedStyleSheets.length, kids: kidsOf(root) } : null;
 };
 
+/**
+ * What a light-DOM host was given before it first drew (the nodes of its parent's template, in the order they were), when that
+ * was something and is still all there: a node of it gone, or a child that is neither its own drawing nor in the list (the
+ * parent drew in it since), and the list is not what a fresh element would have; the host is then cleared as any stale host.
+ */
+function givenNodes(host: Element): Node[] {
+  if (shadowOf(host)) return [];
+  const nodes = (givenOf(host) ?? []) as Node[];
+  if (!nodes.some((n) => !(n instanceof Text && n.data.trim() === ""))) return [];
+  if (nodes.some((n) => n.parentNode !== host)) return [];
+  const root = partRoots<ChildLike>().get(host)!;
+  const own = new Set<Node | null>([root.start, root.end, ...rangeOf(root).nodes]);
+  return [...host.childNodes].every((child) => own.has(child) || nodes.includes(child)) ? nodes : [];
+}
+
 /** Make the document resumable: no markers, and a script on each host the writer can describe. */
 export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const { tables } = options;
   // The hosts in document order: the ones described, and the ones that are not, which the browser draws again.
-  const found: (
-    { host: Element; c: number; o: number[]; p: PartScript[]; checks: Check[]; wakeLoad: boolean } | { host: Element; c: number }
-  )[] = [];
-  const skipped: string[] = [];
-  for (const host of hostsIn(doc)) {
-    const ctx: Ctx = { tables, checks: [], nested: 0 };
-    try {
-      if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
-      const c = tables.indexOf("tags", host.localName);
-      if (c === undefined) throw new Unsupported("its tag is not in the tag table");
-      const o = (options.overlaysOf ?? overlayChain)(host).map((path) => {
-        const index = tables.indexOf("overlays", path);
-        if (index === undefined) throw new Unsupported(`the overlay ${path} is not in the overlay table`);
-        return index;
-      });
-      const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, host, ctx);
-      found.push({ host, c, o, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
-    } catch (error) {
-      if (!(error instanceof Unsupported)) throw error;
-      skipped.push(`<${host.localName}> is not resumable: ${error.message}`);
-      found.push({ host, c: tables.indexOf("tags", host.localName) ?? -1 });
+  type Found =
+    | { host: Element; c: number; o: number[]; p: PartScript[]; checks: Check[]; wakeLoad: boolean }
+    | { host: Element; c: number; given?: true };
+  let found: Found[] = [];
+  const reasons = new Map<Element, string>();
+  // The light-DOM hosts that are not described and were given children: put back as a fresh element has them (below).
+  const putBack = new Set<Element>();
+  for (;;) {
+    found = [];
+    for (const host of hostsIn(doc)) {
+      const ctx: Ctx = { tables, checks: [], nested: 0, flags: [] };
+      const c = tables.indexOf("tags", host.localName) ?? -1;
+      if (putBack.has(host)) {
+        found.push({ host, c, given: true });
+        continue;
+      }
+      try {
+        if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
+        if (c < 0) throw new Unsupported("its tag is not in the tag table");
+        // Its template put content in a host the browser draws again: that host's own drawing comes between what the template
+        // expects, when the host has drawn before this one wakes, and the adoption would not match (SSR-26).
+        if (drawsPutBack(host, putBack)) throw new Unsupported("it draws a host that the browser draws again with content in it");
+        const o = (options.overlaysOf ?? overlayChain)(host).map((path) => {
+          const index = tables.indexOf("overlays", path);
+          if (index === undefined) throw new Unsupported(`the overlay ${path} is not in the overlay table`);
+          return index;
+        });
+        const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, host, ctx);
+        found.push({ host, c, o, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
+      } catch (error) {
+        if (!(error instanceof Unsupported)) throw error;
+        reasons.set(host, `<${host.localName}> is not resumable: ${error.message}`);
+        found.push({ host, c });
+      }
+    }
+    // A light-DOM host the browser draws again must not wipe what it was given (children of its parent's template, whose
+    // parts the parent's script addresses): it is sent as a fresh element has its children, only those, and draws its own.
+    // That moves nodes the other hosts' paths run through, so they are described again.
+    const again = found.filter((one) => !("p" in one) && !one.given && givenNodes(one.host).length);
+    if (!again.length) break;
+    for (const { host } of again) {
+      host.replaceChildren(...givenNodes(host));
+      putBack.add(host);
     }
   }
+  const skipped = found.flatMap(({ host }) => reasons.get(host) ?? []);
   removeMarkers(doc);
   const script = (host: Element, json: HostScript) => {
     const el = host.ownerDocument!.createElement("script");
@@ -366,6 +419,9 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     if ("p" in one) {
       // The key order of the wire format: v, c, s, o, p.
       script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), ...(one.o.length ? { o: one.o } : {}), p: one.p });
+    } else if (one.given) {
+      // What is left is what the host was given, as a fresh element has it: its element keeps it and draws its own beside it (SSR-26).
+      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), u: 1, p: [] });
     } else {
       // A signature no tree has (they are unsigned): the host is stale, so its element clears the server's drawing and draws
       // its own, as soon as the page loads, when the browser has its code (SSR-26).

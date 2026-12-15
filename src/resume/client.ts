@@ -220,6 +220,9 @@ export function resumeContainer(container: Element | ShadowRoot): void {
   const record = recordOf(host);
   if (record === undefined) return;
   marked.add(container);
+  // A host the writer did not describe, and sent as it was given: the children are the host's parent's, and what a fresh
+  // element would have. Nothing is marked and nothing cleared; it draws its own beside them (SSR-26).
+  if (record !== 0 && record.u) return;
   try {
     if (record === 0 || record.v !== config.tables.v || config.tables.tags[record.c] !== host.localName) throw new Error("stale");
     markParts(record.p);

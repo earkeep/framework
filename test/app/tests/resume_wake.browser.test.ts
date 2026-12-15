@@ -257,6 +257,70 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     expect(input.checked).toBe(false);
   });
 
+  it("18. a host the server could not describe keeps the children it was given, and draws its own beside them", async () => {
+    const page = await parsing({ entry });
+    // What the writer sends for a light-DOM host that was given children: only those, signed as they are, flagged `u`.
+    await page.write(
+      `<ek-skip wake="load"><span id="given">given</span> and text${script({ v: 7, c: 12, s: fnv1a("span"), u: 1, p: [] })}</ek-skip>`,
+    );
+    await page.write(`<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    await until(() => win.__loaded !== undefined, "the host woke by itself");
+    const host = page.doc.querySelector("ek-skip")!;
+    const given = page.doc.querySelector("#given")!;
+    await until(() => host.querySelector("p") !== null, "the host drew its own");
+    expect(page.doc.querySelector("#given")).toBe(given);
+    expect(host.textContent).toContain("given and text");
+    expect(host.textContent).toContain("drawn in the browser");
+    expect(page.registry.has(host)).toBe(false);
+    expect(page.errors).toEqual([]);
+  });
+
+  it("19. a click on a host inside one that is drawn again wakes the outer host first, and the replay does not wait for the inner", async () => {
+    const page = await parsing({ entry });
+    await page.write(`<ek-skip>${pin()}${script({ v: 7, c: 12, s: -1, p: [] })}</ek-skip>${pin()}`);
+    await page.close();
+    const win = page.win as Page;
+    const [inner, other] = [...page.doc.querySelectorAll("button")];
+    inner.click();
+    await until(() => page.doc.querySelector("ek-skip")!.textContent === "drawn in the browser", "the outer host drew itself again");
+    // The inner host left the page with the outer's drawing: it was never loaded, and the click has no target to replay to.
+    expect(win.__loaded).toEqual(["ek-skip"]);
+    expect(win.__log ?? []).toEqual([]);
+    // The queue is free: the next event is replayed at once, not after the patience (400 ms in the test page).
+    const started = Date.now();
+    other.click();
+    await until(() => (win.__log?.length ?? 0) >= 2, "the next event replayed");
+    expect(Date.now() - started).toBeLessThan(350);
+    expect(win.__log).toEqual(["pin", "save"]);
+  });
+
+  it("20. a default prevented inside a repeat's item is prevented before the module loads", async () => {
+    const page = await parsing({ entry });
+    // The writer lists a part's own path from the host for a `.prevent` inside a repeat: the form is [ul, li, form].
+    await page.write(
+      `<ek-pin><ul><li><form><button>Pin</button></form></li></ul>${script({
+        v: 7,
+        c: 2,
+        s: fnv1a("ul,li,form,button"),
+        p: [{ k: 3, a: [0, 0, 0], n: 3, e: 1 }],
+      })}</ek-pin>`,
+    );
+    await page.close();
+    const win = page.win as Page;
+    let prevented: boolean | undefined;
+    // After the bootstrap's listener (it is the window's, in the capture phase): what is left of the event's default.
+    page.doc.addEventListener("submit", (event) => {
+      prevented ??= event.defaultPrevented;
+      event.preventDefault();
+    });
+    expect(win.__loaded).toBeUndefined();
+    page.doc.querySelector("button")!.click();
+    await wait(50);
+    expect(prevented).toBe(true);
+  });
+
   it("16. a script of another type that names earkeep is no host script", async () => {
     const page = await parsing({ entry });
     await page.write(`<div id="d"><script type="text/x-earkeep-template">{"a":1}</script></div>`);
