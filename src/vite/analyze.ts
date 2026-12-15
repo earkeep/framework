@@ -721,7 +721,7 @@ class Analyzer {
         for (const id of ids) {
           if (spec.startsWith(FRAMEWORK)) {
             const name = (elements.find((e) => e.name === id)?.propertyName ?? id).text;
-            if (name === "watch" || name === "effect") {
+            if (name === "watch" || name === "effect" || name === "selector") {
               this.errors.push(
                 `UI element ${c.cls.name} (${this.rel(c.cls.file)}) imports ${name} from ${FRAMEWORK}. UI elements render only their props and may not use the reactivity API.`,
               );

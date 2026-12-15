@@ -257,6 +257,18 @@ export class Echo extends UIElement<{ label: string }> {
     ).rejects.toThrow(/Echo[\s\S]*HelloAppViewModel/);
   });
 
+  it("a UI element that imports selector (BLD-2)", async () => {
+    await expect(
+      buildProject({
+        "src/ui/Pick.ts": `
+import { UIElement, html, selector } from "@earkeep/framework";
+export class Pick extends UIElement<{ label: string }> {
+  render({ label }: { label: string }) { void selector; return html\`\${label}\`; }
+}`,
+      }),
+    ).rejects.toThrow(/Pick[\s\S]*selector/);
+  });
+
   it("a UI element that imports the reactivity API (BLD-2)", async () => {
     await expect(
       buildProject({
