@@ -17,7 +17,7 @@ import { reportError } from "./errors.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 import { partRoots } from "./server_protocol.ts";
-import { resumeAwake, resumeContainer, unwrapResume } from "./resume/client.ts";
+import { resumeAwake, resumeContainer, resumeLeaving, unwrapResume } from "./resume/client.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Plan {
@@ -1012,6 +1012,8 @@ class ChildPart implements Part {
       } catch (e) {
         if (!(e instanceof Mismatch)) throw e;
         warnMismatch(this.start ?? this.host!, e.message);
+        // What is cleared is not drawn again as it was: the hosts in it will not render, and what waits for them goes on.
+        resumeLeaving(this.host ? [...this.host.childNodes] : nodesBetween(this.start!, this.end!));
       }
       this.clear();
     }
@@ -1449,6 +1451,12 @@ function hydrate(part: ChildPart, value: unknown): boolean {
 }
 
 class Mismatch extends Error {}
+
+function nodesBetween(start: Node, end: Node): Node[] {
+  const nodes: Node[] = [];
+  for (let n = start.nextSibling; n && n !== end; n = n.nextSibling) nodes.push(n);
+  return nodes;
+}
 
 function warnMismatch(node: Node, message: string) {
   if (import.meta.env?.PROD) return;

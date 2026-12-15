@@ -5,7 +5,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { UIElement } from "../../../src/element.ts";
 import { html } from "../../../src/template.ts";
-import { awake, configureResume, recordOf, registry, resumeAwake, resumeFailed } from "../../../src/resume/client.ts";
+import {
+  awake,
+  configureResume,
+  recordOf,
+  registry,
+  resumeAwake,
+  resumeContainer,
+  resumeFailed,
+  resumeLeaving,
+} from "../../../src/resume/client.ts";
 import { wake, wakeSleepers } from "../../../src/resume/runtime.ts";
 import { tables } from "./resume_pages.ts";
 import { settle } from "./helpers.ts";
@@ -199,6 +208,35 @@ describe("a replayed event", () => {
     // Settled at once, not after the patience (10 s).
     expect(seen).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("lets go of the hosts in what is cleared, the ones in a shadow root too", () => {
+    configureResume({ tables });
+    const outer = document.createElement("div");
+    const card = document.createElement("div");
+    const shadowed = card.attachShadow({ mode: "open" }).appendChild(document.createElement("div"));
+    outer.append(card);
+    document.body.append(outer);
+    const released = vi.fn();
+    registry().set(shadowed, 0);
+    awake.set(shadowed, released);
+    resumeLeaving([outer]);
+    expect(released).toHaveBeenCalledTimes(1);
+    expect(registry().has(shadowed)).toBe(false);
+    expect(recordOf(shadowed)).toBe(0);
+  });
+
+  it("lets go of the hosts in a host it clears as stale", () => {
+    configureResume({ tables });
+    const { host } = sleeping(`ek-replay-${n++}`);
+    const inner = document.createElement("div");
+    host.append(inner);
+    const released = vi.fn();
+    registry().set(inner, 0);
+    awake.set(inner, released);
+    resumeContainer(host);
+    expect(released).toHaveBeenCalledTimes(1);
+    expect(host.childNodes).toHaveLength(0);
   });
 
   it("replays a click on a radio as the visitor left the group", async () => {

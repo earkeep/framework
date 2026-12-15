@@ -229,7 +229,9 @@ export function resumeContainer(container: Element | ShadowRoot): void {
     container.insertBefore(comment(START), container.firstChild);
     container.append(comment(END));
   } catch {
-    // A stale host, or nodes not where the script said: the host is drawn again, and nothing around it is touched.
+    // A stale host, or nodes not where the script said: the host is drawn again, and nothing around it is touched. The hosts in
+    // what is cleared will not render: what waits for them goes on.
+    resumeLeaving([...container.childNodes]);
     container.replaceChildren();
   }
 }
@@ -248,6 +250,19 @@ export function abandon(host: Element): void {
 /** Called when `host`'s setup failed: it leaves the registry, and what waits for it goes on. */
 export function resumeFailed(host: Element): void {
   if (config && registry().delete(host)) awake.get(host)?.();
+}
+
+/** Called as a mismatch clears what a server drew: the hosts in `nodes` will not render, so they are given up on and what waits for them goes on. */
+export function resumeLeaving(nodes: Node[]): void {
+  if (!config) return;
+  for (const node of nodes) {
+    if (!(node instanceof Element)) continue;
+    if (registry().has(node)) {
+      abandon(node);
+      awake.get(node)?.();
+    }
+    resumeLeaving([...(node.shadowRoot?.children ?? []), ...node.children]);
+  }
 }
 
 /** Called when the first render of `container` has taken over the drawing: the host leaves the registry, and what waits for it goes on. */

@@ -328,7 +328,7 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     );
     return tag;
   }
-  const tablesFor = (...tags: string[]) => defineTables({ v: 1, tags, names: [], overlays: [], branches: [] });
+  const tablesFor = (...tags: string[]) => defineTables({ v: 1, tags, names: [], overlays: [], branches: ["<b>late</b>", "<i>early</i>"] });
 
   it("is sent as only what it was given, and its record says so, with a signature of what is left", async () => {
     const tag = wrap(() => html`<p ref=${createRef()}>its own</p>`);
@@ -346,17 +346,100 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     expect(r.warnings).toEqual([`<${tag}> is not resumable: a ref binding`]);
   });
 
-  it("leaves the parent that drew content in it to be drawn again too, since the host's own drawing comes between what the parent expects", async () => {
+  it("is drawn again with its parent, however deep in the parent's template it is", async () => {
     wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wrapped");
     define("ek-around", () => html`<section><ek-wrapped><b>${"given"}</b></ek-wrapped></section>`);
     const r = await resumed("<ek-around></ek-around>", { tables: tablesFor("ek-around", "ek-wrapped") });
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toContain("<ek-around> is not resumable: it draws a host that the browser draws again with content in it");
-    const scripts = [...r.html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
-    // The host keeps the <b> it was given; the page's own element is drawn again as a whole.
-    expect(scripts[0]).toMatchObject({ c: 1, u: 1, p: [] });
-    expect(scripts[1]).toEqual({ v: 1, c: 0, s: -1, p: [] });
-    expect(body(r.html)).toContain('<ek-wrapped wake="load"><b>given</b>');
+    expect(r.warnings).toContain("<ek-around> is not resumable: its template gives content to <ek-wrapped>, which the browser draws again");
+    expect(scriptsOf(r.html)).toEqual([
+      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: 0, s: -1, p: [] },
+    ]);
+  });
+
+  it("goes up only to the host that drew the content: a host above that, which drew the parent, stays described", async () => {
+    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wr");
+    define("ek-mid", () => html`<ek-wr><b>${"x"}</b></ek-wr>`);
+    define(
+      "ek-out",
+      () => html`<ek-mid></ek-mid>`,
+      (el) => el.attachShadow({ mode: "open" }),
+    );
+    const r = await resumed("<ek-out></ek-out>", { tables: tablesFor("ek-out", "ek-mid", "ek-wr") });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([
+      "<ek-mid> is not resumable: its template gives content to <ek-wr>, which the browser draws again",
+      "<ek-wr> is not resumable: a ref binding",
+    ]);
+    const out = scriptsOf(r.html).find((one) => one.c === 0);
+    expect(out.s).not.toBe(-1);
+    expect(out.u).toBeUndefined();
+  });
+
+  it("is drawn again with the shadow host whose template drew it, when it sits directly in the shadow root", async () => {
+    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-sw");
+    define(
+      "ek-sh",
+      () => html`<ek-sw><b>${"x"}</b></ek-sw>`,
+      (el) => el.attachShadow({ mode: "open" }),
+    );
+    const r = await resumed("<ek-sh></ek-sh>", { tables: tablesFor("ek-sh", "ek-sw") });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toContain("<ek-sh> is not resumable: its template gives content to <ek-sw>, which the browser draws again");
+  });
+
+  it("is put back when it sits in the shadow root of an element that drew nothing of ours", async () => {
+    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-vw");
+    customElements.define(
+      "x-vanilla",
+      class extends HTMLElement {
+        connectedCallback() {
+          const root = this.attachShadow({ mode: "open" });
+          const inner = this.ownerDocument!.createElement("ek-vw");
+          inner.append(this.ownerDocument!.createElement("i"));
+          root.append(inner);
+        }
+      },
+    );
+    const r = await resumed("<x-vanilla></x-vanilla>", { tables: tablesFor("ek-vw") });
+    expect(r.errors).toEqual([]);
+    expect(scriptsOf(r.html)).toEqual([{ v: 1, c: 0, s: fnv1a("i"), u: 1, p: [] }]);
+  });
+
+  it("is given by the page, not by the host whose slot it was moved into", async () => {
+    customElements.define(
+      "ek-lay",
+      class extends HTMLElement {
+        connectedCallback() {
+          const slots = new LightSlots(this as never);
+          render(html`<div><h1>${"title"}</h1><slot></slot></div>`, this as never, { host: this });
+          slots.fill();
+        }
+      },
+    );
+    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-pw");
+    const r = await resumed("<ek-lay><ek-pw><i>g</i></ek-pw></ek-lay>", { tables: tablesFor("ek-lay", "ek-pw") });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual(["<ek-pw> is not resumable: a ref binding"]);
+    const scripts = scriptsOf(r.html);
+    expect(scripts.find((one) => one.c === 1)).toMatchObject({ u: 1 });
+    expect(scripts.find((one) => one.c === 0)!.u).toBeUndefined();
+    expect(scripts.find((one) => one.c === 0)!.s).not.toBe(-1);
+  });
+
+  it("keeps a host's own drawing when only the page gave content to a host inside what it was given", async () => {
+    wrap(() => html`<p>own ${"x"}</p>`, "ek-ok3");
+    wrap(() => html`<p ref=${createRef()}>inner</p>`, "ek-in3");
+    const r = await resumed("<ek-ok3><ek-in3><i>g</i></ek-in3></ek-ok3>", { tables: tablesFor("ek-ok3", "ek-in3") });
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual(["<ek-in3> is not resumable: a ref binding"]);
+    const scripts = scriptsOf(r.html);
+    expect(scripts.find((one) => one.c === 1)).toMatchObject({ u: 1, p: [] });
+    const outer = scripts.find((one) => one.c === 0);
+    expect(outer.u).toBeUndefined();
+    expect(outer.s).not.toBe(-1);
+    expect(body(r.html)).toContain("<p>own x</p>");
   });
 
   const around = (tag: string, draw: (el: HTMLElement) => unknown) => {
@@ -390,7 +473,12 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     });
     const r = await resumed("<ek-pl></ek-pl>", { tables: tablesFor("ek-pl", "ek-wl") });
     expect(r.errors).toEqual([]);
-    expect(scriptsOf(r.html).find((one) => one.c === 1)).toEqual({ v: 1, c: 1, s: -1, p: [] });
+    // Both are drawn again in the browser, the parent as the one that drew the content: nothing of it is left to wipe unseen.
+    expect(scriptsOf(r.html)).toEqual([
+      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: 0, s: -1, p: [] },
+    ]);
+    expect(r.warnings).toContain("<ek-pl> is not resumable: its template gives content to <ek-wl>, which the browser draws again");
   });
 
   it("is cleared as before when its parent switched a branch in what it was given after it connected", async () => {
@@ -403,7 +491,11 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     });
     const r = await resumed("<ek-pb></ek-pb>", { tables: tablesFor("ek-pb", "ek-wb") }, {});
     expect(r.errors).toEqual([]);
-    expect(scriptsOf(r.html).find((one) => one.c === 1)).toEqual({ v: 1, c: 1, s: -1, p: [] });
+    expect(scriptsOf(r.html)).toEqual([
+      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: 0, s: -1, p: [] },
+    ]);
+    expect(r.warnings).toContain("<ek-pb> is not resumable: its template gives content to <ek-wb>, which the browser draws again");
   });
 
   it("leaves a parent whose part is a direct child of such a host to be drawn again, since the host's own drawing moves what it counts", async () => {
@@ -411,10 +503,23 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     define("ek-pa", () => html`<ek-wa>Hi ${"Ada"}</ek-wa>`);
     const r = await resumed("<ek-pa></ek-pa>", { tables: tablesFor("ek-pa", "ek-wa") });
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toContain("<ek-pa> is not resumable: it draws a host that the browser draws again with content in it");
-    const scripts = scriptsOf(r.html);
-    expect(scripts.find((one) => one.c === 1)).toMatchObject({ u: 1, p: [] });
-    expect(scripts.find((one) => one.c === 0)).toEqual({ v: 1, c: 0, s: -1, p: [] });
+    expect(r.warnings).toContain("<ek-pa> is not resumable: its template gives content to <ek-wa>, which the browser draws again");
+    expect(scriptsOf(r.html)).toEqual([
+      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: 0, s: -1, p: [] },
+    ]);
+  });
+
+  it("puts back a host given by the page inside another that is put back, whose own drawing is gone by then", async () => {
+    wrap(() => html`<p ref=${createRef()}>outer</p>`, "ek-pb1");
+    wrap(() => html`<p ref=${createRef()}>inner</p>`, "ek-pb2");
+    const r = await resumed("<ek-pb1><ek-pb2><i>g</i></ek-pb2></ek-pb1>", { tables: tablesFor("ek-pb1", "ek-pb2") });
+    expect(r.errors).toEqual([]);
+    expect(scriptsOf(r.html)).toEqual([
+      { v: 1, c: 1, s: fnv1a("i"), u: 1, p: [] },
+      { v: 1, c: 0, s: fnv1a("ek-pb2"), u: 1, p: [] },
+    ]);
+    expect(body(r.html)).not.toContain("outer");
   });
 
   it("is put back too when its own drawing is one part of its own (no range of markers to leave out)", async () => {

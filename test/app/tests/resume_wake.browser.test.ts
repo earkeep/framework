@@ -321,6 +321,21 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     expect(prevented).toBe(true);
   });
 
+  it("21. a host whose adoption fails draws again at once, and the hosts it takes with it are not waited for", async () => {
+    const page = await parsing({ entry });
+    // The server's drawing is not what the element draws (a <span>, not a <p>), and holds a host that never takes over its own.
+    await page.write(
+      `<ek-hello><span>x</span>${withButton("ek-inert", 9)}${script({ v: 7, c: 0, s: fnv1a("span,ek-inert"), p: [] })}</ek-hello>`,
+    );
+    await page.close();
+    const inert = page.doc.querySelector("ek-inert")!;
+    page.doc.querySelector("button")!.click();
+    await until(() => page.doc.querySelector("ek-hello p") !== null, "the host drew itself again");
+    // Not after the patience (400 ms in the test page): the mismatch took the inner host off the page, and released what waited for it.
+    expect(page.registry.has(inert)).toBe(false);
+    expect(inert.isConnected).toBe(false);
+  });
+
   it("16. a script of another type that names earkeep is no host script", async () => {
     const page = await parsing({ entry });
     await page.write(`<div id="d"><script type="text/x-earkeep-template">{"a":1}</script></div>`);

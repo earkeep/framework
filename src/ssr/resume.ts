@@ -172,12 +172,6 @@ function elementsOf(nodes: Node[]): Element[] {
   return real.filter((n): n is Element => n instanceof Element);
 }
 
-/** Whether a host put back to what it was given is somewhere in what `host` drew (its shadow root and light children, hosts' drawings included). */
-function drawsPutBack(host: Element, putBack: Set<Element>): boolean {
-  const roots = [shadowOf(host), host];
-  return roots.some((root) => root && root.children.some((child) => putBack.has(child) || drawsPutBack(child, putBack)));
-}
-
 function textPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): PartScript {
   const node = part.textNode!;
   let first: Node = node;
@@ -339,19 +333,30 @@ const shadowView = (el: Element): ShadowView | null => {
   return root ? { styles: root.adoptedStyleSheets.length, kids: kidsOf(root) } : null;
 };
 
-/**
- * What a light-DOM host was given before it first drew (the nodes of its parent's template, in the order they were), when that
- * was something and is still all there: a node of it gone, or a child that is neither its own drawing nor in the list (the
- * parent drew in it since), and the list is not what a fresh element would have; the host is then cleared as any stale host.
- */
+/** What a light-DOM host was given before it first drew (the nodes its parent's template or the page put in it, in order), if it was given something. */
 function givenNodes(host: Element): Node[] {
   if (shadowOf(host)) return [];
   const nodes = (givenOf(host) ?? []) as Node[];
-  if (!nodes.some((n) => !(n instanceof Text && n.data.trim() === ""))) return [];
-  if (nodes.some((n) => n.parentNode !== host)) return [];
-  const root = partRoots<ChildLike>().get(host)!;
-  const own = new Set<Node | null>([root.start, root.end, ...rangeOf(root).nodes]);
-  return [...host.childNodes].every((child) => own.has(child) || nodes.includes(child)) ? nodes : [];
+  return nodes.some((n) => !(n instanceof Text && n.data.trim() === "")) ? nodes : [];
+}
+
+/**
+ * The host whose template drew `host`: the nearest above it that holds it in its own drawing (a shadow root's content, or what
+ * lies between a light host's markers, less what that host was itself given), if any. A shadow root of an element that drew
+ * nothing of ours, or a node a host was given, is passed: whoever drew those is further up.
+ */
+function drawnBy(host: Element, putBack: Set<Element>): Element | null {
+  const way: Node[] = [host];
+  for (let node: Node = host, parent = node.parentNode; parent; node = parent, parent = node.parentNode) {
+    way.push(parent);
+    if (parent instanceof ShadowRoot) return partRoots().has(parent) ? parent.host : drawnBy(parent.host, putBack);
+    const root = parent instanceof Element && !putBack.has(parent) ? partRoots<ChildLike>().get(parent) : undefined;
+    // What the host was given may sit deeper in its own drawing (in a slot): any node on the way that it was given is not its own.
+    const given = root ? ((givenOf(parent) ?? []) as Node[]) : [];
+    if (root && [root.start, root.end, ...rangeOf(root).nodes].includes(node as Comment) && !way.some((n) => given.includes(n)))
+      return parent as Element;
+  }
+  return null;
 }
 
 /** Make the document resumable: no markers, and a script on each host the writer can describe. */
@@ -365,6 +370,8 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const reasons = new Map<Element, string>();
   // The light-DOM hosts that are not described and were given children: put back as a fresh element has them (below).
   const putBack = new Set<Element>();
+  // The hosts that gave content to one that is drawn again: they are drawn again too (the host that got it, by the one that gave).
+  const gives = new Map<Element, Element>();
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
@@ -377,9 +384,8 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
       try {
         if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
         if (c < 0) throw new Unsupported("its tag is not in the tag table");
-        // Its template put content in a host the browser draws again: that host's own drawing comes between what the template
-        // expects, when the host has drawn before this one wakes, and the adoption would not match (SSR-26).
-        if (drawsPutBack(host, putBack)) throw new Unsupported("it draws a host that the browser draws again with content in it");
+        const gave = gives.get(host);
+        if (gave) throw new Unsupported(`its template gives content to <${gave.localName}>, which the browser draws again`);
         const o = (options.overlaysOf ?? overlayChain)(host).map((path) => {
           const index = tables.indexOf("overlays", path);
           if (index === undefined) throw new Unsupported(`the overlay ${path} is not in the overlay table`);
@@ -393,15 +399,24 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
         found.push({ host, c });
       }
     }
-    // A light-DOM host the browser draws again must not wipe what it was given (children of its parent's template, whose
-    // parts the parent's script addresses): it is sent as a fresh element has its children, only those, and draws its own.
-    // That moves nodes the other hosts' paths run through, so they are described again.
-    const again = found.filter((one) => !("p" in one) && !one.given && givenNodes(one.host).length);
-    if (!again.length) break;
-    for (const { host } of again) {
-      host.replaceChildren(...givenNodes(host));
-      putBack.add(host);
+    // A light-DOM host the browser draws again must not wipe what it was given (SSR-26). When a host's template gave it the
+    // content, that host is drawn again too, in the browser, and its content with it; and so on upward, one host at a time.
+    // Content the page gave it is kept: the host is sent as a fresh element has its children, only those, which moves nodes
+    // the other hosts' paths run through, so the hosts are described again.
+    let changed = false;
+    for (const one of found) {
+      if ("p" in one || one.given || !givenNodes(one.host).length) continue;
+      const from = drawnBy(one.host, putBack);
+      if (!from) {
+        one.host.replaceChildren(...givenNodes(one.host));
+        putBack.add(one.host);
+        changed = true;
+      } else if (!gives.has(from) && "p" in found.find((f) => f.host === from)!) {
+        gives.set(from, one.host);
+        changed = true;
+      }
     }
+    if (!changed) break;
   }
   const skipped = found.flatMap(({ host }) => reasons.get(host) ?? []);
   removeMarkers(doc);
