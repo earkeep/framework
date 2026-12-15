@@ -7,7 +7,7 @@ void GlobalKeys;
 describe("document and window events bound in a template", () => {
   afterEach(() => document.body.replaceChildren());
 
-  it("hears the document's and the window's events while the part is drawn", async () => {
+  it("hears the document's and the window's events while the part is drawn (TPL-25)", async () => {
     const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
@@ -16,7 +16,7 @@ describe("document and window events bound in a template", () => {
     expect(el.resizes).toBe(1);
   });
 
-  it("stops hearing them when the part is no longer drawn", async () => {
+  it("stops hearing them when the part is no longer drawn (TPL-9)", async () => {
     const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     el.listening = false;
@@ -27,7 +27,7 @@ describe("document and window events bound in a template", () => {
     expect(el.resizes).toBe(0);
   });
 
-  it("stops hearing them when the element leaves the page, and not while it is moved", async () => {
+  it("stops hearing them when the element leaves the page, and not while it is moved (TPL-9)", async () => {
     const el = mount<GlobalKeys & GlobalKeysProps & HTMLElement>("x-global-keys");
     await settle();
     // Moved within the page: still listening.

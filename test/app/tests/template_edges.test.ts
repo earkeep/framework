@@ -281,7 +281,7 @@ describe("hydration mismatches", () => {
 });
 
 describe("whitespace", () => {
-  it("drops indentation between table rows", () => {
+  it("drops indentation between table rows (TPL-5)", () => {
     const el = box();
     render(
       html`<table>

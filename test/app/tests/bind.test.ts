@@ -38,7 +38,7 @@ function drawn(over: Partial<BindHostViewModel> = {}) {
 }
 
 describe("a text field", () => {
-  it("shows the model, and the model follows what is typed", async () => {
+  it("shows the model, and the model follows what is typed (TPL-28)", async () => {
     const { vm, $, type } = drawn({ text: "hello" });
     await settle();
     expect($<HTMLInputElement>("text").value).toBe("hello");
@@ -231,7 +231,7 @@ describe("details and a custom element", () => {
     expect(vm.open).toBe(false);
   });
 
-  it("binds the value prop and the input event of an element, by its detail", async () => {
+  it("binds the value prop and the input event of an element, by its detail (TPL-29)", async () => {
     const { vm, $, el } = drawn({ name: "ann" });
     await settle();
     expect(($<HTMLElement>("field") as unknown as { value: string }).value).toBe("ann");
@@ -268,7 +268,7 @@ describe("a select whose options arrive later", () => {
 });
 
 describe("an element with a shadow root", () => {
-  it("takes only the input event the element sends, not the native one that crosses its boundary", async () => {
+  it("takes only the input event the element sends, not the native one that crosses its boundary (TPL-29)", async () => {
     const { vm, $ } = drawn({ nick: "ann" });
     await settle();
     const host = $<HTMLElement>("shadow");

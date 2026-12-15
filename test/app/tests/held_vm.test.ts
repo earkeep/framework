@@ -5,7 +5,7 @@ import { captureErrors, render, mount, settle } from "./helpers";
 void PropsOnly;
 
 describe("the ViewModel and props a view element holds for its methods", () => {
-  it("reach a method passed by path through this.vm and this.props", async () => {
+  it("reach a method passed by path through this.vm and this.props (VW-14)", async () => {
     const vm = { name: "a", rename: (name: string) => void (vm.name = name) };
     const el = render(HeldView, vm, { suffix: "!" });
     await settle();
@@ -13,7 +13,7 @@ describe("the ViewModel and props a view element holds for its methods", () => {
     expect(vm.name).toBe("a:click!");
   });
 
-  it("see the props as they are now", async () => {
+  it("see the props as they are now (VW-14, EL-15)", async () => {
     const vm = { name: "a", rename: (name: string) => void (vm.name = name) };
     const el = render(HeldView, vm, { suffix: "!" }) as HTMLElement & { suffix: string };
     await settle();
@@ -54,7 +54,7 @@ describe("the ViewModel and props a view element holds for its methods", () => {
     loose.remove();
   });
 
-  it("give a ui element its props", async () => {
+  it("give a ui element its props (EL-15)", async () => {
     const el = mount<PropsOnly & { label: string }>((PropsOnly as unknown as { tag: string }).tag, (e) => (e.label = "hi"));
     await settle();
     (el.querySelector(".go") as HTMLElement).click();

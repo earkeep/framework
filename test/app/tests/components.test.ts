@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 
 describe("tag names and registration", () => {
-  it("derives tags from class names, with the prefix", () => {
+  it("derives tags from class names, with the prefix (EL-6)", () => {
     expect(customElements.get("x-todo-list")).toBe(TodoList);
     expect(customElements.get("x-tag-chip")).toBe(TagChip);
     expect(customElements.get("x-todo-list-compact")).toBe(TodoListCompact);
@@ -57,7 +57,7 @@ describe("tag names and registration", () => {
 });
 
 describe("UI elements", () => {
-  it("maps string, number and boolean attributes to props", () => {
+  it("maps string, number and boolean attributes to props (EL-2)", () => {
     document.body.innerHTML = `<x-profile-card name="Ada" age="36" verified display-name="Countess"></x-profile-card>`;
     const card = document.body.firstElementChild!;
     expect(text(card, ".name")).toBe("Countess");
@@ -65,12 +65,12 @@ describe("UI elements", () => {
     expect(card.querySelector(".verified")).not.toBeNull();
   });
 
-  it("renders once on connect, after all attributes are present", () => {
+  it("renders once on connect, after all attributes are present (EL-4)", () => {
     document.body.innerHTML = `<x-profile-card name="Ada" age="36" verified></x-profile-card>`;
     expect(profileCardRenders.count).toBe(1);
   });
 
-  it("re-renders when an attribute changes or is removed", async () => {
+  it("re-renders when an attribute changes or is removed (EL-2)", async () => {
     document.body.innerHTML = `<x-profile-card name="Ada" age="36" verified></x-profile-card>`;
     const card = document.body.firstElementChild!;
     card.setAttribute("age", "37");
@@ -83,7 +83,7 @@ describe("UI elements", () => {
     expect(text(card, ".age")).toBe("unknown");
   });
 
-  it("has a property for every prop, including objects and arrays", async () => {
+  it("has a property for every prop, including objects and arrays (EL-1)", async () => {
     const card = mount<HTMLElement & { name: string; tags: string[]; age?: number }>("x-profile-card", (el) => {
       el.name = "Grace";
       el.tags = ["navy", "cobol"];
@@ -97,7 +97,7 @@ describe("UI elements", () => {
     expect(text(card, ".age")).toBe("number:85");
   });
 
-  it("batches several prop changes into one render", async () => {
+  it("batches several prop changes into one render (RX-9)", async () => {
     const card = mount<HTMLElement & { name: string; age?: number }>("x-profile-card", (el) => (el.name = "A"));
     card.name = "B";
     card.age = 1;
@@ -115,7 +115,7 @@ describe("UI elements", () => {
 
   // happy-dom does not upgrade an element made before its definition.
   it.skipIf(navigator.userAgent.includes("HappyDOM"))(
-    "keeps accessors set before the element's module loaded, in the order set",
+    "keeps accessors set before the element's module loaded, in the order set (EL-3, SSR-16)",
     async () => {
       // A tag of its own, defined only after the host has set it up, as an
       // element whose module comes in late (a lazy template's) is.
@@ -142,7 +142,7 @@ describe("UI elements", () => {
     expect(removed).toEqual(["x-tag-chip"]);
   });
 
-  it("can keep local state in the element", async () => {
+  it("can keep local state in the element (EL-5)", async () => {
     document.body.innerHTML = `<x-disclosure summary="More"></x-disclosure>`;
     const el = document.body.firstElementChild!;
     const toggles: boolean[] = [];
@@ -157,14 +157,14 @@ describe("UI elements", () => {
     expect(toggles).toEqual([true, false]);
   });
 
-  it("renders into light DOM by default", () => {
+  it("renders into light DOM by default (EL-8)", () => {
     document.body.innerHTML = `<x-tag-chip label="a"></x-tag-chip>`;
     const chip = document.body.firstElementChild!;
     expect(chip.shadowRoot).toBeNull();
     expect(text(chip, ".tag")).toBe("a");
   });
 
-  it("renders into a shadow root with adopted styles when static shadow is set", () => {
+  it("renders into a shadow root with adopted styles when static shadow is set (SL-8)", () => {
     document.body.innerHTML = `<x-shadow-badge text="new"></x-shadow-badge>`;
     const badge = document.body.firstElementChild!;
     expect(badge.shadowRoot).not.toBeNull();
@@ -185,7 +185,7 @@ describe("UI elements", () => {
 });
 
 describe("view elements", () => {
-  it("gets its ViewModel from the container above it and re-renders on change", async () => {
+  it("gets its ViewModel from the container above it and re-renders on change (VW-1, VW-4)", async () => {
     const root = mountRoot();
     const panel = mount("x-counter-panel", undefined, root);
     expect(text(panel, ".count")).toBe("0");
@@ -196,13 +196,20 @@ describe("view elements", () => {
     expect(text(panel, ".doubled")).toBe("4");
   });
 
-  it("gets the same ViewModel back when it is remounted", async () => {
+  it("gets the same ViewModel back when it is remounted (VW-5)", async () => {
     const root = mountRoot();
     const panel = mount("x-counter-panel", undefined, root);
+    const token = "@earkeep/framework/test/app/src/components/counter_panel#CounterPanelViewModel" as never;
+    const first = new InjectEvent<object>(token, panel);
+    panel.dispatchEvent(first);
     panel.querySelector("button")!.click();
     panel.remove();
     await settle();
     const again = mount("x-counter-panel", undefined, root);
+    const second = new InjectEvent<object>(token, again);
+    again.dispatchEvent(second);
+    expect(second.instance).toBeDefined();
+    expect(second.instance).toBe(first.instance);
     expect(text(again, ".count")).toBe("1");
   });
 
@@ -223,14 +230,14 @@ describe("view elements", () => {
     expect(text(b, ".count")).toBe("0");
   });
 
-  it("resolves across shadow roots, because InjectEvent is composed", () => {
+  it("resolves across shadow roots, because InjectEvent is composed (SL-9)", () => {
     const root = mountRoot();
     const frame = mount("x-shadow-frame", undefined, root);
     expect(text(frame.shadowRoot!, "h2")).toBe("Framed");
     expect(text(frame.shadowRoot!.querySelector("x-counter-panel"), ".count")).toBe("0");
   });
 
-  it("handles a click inside a shadow root once", async () => {
+  it("handles a click inside a shadow root once (SL-9)", async () => {
     const root = mountRoot();
     const frame = mount("x-shadow-frame", undefined, root);
     const panel = frame.shadowRoot!.querySelector("x-counter-panel")!;
@@ -239,7 +246,7 @@ describe("view elements", () => {
     expect(text(panel, ".count")).toBe("1");
   });
 
-  it("uses its props in render, and a ViewModel created for it from its props", async () => {
+  it("uses its props in render, and a ViewModel created for it from its props (VW-3)", async () => {
     const root = mountRoot();
     root.innerHTML = `<x-page-heading heading="Hello" level="2"></x-page-heading><x-page-heading heading="World"></x-page-heading>`;
     const [first, second] = root.querySelectorAll("x-page-heading");
@@ -254,7 +261,7 @@ describe("view elements", () => {
     expect(text(second, "p")).toBe("about world");
   });
 
-  it("calls connected() when the first element using a ViewModel connects, disconnected() after the last", async () => {
+  it("calls connected() when the first element using a ViewModel connects, disconnected() after the last (LC-12)", async () => {
     const root = mountRoot();
     const a = mount("x-presence-badge", undefined, root);
     const b = mount("x-presence-badge", undefined, root);
@@ -288,9 +295,10 @@ describe("view elements", () => {
     expect(errors.map((e) => (e as Error).message)).toEqual(["abort listener failed"]);
   });
 
-  it("fails to connect, naming the element, when nothing provides its ViewModel", () => {
+  it("fails to connect, naming the element, when nothing provides its ViewModel (VW-2)", () => {
     const errors = captureErrors(() => mount("x-counter-panel"));
     expect(String(errors[0])).toMatch(/x-counter-panel/);
+    expect(String(errors[0])).toMatch(/CounterPanelViewModel/);
   });
 
   it("can be rendered with a mock ViewModel", async () => {
@@ -311,7 +319,7 @@ describe("view elements", () => {
     expect(vm.count).toBe(6);
   });
 
-  it("updates a view once for several changes made together", async () => {
+  it("updates a view once for several changes made together (RX-9)", async () => {
     const vm = { count: 0, doubled: 0, increment() {} };
     const panel = render(CounterPanel, vm);
     const updates: MutationRecord[] = [];
@@ -327,7 +335,7 @@ describe("view elements", () => {
     expect(updates).toHaveLength(1);
   });
 
-  it("applies what an event handler changed before the event ends", () => {
+  it("applies what an event handler changed before the event ends (TPL-8)", () => {
     const root = mountRoot();
     const panel = mount("x-counter-panel", undefined, root);
     panel.querySelector("button")!.click();
@@ -347,7 +355,7 @@ describe("view elements", () => {
 });
 
 describe("InjectEvent", () => {
-  it("is a synchronous, bubbling, composed event answered by the nearest container", () => {
+  it("is a synchronous, bubbling, composed event answered by the nearest container (DI-13)", () => {
     const root = mountRoot();
     const probe = mount("div", undefined, root);
     const event = new InjectEvent<{ count: number }>(

@@ -13,7 +13,7 @@ const button = (el: Element, name: string) => el.querySelector<HTMLButtonElement
 describe("declared events", () => {
   afterEach(() => document.body.replaceChildren());
 
-  it("emit sends a CustomEvent that bubbles, can be cancelled and crosses shadow roots", () => {
+  it("emit sends a CustomEvent that bubbles, can be cancelled and crosses shadow roots (EL-12)", () => {
     const el = mount<Picker>("x-declared-picker");
     const seen: string[] = [];
     document.body.addEventListener("back", () => seen.push("body"));
@@ -23,7 +23,7 @@ describe("declared events", () => {
     expect(seen).toEqual(["body", "body"]);
   });
 
-  it("emit takes its flags from the third argument, over the defaults", () => {
+  it("emit takes its flags from the third argument, over the defaults (EL-12)", () => {
     const el = mount<Picker>("x-declared-picker");
     const flags: boolean[][] = [];
     el.addEventListener("back", (e) => flags.push([e.bubbles, e.cancelable, e.composed]));
@@ -46,7 +46,7 @@ describe("declared events", () => {
     expect(details).toEqual([null]);
   });
 
-  it("emits is a listener that sends the event with its detail", async () => {
+  it("emits is a listener that sends the event with its detail (EL-13)", async () => {
     const el = mount<Picker>("x-declared-picker");
     const heard: unknown[] = [];
     document.body.addEventListener("pick", (e) => heard.push((e as CustomEvent).detail));
@@ -54,7 +54,7 @@ describe("declared events", () => {
     expect(heard).toEqual(["x"]);
   });
 
-  it("emits keeps its one listener over renders, and calls the newest", async () => {
+  it("emits keeps its one listener over renders, and calls the newest (EL-13)", async () => {
     const el = mount<Picker>("x-declared-picker", (e) => (e.label = "a"));
     await settle();
     let count = 0;

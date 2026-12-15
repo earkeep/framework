@@ -29,7 +29,7 @@ function view() {
 }
 
 describe("a method passed as an event handler in a compiled template", () => {
-  it("is called with the object it was read from as this", () => {
+  it("is called with the object it was read from as this (TPL-21)", () => {
     const { el, log } = view();
     click(el, "own");
     click(el, "vm");
@@ -38,7 +38,7 @@ describe("a method passed as an event handler in a compiled template", () => {
     expect(log).toEqual(["vm:click"]);
   });
 
-  it("follows a path with ?. and [key], and does nothing when the method or its object is missing", () => {
+  it("follows a path with ?. and [key], and does nothing when the method or its object is missing (TPL-21)", () => {
     const { el, vm, log } = view();
     click(el, "optional");
     click(el, "keyed");
@@ -62,7 +62,7 @@ describe("a method passed as an event handler in a compiled template", () => {
     expect(log).toEqual(["nested:click", "nested:click"]);
   });
 
-  it("reads the method when the event comes, so one replaced since the render is the one called", () => {
+  it("reads the method when the event comes, so one replaced since the render is the one called (TPL-21)", () => {
     const { el, vm, log } = view();
     vm.keyed.save = function (this: unknown) {
       log.push("replaced");

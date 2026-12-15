@@ -25,7 +25,7 @@ function early(tag: string, setup: (el: El) => void) {
 describe("a declared prop the class has its own accessor for", () => {
   // happy-dom does not upgrade an element made before its definition.
   it.skipIf(navigator.userAgent.includes("HappyDOM"))(
-    "sets a value held on the element before the upgrade through the accessor",
+    "sets a value held on the element before the upgrade through the accessor (EL-3, SSR-16)",
     async () => {
       const el = early("x-accessor-prop-a", (e) => {
         e.value = "b";
@@ -62,23 +62,26 @@ describe("a declared prop the class has its own accessor for", () => {
   );
 
   // happy-dom does not upgrade an element made before its definition.
-  it.skipIf(navigator.userAgent.includes("HappyDOM"))("lets a value set after the upgrade win over the one set before it", async () => {
-    const el = document.createElement("x-accessor-prop-c") as El;
-    el.value = "old";
-    el.plain = "kept";
-    customElements.define("x-accessor-prop-c", class extends AccessorProp {});
-    customElements.upgrade(el);
-    // Read as it was set, until the element connects.
-    expect(el.value).toBe("old");
-    el.value = "new";
-    expect(el.setCalls).toEqual(["new"]);
-    expect(el.value).toBe("NEW");
-    document.body.append(el);
-    await flush();
-    expect(el.setCalls).toEqual(["new"]);
-    expect(el.value).toBe("NEW");
-    expect(text(el, ".plain")).toBe("kept");
-  });
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))(
+    "lets a value set after the upgrade win over the one set before it (EL-3)",
+    async () => {
+      const el = document.createElement("x-accessor-prop-c") as El;
+      el.value = "old";
+      el.plain = "kept";
+      customElements.define("x-accessor-prop-c", class extends AccessorProp {});
+      customElements.upgrade(el);
+      // Read as it was set, until the element connects.
+      expect(el.value).toBe("old");
+      el.value = "new";
+      expect(el.setCalls).toEqual(["new"]);
+      expect(el.value).toBe("NEW");
+      document.body.append(el);
+      await flush();
+      expect(el.setCalls).toEqual(["new"]);
+      expect(el.value).toBe("NEW");
+      expect(text(el, ".plain")).toBe("kept");
+    },
+  );
 
   // happy-dom does not upgrade an element made before its definition.
   it.skipIf(navigator.userAgent.includes("HappyDOM"))(

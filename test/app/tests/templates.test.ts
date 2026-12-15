@@ -26,7 +26,7 @@ function show<S extends object>(state: S, template: (s: S) => Template) {
 }
 
 describe("text", () => {
-  it("renders values as escaped text", () => {
+  it("renders values as escaped text (TPL-1)", () => {
     const { el } = show({ value: "<b>bold</b> & co" }, (s) => html`<p>${s.value}</p>`);
     expect(el.querySelector("b")).toBeNull();
     expect(text(el, "p")).toBe("<b>bold</b> & co");
@@ -37,7 +37,7 @@ describe("text", () => {
     expect(text(el, "p")).toBe("0 items for Ada!");
   });
 
-  it("renders nothing for null, undefined and false", () => {
+  it("renders nothing for null, undefined and false (TPL-2)", () => {
     const { el } = show({}, () => html`<p>[${null}][${undefined}][${false}]</p>`);
     expect(text(el, "p")).toBe("[][][]");
   });
@@ -62,7 +62,7 @@ describe("text", () => {
     expect([...el.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["x", "y"]);
   });
 
-  it("swaps one template for another", async () => {
+  it("swaps one template for another (TPL-10)", async () => {
     const { el, vm } = show({ on: false }, (s) => (s.on ? html`<b>on</b>` : html`<i>off</i>`));
     expect(el.querySelector("i")).not.toBeNull();
     vm.on = true;
@@ -71,7 +71,7 @@ describe("text", () => {
     expect(text(el, "b")).toBe("on");
   });
 
-  it("supports an early return of a different template from render", async () => {
+  it("supports an early return of a different template from render (TPL-18)", async () => {
     const { el, vm } = show({ loading: true, n: 1 }, (s) => {
       if (s.loading) return html`<p class="loading">Loading…</p>`;
       return html`<p class="done">${s.n}</p>`;
@@ -91,7 +91,7 @@ describe("text", () => {
 });
 
 describe("attributes and properties", () => {
-  it("sets, updates and removes an attribute", async () => {
+  it("sets, updates and removes an attribute (TPL-2)", async () => {
     const { el, vm } = show({ title: "a" as string | null }, (s) => html`<p title=${s.title}></p>`);
     const p = el.querySelector("p")!;
     expect(p.getAttribute("title")).toBe("a");
@@ -111,7 +111,7 @@ describe("attributes and properties", () => {
     expect(el.querySelector("p")!.className).toBe("static x mid-z");
   });
 
-  it("sets a property with .prop, including objects", () => {
+  it("sets a property with .prop, including objects (TPL-25)", () => {
     const data = { deep: [1, 2] };
     const { el } = show({}, () => html`<div .data=${data} .hidden=${true}></div>`);
     const div = el.querySelector("div") as HTMLDivElement & { data: unknown };
@@ -120,7 +120,7 @@ describe("attributes and properties", () => {
     expect(div.hasAttribute(".data")).toBe(false);
   });
 
-  it("toggles a boolean attribute with ?attr", async () => {
+  it("toggles a boolean attribute with ?attr (TPL-25)", async () => {
     const { el, vm } = show({ off: true }, (s) => html`<button ?disabled=${s.off}>Go</button>`);
     const button = el.querySelector("button")!;
     expect(button.hasAttribute("disabled")).toBe(true);
@@ -138,7 +138,7 @@ describe("events", () => {
     expect(calls).toEqual(["click"]);
   });
 
-  it("passes the element as currentTarget and the host as this, and stopPropagation() stops outer handlers", async () => {
+  it("passes the element as currentTarget and the host as this, and stopPropagation() stops outer handlers (TPL-6)", async () => {
     const calls: string[] = [];
     const { el, vm } = show(
       { stop: false },
@@ -162,7 +162,7 @@ describe("events", () => {
     expect(calls).toEqual(["inner:button"]);
   });
 
-  it("adds a listener with @event and calls the latest handler", async () => {
+  it("adds a listener with @event and calls the latest handler (TPL-25)", async () => {
     const calls: string[] = [];
     const { el, vm } = show({ label: "first" }, (s) => html`<button @click=${(e: Event) => calls.push(`${s.label}:${e.type}`)}>x</button>`);
     const button = el.querySelector("button")!;
@@ -196,7 +196,7 @@ describe("refs", () => {
     expect(ref.value).toBeNull();
   });
 
-  it("calls a callback ref with the element and with null when it goes away", async () => {
+  it("calls a callback ref with the element and with null when it goes away (TPL-16)", async () => {
     const seen: (Element | null)[] = [];
     const callback = (e: Element | null) => seen.push(e);
     const { el, vm } = show({ shown: true }, (s) => html`${s.shown ? html`<canvas ref=${callback}></canvas>` : null}`);
@@ -206,7 +206,7 @@ describe("refs", () => {
     expect(seen).toEqual([canvas, null]);
   });
 
-  it("never writes ref to the DOM", () => {
+  it("never writes ref to the DOM (TPL-4)", () => {
     const ref = createRef();
     const { el } = show({}, () => html`<div ref=${ref}></div>`);
     expect(el.querySelector("div")!.hasAttribute("ref")).toBe(false);
@@ -214,7 +214,7 @@ describe("refs", () => {
 });
 
 describe("form state", () => {
-  it("compares .value with the live DOM, so typing is not overwritten", async () => {
+  it("compares .value with the live DOM, so typing is not overwritten (TPL-3)", async () => {
     const { el, vm } = show(
       { draft: "", other: 0 },
       (s) => html`
@@ -253,7 +253,7 @@ describe("form state", () => {
     expect(input.value).toBe("");
   });
 
-  it("compares .checked with the live DOM", async () => {
+  it("compares .checked with the live DOM (TPL-3)", async () => {
     const { el, vm } = show({ done: false, n: 0 }, (s) => html`<input type="checkbox" .checked=${s.done}><b>${s.n}</b>`);
     const box = el.querySelector("input")!;
     box.checked = true; // the user clicked, the model did not change
@@ -269,7 +269,7 @@ describe("form state", () => {
 describe("repeat", () => {
   const item = (id: number, label = String(id)) => ({ id, label });
 
-  it("keeps each item's DOM by key when the list is reordered", async () => {
+  it("keeps each item's DOM by key when the list is reordered (TPL-11)", async () => {
     const { el, vm } = show(
       { items: [item(1), item(2), item(3)] },
       (s) => html`
@@ -285,7 +285,9 @@ describe("repeat", () => {
     await flush();
     const after = [...el.querySelectorAll("li")];
     expect(after.map((li) => li.textContent)).toEqual(["3", "2", "1"]);
-    expect(after).toEqual([c, b, a]);
+    expect(after[0]).toBe(c);
+    expect(after[1]).toBe(b);
+    expect(after[2]).toBe(a);
   });
 
   it("adds new keys, removes missing ones and updates matched items in place", async () => {
@@ -342,7 +344,7 @@ describe("repeat", () => {
     expect(text(el, "p")).toBe("end");
   });
 
-  it("keeps an element's DOM when an item is moved to the middle", async () => {
+  it("keeps an element's DOM when an item is moved to the middle (TPL-11)", async () => {
     const { el, vm } = show(
       { items: [1, 2, 3, 4, 5] },
       (s) =>
@@ -361,7 +363,7 @@ describe("repeat", () => {
     expect(ps[2]).toBe(five);
   });
 
-  it("re-renders only the item whose data changed, not the parent or the other items", async () => {
+  it("re-renders only the item whose data changed, not the parent or the other items (TPL-12)", async () => {
     const counts = { items: 0 };
     const { el, vm, stats } = show(
       { items: [item(1), item(2), item(3)] },
@@ -384,7 +386,7 @@ describe("repeat", () => {
     expect(counts.items).toBe(1);
   });
 
-  it("re-renders every item when the parent re-renders, so captured values stay current", async () => {
+  it("re-renders every item when the parent re-renders, so captured values stay current (TPL-13)", async () => {
     const { el, vm } = show({ items: [item(1), item(2)], selected: 1 }, (s) => {
       const selected = s.selected;
       return html`<ul>${repeat(
@@ -421,7 +423,7 @@ describe("repeat", () => {
     expect(counts.items).toBe(0);
   });
 
-  it("swaps two items by moving only them", async () => {
+  it("swaps two items by moving only them (TPL-11)", async () => {
     const { el, vm } = show(
       { items: [0, 1, 2, 3, 4, 5, 6, 7] },
       (s) =>
@@ -555,7 +557,7 @@ describe("repeat", () => {
     expect(counts.items).toBe(2);
   });
 
-  it("reports duplicate keys", () => {
+  it("reports duplicate keys (TPL-14)", () => {
     const errors = captureErrors(() => {
       show(
         { items: [item(1), item(1)] },
@@ -570,7 +572,7 @@ describe("repeat", () => {
     expect(String(errors[0])).toMatch(/duplicate key/i);
   });
 
-  it("matches plain arrays by position", async () => {
+  it("matches plain arrays by position (TPL-15)", async () => {
     const { el, vm } = show({ items: ["a", "b"] }, (s) => html`${s.items.map((i) => html`<p>${i}</p>`)}`);
     const [first] = el.querySelectorAll("p");
     vm.items.reverse();
@@ -609,7 +611,7 @@ describe("helpers", () => {
     expect(text(el, "p")).toBe("[]");
   });
 
-  it("class takes a string, an array or an object, and keeps up with changes", async () => {
+  it("class takes a string, an array or an object, and keeps up with changes (TPL-20)", async () => {
     const { el, vm } = show(
       { done: false },
       (s) => html`<li class=${["item", s.done && "done", null, ["a", { b: true, c: 0 }], { d: 1 }]}></li>`,
@@ -634,7 +636,7 @@ describe("helpers", () => {
     expect(el.querySelector("li")!.className).toBe("row a b ");
   });
 
-  it("style takes a string or an object: camelCase in kebab case, custom properties kept, empty entries left out", async () => {
+  it("style takes a string or an object: camelCase in kebab case, custom properties kept, empty entries left out (TPL-20)", async () => {
     const { el, vm } = show(
       { w: 10 },
       (s) =>
@@ -679,7 +681,7 @@ describe("helpers", () => {
 });
 
 describe("re-rendering", () => {
-  it("batches several changes into a single render", async () => {
+  it("batches several changes into a single render (RX-9)", async () => {
     const { vm, stats } = show({ a: 1, b: 2 }, (s) => html`${s.a}${s.b}`);
     expect(stats.renders).toBe(1);
     vm.a = 10;
@@ -713,7 +715,7 @@ describe("re-rendering", () => {
     expect(text(el, "p")).toBe("y");
   });
 
-  it("calls rendered(vm) once each render has committed, the DOM up to date, tracking nothing", () => {
+  it("calls rendered(vm) once each render has committed, the DOM up to date, tracking nothing (RX-13)", () => {
     const vm = { text: "a", aside: "!", seen: [] as string[] };
     render(RenderedHost, vm);
     expect(vm.seen).toEqual(["a!"]);
@@ -741,7 +743,7 @@ describe("re-rendering", () => {
     expect(text(el, "button")).toBe("1");
   });
 
-  it("stops re-rendering once the element is removed", async () => {
+  it("stops re-rendering once the element is removed (RX-11)", async () => {
     const spy = vi.fn();
     const { el, vm } = show({ a: 1 }, (s) => {
       spy();
@@ -755,7 +757,7 @@ describe("re-rendering", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("runs a ref's callback once its element is in the page, a template deeper too", async () => {
+  it("runs a ref's callback once its element is in the page, a template deeper too (TPL-16)", async () => {
     const el = mount<RefConnected & RefConnectedProps & HTMLElement>("x-ref-connected");
     await settle();
     el.open = true;

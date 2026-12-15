@@ -18,7 +18,7 @@ function show<S extends object>(state: S, template: (s: S) => Template) {
 }
 
 describe("a spread in a tag", () => {
-  it("writes each attribute, a bare one for true, none for false, null or undefined", () => {
+  it("writes each attribute, a bare one for true, none for false, null or undefined (TPL-22)", () => {
     const { el } = show(
       {},
       () => html`<li ${spread({ "data-act": "open", "data-id": 3, hidden: true, disabled: false, title: null, lang: undefined })}></li>`,
@@ -30,7 +30,7 @@ describe("a spread in a tag", () => {
     for (const name of ["disabled", "title", "lang"]) expect(li.hasAttribute(name)).toBe(false);
   });
 
-  it("takes off what the last record named and this one does not, and leaves other attributes alone", async () => {
+  it("takes off what the last record named and this one does not, and leaves other attributes alone (TPL-24)", async () => {
     const { el, vm } = show(
       { attrs: { "data-act": "open", "data-id": "1", hidden: true } as Record<string, unknown> },
       (s) => html`<li class="row" ${spread(s.attrs)}></li>`,
@@ -48,7 +48,7 @@ describe("a spread in a tag", () => {
     expect(li.hasAttribute("data-act")).toBe(false);
   });
 
-  it("takes a record as it is, and nothing, null or a non-record as no attributes", () => {
+  it("takes a record as it is, and nothing, null or a non-record as no attributes (TPL-22)", () => {
     const { el } = show(
       {},
       () => html`<a ${{ "data-a": 1 }}></a><b ${null}></b><i ${undefined}></i><u ${false}></u><s ${spread(null)}></s><p ${"text"}></p>`,
@@ -182,7 +182,7 @@ describe("a spread among other bindings", () => {
     return el.querySelectorAll("li");
   };
 
-  it("lets later bindings and attributes in the tag win, and the spread win over earlier ones", async () => {
+  it("lets later bindings and attributes in the tag win, and the spread win over earlier ones (TPL-23)", async () => {
     const [first] = row({ title: "bound" });
     expect(first.getAttribute("title")).toBe("bound");
     expect(first.getAttribute("lang")).toBe("en");

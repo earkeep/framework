@@ -17,7 +17,7 @@ const card = (markup: string) =>
 describe("slots in light DOM", () => {
   afterEach(() => document.body.replaceChildren());
 
-  it("puts each child in its slot: by name, else the default one", async () => {
+  it("puts each child in its slot: by name, else the default one (SL-1)", async () => {
     const el = card(`<b slot="title">Hello</b><p class="given">World</p>`);
     await settle();
     expect(el.querySelector(".title > b")?.textContent).toBe("Hello");
@@ -29,7 +29,7 @@ describe("slots in light DOM", () => {
     expect(el.querySelector(".title")?.textContent).toBe("Hello");
   });
 
-  it("shows a slot's fallback while it is given nothing, and the content once it is", async () => {
+  it("shows a slot's fallback while it is given nothing, and the content once it is (SL-2)", async () => {
     const el = card("");
     await settle();
     expect(el.querySelector(".body .empty")?.textContent).toBe("Nothing here");
@@ -42,14 +42,14 @@ describe("slots in light DOM", () => {
     expect(el.querySelector(".empty")).toBeNull();
   });
 
-  it("holds out a child no slot takes, as a shadow root does", async () => {
+  it("holds out a child no slot takes, as a shadow root does (SL-2)", async () => {
     const el = card(`<i slot="nowhere">gone</i><p>kept</p>`);
     await settle();
     expect(el.querySelector("i")).toBeNull();
     expect(el.querySelector(".body > p")?.textContent).toBe("kept");
   });
 
-  it("keeps a parent template's parts updating among the slotted content", async () => {
+  it("keeps a parent template's parts updating among the slotted content (SL-4)", async () => {
     const parent = mount<SlotParent & SlotParentProps & HTMLElement>("x-slot-parent", (el) => {
       el.title = "First";
       el.body = "One";
@@ -66,7 +66,7 @@ describe("slots in light DOM", () => {
     expect(parent.querySelector(".body > .b")?.textContent).toBe("Two");
   });
 
-  it("puts the same nodes back when a slot is drawn again", async () => {
+  it("puts the same nodes back when a slot is drawn again (SL-4)", async () => {
     const el = card(`<p class="given">Body</p>`) as SlotCard & SlotCardProps & HTMLElement;
     await settle();
     const given = el.querySelector(".given");
@@ -78,7 +78,7 @@ describe("slots in light DOM", () => {
     expect(el.querySelector(".body > .given")).toBe(given);
   });
 
-  it("says what a slot holds, and tells when it changes", async () => {
+  it("says what a slot holds, and tells when it changes (SL-5)", async () => {
     const el = card(`<b slot="title">T</b>`) as SlotCard & SlotCardProps & HTMLElement;
     await settle();
     const slot = el.body.value!;
@@ -125,7 +125,7 @@ describe("slots in light DOM", () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it("keeps the focus where it was when it fills a slot again", async () => {
+  it("keeps the focus where it was when it fills a slot again (SL-4)", async () => {
     const el = card("");
     const input = document.createElement("input");
     el.append(input);
@@ -150,7 +150,7 @@ describe("slots in light DOM", () => {
     expect(given(el, "nowhere")).toEqual([]);
   });
 
-  it("passes an element's own slot on into another's (re-projection)", async () => {
+  it("passes an element's own slot on into another's (re-projection) (SL-6)", async () => {
     const relay = mount("x-slot-relay", (el) => {
       el.innerHTML = `<p class="given">Passed on</p>`;
     });

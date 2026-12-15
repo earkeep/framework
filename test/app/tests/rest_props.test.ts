@@ -23,7 +23,7 @@ const rest = async (setup?: (el: Button) => void) => {
 };
 
 describe("rest props", () => {
-  it("carry the attributes that no prop declares, and a spread hands them to a child", async () => {
+  it("carry the attributes that no prop declares, and a spread hands them to a child (EL-9)", async () => {
     const { button } = await rest((el) => {
       el.setAttribute("data-act", "go");
       el.setAttribute("aria-label", "Go");
@@ -37,7 +37,7 @@ describe("rest props", () => {
     expect(button.textContent).toBe("declared, so not rest");
   });
 
-  it("follow the attributes when they change or go", async () => {
+  it("follow the attributes when they change or go (EL-10)", async () => {
     const { el, button } = await rest((el) => el.setAttribute("data-a", "1"));
     el.setAttribute("data-a", "2");
     el.setAttribute("data-b", "x");
@@ -59,7 +59,7 @@ describe("rest props", () => {
     expect(button.getAttribute("style")).toBe("color: red");
   });
 
-  it("carry the undeclared properties a template or a spread sets, reactively", async () => {
+  it("carry the undeclared properties a template or a spread sets, reactively (EL-9)", async () => {
     const value = { n: 1 };
     const { el: host, vm } = show(
       { title: "one" as string | undefined },
@@ -79,22 +79,25 @@ describe("rest props", () => {
     expect(button.hasAttribute("bar")).toBe(false);
   });
 
-  it.skipIf(navigator.userAgent.includes("HappyDOM"))("carry the properties set on an element before its class was defined", async () => {
-    const holder = document.createElement("template");
-    holder.innerHTML = "<x-rest-button></x-rest-button>";
-    const el = holder.content.firstElementChild as Button & { declared?: string };
-    (el as unknown as Record<string, unknown>).foo = "early";
-    el.label = "declared early";
-    document.body.append(el);
-    await settle();
-    const button = el.querySelector("button")! as HTMLElement & { foo?: unknown };
-    expect(button.getAttribute("foo")).toBe("early");
-    expect(button.textContent).toBe("declared early");
-    // It stays as it was set (EL-3), and is a rest prop too.
-    expect((el as unknown as { foo?: string }).foo).toBe("early");
-  });
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))(
+    "carry the properties set on an element before its class was defined (EL-3)",
+    async () => {
+      const holder = document.createElement("template");
+      holder.innerHTML = "<x-rest-button></x-rest-button>";
+      const el = holder.content.firstElementChild as Button & { declared?: string };
+      (el as unknown as Record<string, unknown>).foo = "early";
+      el.label = "declared early";
+      document.body.append(el);
+      await settle();
+      const button = el.querySelector("button")! as HTMLElement & { foo?: unknown };
+      expect(button.getAttribute("foo")).toBe("early");
+      expect(button.textContent).toBe("declared early");
+      // It stays as it was set (EL-3), and is a rest prop too.
+      expect((el as unknown as { foo?: string }).foo).toBe("early");
+    },
+  );
 
-  it("are read in a server render without watching the attributes", async () => {
+  it("are read in a server render without watching the attributes (EL-10)", async () => {
     document.documentElement.setAttribute("data-earkeep-render", "server");
     const { el, button } = await rest((el) => el.setAttribute("data-a", "1"));
     expect(button.getAttribute("data-a")).toBe("1");
