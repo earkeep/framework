@@ -3,11 +3,13 @@ import { InjectEvent } from "@earkeep/framework/di";
 import { flush, provide } from "@earkeep/framework";
 import { mock } from "@earkeep/framework/testing";
 import { AccessorProp } from "../src/accessors/accessor_prop";
+import { LatePicker } from "../src/components/late_picker";
 import { PageHeading } from "../src/components/page_heading";
 import { text } from "./helpers";
 
 void AccessorProp;
 void PageHeading;
+void LatePicker;
 
 type El = HTMLElement & { value: string; plain?: string; setCalls: string[]; chosen: string };
 
@@ -56,6 +58,48 @@ describe("a declared prop the class has its own accessor for", () => {
       await flush();
       expect(el.setCalls).toEqual(["b"]);
       expect(el.value).toBe("B");
+    },
+  );
+
+  // happy-dom does not upgrade an element made before its definition.
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))("lets a value set after the upgrade win over the one set before it", async () => {
+    const el = document.createElement("x-accessor-prop-c") as El;
+    el.value = "old";
+    el.plain = "kept";
+    customElements.define("x-accessor-prop-c", class extends AccessorProp {});
+    customElements.upgrade(el);
+    // Read as it was set, until the element connects.
+    expect(el.value).toBe("old");
+    el.value = "new";
+    expect(el.setCalls).toEqual(["new"]);
+    expect(el.value).toBe("NEW");
+    document.body.append(el);
+    await flush();
+    expect(el.setCalls).toEqual(["new"]);
+    expect(el.value).toBe("NEW");
+    expect(text(el, ".plain")).toBe("kept");
+  });
+
+  // happy-dom does not upgrade an element made before its definition.
+  it.skipIf(navigator.userAgent.includes("HappyDOM"))(
+    "lets a setter's own set of a name still pending win over the older value",
+    async () => {
+      class Picker extends LatePicker {
+        get options(): readonly string[] {
+          return this.list;
+        }
+        set options(options: readonly string[]) {
+          this.list = [...options];
+          this.value = "c";
+        }
+      }
+      const el = document.createElement("x-accessor-prop-d") as HTMLElement & { options: string[]; value: string };
+      el.options = ["a", "b", "c"];
+      el.value = "b";
+      customElements.define("x-accessor-prop-d", Picker);
+      document.body.append(el);
+      await flush();
+      expect(el.value).toBe("c");
     },
   );
 

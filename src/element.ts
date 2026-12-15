@@ -199,8 +199,20 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
         continue;
       }
       const own = this as unknown as Record<string, unknown>;
-      (this.#early ??= []).push([key, own[key]]);
-      delete own[key];
+      const entry: [string, unknown] = [key, own[key]];
+      (this.#early ??= []).push(entry);
+      // Until the replay the own property stands in for the class's accessor: it reads as what was set, and a
+      // set after the upgrade (the newest value) takes the entry out and goes through the class's setter.
+      Object.defineProperty(this, key, {
+        configurable: true,
+        enumerable: true,
+        get: () => entry[1],
+        set: (value: unknown) => {
+          this.#early!.splice(this.#early!.indexOf(entry), 1);
+          delete own[key];
+          own[key] = value;
+        },
+      });
     }
   }
 
@@ -273,12 +285,21 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
   /** Set the accessors set before the upgrade again, now through their
    * setters: on connecting, after `setup()` (so a setter may read the
    * ViewModel) and before the first render. An element that never connects
-   * keeps them pending. */
+   * keeps them pending, and reads them as they were set. A value set after
+   * the upgrade replaces the pending one. */
   protected replayEarly(): void {
     const early = this.#early;
     if (!early) return;
-    this.#early = null;
-    for (const [key, value] of early) (this as unknown as Record<string, unknown>)[key] = value;
+    const own = this as unknown as Record<string, unknown>;
+    // One at a time, from a copy: a setter that sets a name still pending takes that entry out (the newest value
+    // wins), so it is no longer there when its turn comes.
+    for (const entry of [...early]) {
+      const at = early.indexOf(entry);
+      if (at < 0) continue;
+      early.splice(at, 1);
+      delete own[entry[0]];
+      own[entry[0]] = entry[1];
+    }
   }
 
   attributeChangedCallback(name: string, _old: string | null, value: string | null) {
