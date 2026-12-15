@@ -1,0 +1,495 @@
+/**
+ * Resuming a server's drawing (SSR-26, SSR-28): the doc's examples as the server writes them are put in a page with no
+ * bootstrap, so each host's script is read when its element connects. The elements keep the server's nodes, set the parts
+ * the client's state differs on, and go on updating them; stale hosts are drawn again.
+ */
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from "vitest";
+import { UIElement } from "../../../src/element.ts";
+import { html, repeat } from "../../../src/template.ts";
+import { reactive } from "../../../src/reactivity.ts";
+import { configureResume, registry } from "../../../src/resume/client.ts";
+import { fnv1a } from "../../../src/resume/wire.ts";
+import { card, filesList, hello, inBrowser, link, nested, panel, pin, script, summary, table, tables } from "./resume_pages.ts";
+import { settle } from "./helpers.ts";
+
+/** What the client knows: the state the server drew; a test sets another before connecting to see the page corrected. */
+const state = reactive({
+  hi: "Hi",
+  title: "Notes",
+  name: "Ada",
+  count: 2,
+  url: "/docs",
+  open: true,
+  files: ["notes.md", "todo.md"],
+  pinned: 0,
+  saved: 0,
+});
+
+class EkHello extends UIElement {
+  render() {
+    return html`<p>${state.name}</p>`;
+  }
+}
+class EkLink extends UIElement {
+  render() {
+    return html`<a href=${state.url} class="link">Docs</a>`;
+  }
+}
+class EkPin extends UIElement {
+  render() {
+    const pinned = () => void state.pinned++;
+    return this.parentElement?.localName === "li"
+      ? html`<button @click=${pinned}>Pin</button>`
+      : html`<form @submit.prevent=${() => void state.saved++}><button @click=${pinned}>Pin</button></form>`;
+  }
+}
+class EkSummary extends UIElement {
+  render() {
+    return html`<h2>Hello ${state.name}, you have ${state.count} files</h2>`;
+  }
+}
+class EkPanel extends UIElement {
+  render() {
+    return html`<section>${state.open ? html`<div class="panel">${state.hi}</div>` : null}</section>`;
+  }
+}
+class EkFilesList extends UIElement {
+  render() {
+    return this.hasAttribute("nested")
+      ? html`<ul><li><ek-pin .path=${"a.md"}></ek-pin></li></ul>`
+      : html`<ul>${repeat(
+          state.files,
+          (f) => f,
+          (f) => html`<li>${f}</li>`,
+        )}</ul>`;
+  }
+}
+class EkCard extends UIElement {
+  static shadow = true;
+  render() {
+    return html`<h3>${state.title}</h3><slot></slot>`;
+  }
+}
+class EkNote extends UIElement {
+  render() {
+    return html`<div>Hi ${state.name}<b>!</b></div>`;
+  }
+}
+class EkTable extends UIElement {
+  render() {
+    return html`<table><tr><td>${state.count + 5}</td></tr></table>`;
+  }
+}
+
+beforeAll(() => {
+  configureResume({ tables });
+  for (const [tag, ctor] of Object.entries({
+    "ek-hello": EkHello,
+    "ek-link": EkLink,
+    "ek-pin": EkPin,
+    "ek-summary": EkSummary,
+    "ek-panel": EkPanel,
+    "ek-files-list": EkFilesList,
+    "ek-card": EkCard,
+    "ek-table": EkTable,
+    "ek-note": EkNote,
+  })) {
+    if (!customElements.get(tag)) customElements.define(tag, ctor);
+  }
+});
+
+let warn: MockInstance;
+beforeEach(() => {
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  warn.mockRestore();
+  Object.assign(state, {
+    hi: "Hi",
+    title: "Notes",
+    name: "Ada",
+    count: 2,
+    url: "/docs",
+    open: true,
+    files: ["notes.md", "todo.md"],
+    pinned: 0,
+    saved: 0,
+  });
+});
+
+/** The server's page, parsed but not yet in the document: what it holds is upgraded when it is connected. */
+function served(markup: string) {
+  const box = document.createElement("div");
+  box.innerHTML = markup;
+  return box;
+}
+
+/** Connect a server's page, as the browser does once the element modules have loaded; the drawing must have been adopted whole. */
+async function resume(box: HTMLElement, mismatches = false) {
+  document.body.append(box);
+  await settle();
+  if (!mismatches) expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([]);
+  return box;
+}
+
+/** The text of `el` without the markers a drawing is adopted through. */
+const shown = (el: Element) => el.innerHTML.replace(/<!--\[-->|<!--\]-->/g, "");
+
+describe("a host with one part", () => {
+  it("keeps the server's nodes, sets the text the client holds, and goes on updating it", async () => {
+    const box = served(hello());
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    expect(shown(box.firstElementChild!)).toBe("<p>Ada</p>");
+    state.name = "Linus";
+    await settle();
+    expect(shown(box.firstElementChild!)).toBe("<p>Linus</p>");
+    expect(box.querySelector("p")).toBe(p);
+  });
+
+  it("takes the host out of the registry, with its script", async () => {
+    const box = served(hello());
+    await resume(box);
+    expect(registry().has(box.firstElementChild!)).toBe(false);
+    expect(box.querySelector("script")).toBeNull();
+  });
+
+  it("2. sets an attribute part", async () => {
+    const box = served(link());
+    const a = box.querySelector("a")!;
+    await resume(box);
+    expect(box.querySelector("a")).toBe(a);
+    expect(a.getAttribute("href")).toBe("/docs");
+    expect(a.className).toBe("link");
+  });
+});
+
+describe("text beside static text", () => {
+  it("4. keeps both parts and the static text between them", async () => {
+    const box = served(summary());
+    const h2 = box.querySelector("h2")!;
+    await resume(box);
+    expect(box.querySelector("h2")).toBe(h2);
+    expect(shown(h2)).toBe("Hello Ada, you have 2 files");
+    state.count = 12;
+    await settle();
+    expect(shown(h2)).toBe("Hello Ada, you have 12 files");
+    state.name = "Grace Hopper";
+    await settle();
+    expect(shown(h2)).toBe("Hello Grace Hopper, you have 12 files");
+  });
+
+  it("holds when the value is empty, which the server's text has no node for", async () => {
+    // Example 4 with an empty name: "Hello , you have 2 files", the first part of length 0.
+    state.name = "";
+    const empty = summary()
+      .replace("Hello Ada, you have 2 files", "Hello , you have 2 files")
+      .replace('"f":6,"l":3', '"f":6,"l":0')
+      .replace('"f":20,"l":1', '"f":17,"l":1');
+    const box = served(empty);
+    const h2 = box.querySelector("h2")!;
+    await resume(box);
+    expect(box.querySelector("h2")).toBe(h2);
+    expect(shown(h2)).toBe("Hello , you have 2 files");
+    state.name = "Ada";
+    await settle();
+    expect(shown(h2)).toBe("Hello Ada, you have 2 files");
+  });
+
+  it("holds an empty part that is all of its element, which has no text node at all", async () => {
+    state.name = "";
+    const box = served(hello(""));
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    state.name = "Ada";
+    await settle();
+    expect(shown(p)).toBe("Ada");
+  });
+
+  it("holds text that has an element after it in the same gap", async () => {
+    const box = served(
+      `<ek-note><div>Hi Ada<b>!</b></div>${script({ v: 7, c: 8, s: fnv1a("div,b"), p: [{ k: 0, a: [0], f: 3, l: 3 }] })}</ek-note>`,
+    );
+    const div = box.querySelector("div")!;
+    await resume(box);
+    expect(box.querySelector("div")).toBe(div);
+    state.name = "Grace";
+    await settle();
+    expect(shown(div)).toBe("Hi Grace<b>!</b>");
+  });
+
+  it("sets what the client holds when it is not what the server drew, and says so", async () => {
+    state.name = "Grace";
+    state.count = 3;
+    const box = served(summary());
+    const h2 = box.querySelector("h2")!;
+    await resume(box, true);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+      expect.stringContaining('expected text "Grace", found "Ada"'),
+      expect.stringContaining('expected text "3", found "2"'),
+    ]);
+    expect(box.querySelector("h2")).toBe(h2);
+    expect(shown(h2)).toBe("Hello Grace, you have 3 files");
+  });
+});
+
+describe("a conditional", () => {
+  it("5. open: adopts the branch, and removes it when the state closes", async () => {
+    const box = served(panel(true));
+    const div = box.querySelector("div")!;
+    await resume(box);
+    expect(box.querySelector("div")).toBe(div);
+    expect(div.textContent).toBe("Hi");
+    state.open = false;
+    await settle();
+    expect(box.querySelector("div")).toBeNull();
+    state.open = true;
+    await settle();
+    expect(box.querySelector("div")!.textContent).toBe("Hi");
+  });
+
+  it("an item that says nothing of its parts is drawn again by the client", async () => {
+    const box = served(panel(true).replace(',"q":[{"k":0,"a":[],"g":0,"f":0}]', ""));
+    await resume(box, true);
+    expect(box.querySelector("div")!.textContent).toBe("Hi");
+  });
+
+  it("a range whose position is left out is at the start of its element", async () => {
+    state.open = false;
+    const box = served(panel(false).replace('"r":0,', ""));
+    const section = box.querySelector("section")!;
+    await resume(box);
+    state.open = true;
+    await settle();
+    expect(box.querySelector("section")).toBe(section);
+    expect(section.textContent).toBe("Hi");
+  });
+
+  it("5. closed: an empty range that draws the branch when the state opens", async () => {
+    state.open = false;
+    const box = await resume(served(panel(false)));
+    expect(box.querySelector("div")).toBeNull();
+    state.open = true;
+    await settle();
+    expect(box.querySelector("div")!.textContent).toBe("Hi");
+  });
+
+  it("draws the other branch again when the client chose it, and keeps the rest", async () => {
+    state.open = false;
+    const box = served(panel(true));
+    const section = box.querySelector("section")!;
+    await resume(box, true);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+      expect.stringContaining("Hydration mismatch in <ek-panel>: expected nothing"),
+    ]);
+    expect(box.querySelector("section")).toBe(section);
+    expect(box.querySelector("div")).toBeNull();
+  });
+});
+
+describe("a repeat", () => {
+  it("6. keeps each item's node, then reorders, inserts and removes by key", async () => {
+    const box = served(filesList());
+    const [notes, todo] = [...box.querySelectorAll("li")];
+    await resume(box);
+    expect([...box.querySelectorAll("li")]).toEqual([notes, todo]);
+    state.files = ["todo.md", "notes.md"];
+    await settle();
+    expect([...box.querySelectorAll("li")]).toEqual([todo, notes]);
+    state.files = ["todo.md", "new.md", "notes.md"];
+    await settle();
+    const items = [...box.querySelectorAll("li")];
+    expect(items.map((li) => li.textContent)).toEqual(["todo.md", "new.md", "notes.md"]);
+    expect(items[0]).toBe(todo);
+    expect(items[2]).toBe(notes);
+    state.files = ["new.md"];
+    await settle();
+    expect([...box.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["new.md"]);
+    state.files = [];
+    await settle();
+    expect(box.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("draws the items again that the client's list does not have in the server's order", async () => {
+    state.files = ["notes.md", "todo.md", "extra.md"];
+    const box = served(filesList());
+    await resume(box, true);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining("expected 3 items, found 2")]);
+    expect([...box.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["notes.md", "todo.md", "extra.md"]);
+  });
+
+  it("an empty repeat on both sides", async () => {
+    state.files = [];
+    const markup = `<ek-files-list><ul></ul>${script({ v: 7, c: 5, s: 1177371845, p: [{ k: 4, a: [0], r: 0, m: 0 }] })}</ek-files-list>`;
+    const sig = (await import("../../../src/resume/wire.ts")).fnv1a("ul");
+    const box = await resume(served(markup.replace("1177371845", String(sig))));
+    expect(box.querySelectorAll("li")).toHaveLength(0);
+    state.files = ["a.md"];
+    await settle();
+    expect(box.querySelector("li")!.textContent).toBe("a.md");
+  });
+});
+
+describe("events", () => {
+  it("3. adopt the nodes, and the handlers run on them", async () => {
+    const box = served(pin());
+    const form = box.querySelector("form")!;
+    const button = box.querySelector("button")!;
+    await resume(box);
+    expect(box.querySelector("form")).toBe(form);
+    const submit = new Event("submit", { bubbles: true, cancelable: true });
+    form.dispatchEvent(submit);
+    expect(submit.defaultPrevented).toBe(true);
+    expect(state.saved).toBe(1);
+    button.click();
+    expect(state.pinned).toBe(1);
+  });
+});
+
+describe("a nested host", () => {
+  it("7. each host adopts its own drawing, whichever connects first", async () => {
+    const box = served(nested());
+    const button = box.querySelector("button")!;
+    const ul = box.querySelector("ul")!;
+    await resume(box);
+    expect(box.querySelector("button")).toBe(button);
+    expect(box.querySelector("ul")).toBe(ul);
+    button.click();
+    expect(state.pinned).toBe(1);
+    expect(registry().has(box.querySelector("ek-pin")!)).toBe(false);
+  });
+});
+
+describe("a host with a shadow root", () => {
+  /** The server's `<template shadowrootmode>`, as the browser's parser makes it of the page. */
+  function withShadow(markup: string) {
+    const box = served(markup);
+    const host = box.querySelector("ek-card")!;
+    const template = host.querySelector("template")!;
+    host.attachShadow({ mode: "open" }).append(template.content);
+    template.remove();
+    return box;
+  }
+
+  it("8. the path enters the shadow root, and the adopted style does not break it", async () => {
+    const box = withShadow(card());
+    const host = box.querySelector("ek-card")!;
+    const h3 = host.shadowRoot!.querySelector("h3")!;
+    await resume(box);
+    expect(host.shadowRoot!.querySelector("h3")).toBe(h3);
+    expect(h3.textContent).toBe("Notes");
+    expect(host.shadowRoot!.querySelector("style")).toBeNull();
+    expect(host.textContent).toBe("Light text");
+  });
+});
+
+describe("a table", () => {
+  it.skipIf(!inBrowser)("9. the path counts the tbody the parser inserted", async () => {
+    const box = served(table());
+    const td = box.querySelector("td")!;
+    await resume(box);
+    expect(box.querySelector("td")).toBe(td);
+    expect(td.textContent).toBe("7");
+  });
+});
+
+describe("stale hosts are drawn again, and only they", () => {
+  const stale = async (markup: string) => {
+    const box = served(`${markup}${hello("Ada")}`);
+    const first = box.querySelector("p")!;
+    const other = box.querySelectorAll("p")[1];
+    await resume(box);
+    return { box, first, other };
+  };
+
+  it("11. a signature that does not match the tree", async () => {
+    const injected = hello().replace("<ek-hello><p>", '<ek-hello><div class="ext"></div><p>');
+    const { box, first, other } = await stale(injected);
+    expect(box.querySelector("p")).not.toBe(first);
+    expect(box.querySelector("div.ext")).toBeNull();
+    expect(box.querySelectorAll("p")[1]).toBe(other);
+    expect(box.firstElementChild!.textContent).toBe("Ada");
+  });
+
+  it("a host the bootstrap marked with 0", async () => {
+    const box = served(hello());
+    registry().set(box.firstElementChild!, 0);
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).not.toBe(p);
+    expect(registry().has(box.firstElementChild!)).toBe(false);
+  });
+
+  it("a script of another build", async () => {
+    const { box, first } = await stale(hello().replace('"v":7', '"v":8'));
+    expect(box.querySelector("p")).not.toBe(first);
+  });
+
+  it("a script that names another tag", async () => {
+    const { box, first } = await stale(hello().replace('"c":0', '"c":1'));
+    expect(box.querySelector("p")).not.toBe(first);
+  });
+
+  it("a script that is not JSON, or has no signature", async () => {
+    const broken = await stale(hello().replace('{"v":7', "{v:7"));
+    expect(broken.box.querySelector("p")).not.toBe(broken.first);
+    const bare = await stale(`<ek-hello><p>Ada</p>${script({ v: 7 })}</ek-hello>`);
+    expect(bare.box.querySelector("p")).not.toBe(bare.first);
+  });
+
+  it("a path that leads nowhere", async () => {
+    const { box, first } = await stale(hello().replace('"a":[0]', '"a":[4,0]'));
+    expect(box.querySelector("p")).not.toBe(first);
+  });
+
+  it("a path that leads into a shadow root the host does not have, or through a node that is not there", async () => {
+    const noShadow = await stale(hello().replace('"a":[0]', '"a":[-1,0]'));
+    expect(noShadow.box.querySelector("p")).not.toBe(noShadow.first);
+    const missing = await stale(hello().replace('"a":[0]', '"a":[3,0,0]'));
+    expect(missing.box.querySelector("p")).not.toBe(missing.first);
+  });
+
+  it("a range whose elements are not there", async () => {
+    const { box, first } = await stale(panel(true).replace('"m":1', '"m":3'));
+    expect(box.querySelector("div")).not.toBe(first);
+    expect(box.querySelector("div")!.textContent).toBe("Hi");
+  });
+
+  it("a part whose gap holds less than the script says", async () => {
+    const { box } = await stale(summary().replace('"f":20', '"f":90'));
+    expect(shown(box.querySelector("h2")!)).toBe("Hello Ada, you have 2 files");
+  });
+});
+
+describe("what is not a server's drawing", () => {
+  it("a host with no script, or created by the client, renders as ever", async () => {
+    const box = served("<ek-hello></ek-hello>");
+    await resume(box);
+    expect(shown(box)).toBe("<ek-hello><p>Ada</p></ek-hello>");
+    const made = document.createElement("ek-hello");
+    document.body.append(made);
+    await settle();
+    expect(made.textContent).toBe("Ada");
+    made.remove();
+  });
+
+  it("a page of markers is hydrated as before", async () => {
+    const box = served("<ek-hello><!--[--><p>Ada</p><!--]--></ek-hello>");
+    const p = box.querySelector("p")!;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    expect(p.textContent).toBe("Ada");
+    warn.mockRestore();
+  });
+
+  it("a fragment is no host", async () => {
+    const { render } = await import("../../../src/template.ts");
+    const fragment = document.createDocumentFragment();
+    render(html`<b>x</b>`, fragment, { host: null });
+    expect(fragment.querySelector("b")!.textContent).toBe("x");
+  });
+});

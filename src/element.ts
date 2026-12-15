@@ -7,6 +7,7 @@ import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { InjectEvent, type Token } from "./container.ts";
 import { DEV, SERVER_RENDER, HOT } from "./flags.ts";
+import { resolveHost } from "./resume/client.ts";
 import { IS_PROP, REST_SET } from "./spread.ts";
 import { META, metaOf, type ComponentMeta } from "./meta.ts";
 export { META, metaOf, type ComponentMeta, type PropKind } from "./meta.ts";
@@ -295,6 +296,8 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
     }
     this.#connected = true;
     this.#teardown = null;
+    // A resumable page without the head bootstrap: the host's script is read before anything of the host changes.
+    if (SERVER_RENDER) resolveHost(this);
     if (this.#rest) {
       this.#takeRest();
       this.#watchRest();

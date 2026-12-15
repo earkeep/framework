@@ -17,6 +17,7 @@ import { reportError } from "./errors.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 import { partRoots } from "./server_protocol.ts";
+import { resumeAwake, resumeContainer, unwrapResume } from "./resume/client.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Plan {
@@ -1383,6 +1384,7 @@ class ChildPart implements Part {
 /** Hydration: adopt the nodes between the part's markers. Returns false if there is nothing to adopt.
  * A function rather than a method, so a build without server rendering leaves it out. */
 function hydrate(part: ChildPart, value: unknown): boolean {
+  if (part.host) unwrapResume(part.host);
   const nodes = part.host ? [...part.host.childNodes] : between(part.start!, part.end!);
   if (value === null || value === undefined || value === false) {
     if (nodes.length) throw new Mismatch(`expected nothing, found ${describe(nodes[0])}`);
@@ -1626,6 +1628,8 @@ const givenParts = new WeakSet<Node>();
 /** Whether `el`'s children start and end with markers of a server's drawing to adopt. */
 export function serverDrawn(el: Node): boolean {
   if (!SERVER_RENDER || givenParts.has(el)) return false;
+  // A resumable page's drawing has no markers: they are put where its host's record says (src/resume/client.ts).
+  resumeContainer(el as Element);
   const first = el.firstChild;
   const last = el.lastChild;
   return (
@@ -1645,6 +1649,7 @@ export function serverDrawn(el: Node): boolean {
  */
 export function render(value: unknown, container: Element | ShadowRoot | DocumentFragment, options: RenderOptions) {
   let part = roots.get(container);
+  const first = !part;
   if (!part) {
     if (serverDrawn(container)) {
       part = new ChildPart(container.firstChild as Comment, container.lastChild as Comment, options);
@@ -1659,6 +1664,7 @@ export function render(value: unknown, container: Element | ShadowRoot | Documen
     roots.set(container, part);
   }
   part.set(value);
+  if (first) resumeAwake(container as Element);
 }
 
 /** The markers around what was rendered into `container`, if anything was. */

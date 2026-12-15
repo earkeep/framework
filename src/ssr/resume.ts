@@ -8,7 +8,7 @@
  * (a binding or content outside the script's kinds, a table the build does not list, two keys that hash alike) gets no
  * script, and the page renders it client-side: the stale host of SSR-26.
  */
-import { Comment, Element, HTMLTemplateElement, ShadowRoot, Text, shadowOf, type Node } from "./dom/nodes.ts";
+import { Comment, Document, Element, HTMLTemplateElement, ShadowRoot, Text, shadowOf, type Node } from "./dom/nodes.ts";
 import {
   END,
   EVENTS,
@@ -17,6 +17,7 @@ import {
   fnv1a,
   overlayPathOf,
   partRoots,
+  bootstrap,
   type HostScript,
   type PartScript,
   type ResumeTables,
@@ -29,6 +30,9 @@ export interface ResumeOptions {
   check?: boolean;
   /** The overlay paths a host runs under, outermost first. Default: what the views on the way up recorded. */
   overlaysOf?: (host: Element) => string[];
+  /** The URL of the runtime entry (a module that exports `wake`): the page gets the head bootstrap (SSR-29) that imports it
+   * on the first wake. Without it the page has no bootstrap and each host is resolved when its element renders (SSR-28). */
+  entry?: string;
 }
 
 /** What a part's path must land on once the page is parsed again, for the development check. */
@@ -328,6 +332,12 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     el.setAttribute("type", "application/earkeep+json");
     el.textContent = JSON.stringify(script);
     host.appendChild(el);
+  }
+  const head = options.entry === undefined ? null : (doc as Document).head;
+  if (head) {
+    const el = (doc as Document).createElement("script");
+    el.textContent = bootstrap(options.entry!);
+    head.insertBefore(el, head.firstChild);
   }
   return { hosts: hosts.map((h) => h.checks), skipped };
 }
