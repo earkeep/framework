@@ -214,4 +214,58 @@ describe.skipIf(!inBrowser)("the events a page binds", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(page.win.__woken).toHaveLength(1);
   });
+
+  // The bootstrap is a string the build ships, so no coverage run measures it: this one page walks each of its branches,
+  // against the text the writer ships (`bootstrap()` of the entry the page imports), and says which one at each step.
+  it("every branch of the shipped bootstrap", async () => {
+    const page = await parsing();
+    const added = (page.win as unknown as { __woken: unknown[] }).__woken;
+    // 1. a script whose text does not parse yet is kept (the catch of the parse), and taken once it does (the observer's retry).
+    const whole = hello();
+    const cut = whole.indexOf('"p":[') + 3;
+    await page.write(whole.slice(0, cut));
+    expect(page.doc.querySelectorAll('[type="application/earkeep+json"]')).toHaveLength(1);
+    await page.write(whole.slice(cut));
+    const host = page.doc.querySelector("ek-hello")!;
+    expect(page.registry.get(host)).toMatchObject({ c: 0 });
+    // 2. a signature that is not the tree's: the host is 0 (stale), and its parts resolve to nothing.
+    await page.write(
+      `<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 1, p: [{ k: 1, a: [0], n: 0 }] })}</ek-link>`,
+    );
+    expect(page.registry.get(page.doc.querySelector("ek-link")!)).toBe(0);
+    // 3. a host in a shadow root: its script is taken before its host's, whose path goes through the root (-1).
+    await page.write(card());
+    const shadowHost = page.doc.querySelector("ek-card")!;
+    expect(page.registry.get(shadowHost)).toMatchObject({ c: 6, p: [{ x: shadowHost.shadowRoot!.children[2] }] });
+    // 4. an event part that prevents the default is flagged on its node, and the default is prevented before any code loads.
+    await page.write(pin());
+    const form = page.doc.querySelector("form")!;
+    const submit = new Event("submit", { bubbles: true, cancelable: true });
+    form.dispatchEvent(submit);
+    expect(submit.defaultPrevented).toBe(true);
+    // 5. the event reached a sleeping host (a registered one on its path): the runtime is asked for, with the event and its path.
+    await page.write("");
+    expect(added.length).toBeGreaterThan(0);
+    // 6. an event that reaches none (nothing on its path is registered) wakes nothing, and its default is left alone.
+    const before = added.length;
+    const plain = page.doc.createElement("p");
+    page.doc.body.append(plain);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    plain.dispatchEvent(click);
+    await page.write("");
+    expect(added.length).toBe(before);
+    expect(click.defaultPrevented).toBe(false);
+    // 7. the observer is kept while the page parses and let go at the first change after it has (readyState).
+    await page.close();
+    const late = page.doc.createElement("ek-hello");
+    late.innerHTML = `<p>x</p>${script({ v: 7, c: 0, s: 4111221743, p: [] })}`;
+    page.doc.body.append(late);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(page.registry.has(late)).toBe(true);
+    const later = page.doc.createElement("ek-hello");
+    later.innerHTML = late.innerHTML;
+    page.doc.body.append(later);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(page.registry.has(later)).toBe(false);
+  });
 });

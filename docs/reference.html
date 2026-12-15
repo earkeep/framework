@@ -150,7 +150,7 @@ export function defineTables(tables: { v: number; tags: string[]; names: string[
 export function bootstrapHash(entry: string): Promise&lt;string&gt;;   <span class="c">// the CSP source of the head bootstrap: 'sha256-…'</span>
 
 <span class="c">// the runtime entry's module</span>
-export function configureResume(options: { tables: ResumeTables; load?: (tag: string) =&gt; Promise&lt;unknown&gt; | void }): void;
+export function configureResume(options: { tables: ResumeTables; load?: (tag: string) =&gt; Promise&lt;unknown&gt; | void; patience?: number }): void;
 export function wake(event: Event, path: EventTarget[]): Promise&lt;void&gt;;   <span class="c">// the bootstrap calls it</span>
 export function wakeSleepers(root?: ParentNode): void;                     <span class="c">// wake the hosts with a wake attribute</span></code></pre>
 

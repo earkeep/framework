@@ -1,6 +1,6 @@
 /** Hosts that wake without an event (SSR-34): `wake="load"`, `idle` and `visible`; any other value waits for an interaction. */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { configureResume, registry } from "../../../src/resume/client.ts";
+import { configureResume, recordOf, registry, resumeAwake } from "../../../src/resume/client.ts";
 import { wakeSleepers } from "../../../src/resume/runtime.ts";
 import { tables } from "./resume_pages.ts";
 
@@ -100,6 +100,17 @@ describe("wake modes", () => {
     await Promise.resolve();
     expect(seen.unobserved).toEqual([two]);
     expect(loaded).toEqual(["ek-i"]);
+  });
+
+  it("does not wait for, or give up on, an idle host that woke by itself in the meantime", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestIdleCallback", undefined);
+    const host = sleeper("idle", "ek-k");
+    wakeSleepers();
+    // Its module came with another host's: it has adopted its drawing and left the registry.
+    resumeAwake(host);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(recordOf(host)).toBeUndefined();
   });
 
   it.skipIf(!navigator.userAgent.includes("HappyDOM"))(

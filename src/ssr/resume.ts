@@ -49,8 +49,8 @@ export interface Check {
 }
 
 export interface ResumeResult {
-  /** The checks of each host that got a script, in document order. */
-  hosts: Check[][];
+  /** The checks of each host that got a script, in document order, or null for one that is drawn again (stale). */
+  hosts: (Check[] | null)[];
   /** Why a host got none, as messages. */
   skipped: string[];
 }
@@ -116,6 +116,8 @@ interface Ctx {
   checks: Check[];
   /** An event the bootstrap does not listen for was left out of the script: the host cannot sleep (BLD-18). */
   wakeLoad?: boolean;
+  /** How many repeats and conditionals the part being described is inside. */
+  nested: number;
 }
 
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
@@ -200,6 +202,10 @@ function attrPart(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): PartS
   ctx.checks.push({ path: [...prefix, ...a], tag: part.el.localName });
   if (part.kind === "event") {
     const n = (EVENTS as readonly string[]).indexOf(part.key);
+    // The default of an event is prevented before any code loads only for a part of the host itself: the bootstrap flags the
+    // node of each of its parts, not those of an item or a branch, which are found when the host wakes (BLD-18).
+    if (part.mods.includes("prevent") && ctx.nested)
+      throw new Unsupported(`@${part.key}.prevent inside a repeat or a conditional (BLD-18)`);
     // An event the bootstrap cannot hear before the host's code loads: the host does not sleep, it wakes on load (BLD-18).
     if (n < 0 || part.mods.some((mod) => mod !== "prevent")) {
       ctx.wakeLoad = true;
@@ -233,7 +239,9 @@ function childPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): Par
     const b = ctx.tables.indexOf("branches", content.instance.prepared.template.innerHTML);
     if (b === undefined) throw new Unsupported("a conditional's template is not in the branch table");
     expectElements(elements, at, before, ctx);
+    ctx.nested++;
     const q = describeInstance(content.instance, elements[0], [...at, before], ctx);
+    ctx.nested--;
     const script: PartScript = { k: KIND.conditional, a, r: before, m: elements.length, b };
     if (q.length) script.q = q;
     return script;
@@ -247,7 +255,9 @@ function childPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): Par
     if (item.content.kind !== "template") throw new Unsupported("a repeat item is not a template");
     const elements = elementsOf(rangeOf(item).nodes);
     expectElements(elements, at, index, ctx);
+    ctx.nested++;
     shapes.push(describeInstance(item.content.instance, elements[0], [...at, index], ctx));
+    ctx.nested--;
     widths.push(elements.length);
     index += elements.length;
   }
@@ -317,10 +327,13 @@ const shadowView = (el: Element): ShadowView | null => {
 /** Make the document resumable: no markers, and a script on each host the writer can describe. */
 export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const { tables } = options;
-  const hosts: { host: Element; c: number; o: number[]; p: PartScript[]; checks: Check[]; wakeLoad: boolean }[] = [];
+  // The hosts in document order: the ones described, and the ones that are not, which the browser draws again.
+  const found: (
+    { host: Element; c: number; o: number[]; p: PartScript[]; checks: Check[]; wakeLoad: boolean } | { host: Element; c: number }
+  )[] = [];
   const skipped: string[] = [];
   for (const host of hostsIn(doc)) {
-    const ctx: Ctx = { tables, checks: [] };
+    const ctx: Ctx = { tables, checks: [], nested: 0 };
     try {
       if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
       const c = tables.indexOf("tags", host.localName);
@@ -331,36 +344,55 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
         return index;
       });
       const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, host, ctx);
-      hosts.push({ host, c, o, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
+      found.push({ host, c, o, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
     } catch (error) {
       if (!(error instanceof Unsupported)) throw error;
       skipped.push(`<${host.localName}> is not resumable: ${error.message}`);
+      found.push({ host, c: tables.indexOf("tags", host.localName) ?? -1 });
     }
   }
   removeMarkers(doc);
-  for (const { host, c, o, p, wakeLoad } of hosts) {
-    // A host that wakes by itself some other way keeps what its author chose; any other value (or none) cannot hold it asleep.
-    if (wakeLoad && !WAKES.has(host.getAttribute("wake")!)) host.setAttribute("wake", "load");
-    // The key order of the wire format: v, c, s, o, p.
-    const script: HostScript = { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), ...(o.length ? { o } : {}), p };
+  const script = (host: Element, json: HostScript) => {
     const el = host.ownerDocument!.createElement("script");
     el.setAttribute("type", "application/earkeep+json");
-    el.textContent = JSON.stringify(script);
+    el.textContent = JSON.stringify(json);
     host.appendChild(el);
+  };
+  for (const one of found) {
+    const { host, c } = one;
+    // A host that wakes by itself some other way keeps what its author chose; any other value (or none) cannot hold it asleep.
+    const holdsAsleep = "wakeLoad" in one ? one.wakeLoad : true;
+    if (holdsAsleep && !WAKES.has(host.getAttribute("wake")!)) host.setAttribute("wake", "load");
+    if ("p" in one) {
+      // The key order of the wire format: v, c, s, o, p.
+      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), ...(one.o.length ? { o: one.o } : {}), p: one.p });
+    } else {
+      // A signature no tree has (they are unsigned): the host is stale, so its element clears the server's drawing and draws
+      // its own, as soon as the page loads, when the browser has its code (SSR-26).
+      script(host, { v: tables.v, c, s: -1, p: [] });
+    }
   }
-  const head = options.entry === undefined ? null : (doc as Document).head;
+  const doc_ = doc as Document;
+  const head = options.entry === undefined ? null : doc_.head;
   // A host that wakes by itself (load, idle, visible) needs the runtime without an event: a module script loads it, and it
   // wakes them (SSR-34).
-  if (head && hosts.some(({ host }) => WAKES.has(host.getAttribute("wake")!))) {
-    const el = (doc as Document).createElement("script");
+  if (head && found.some(({ host }) => WAKES.has(host.getAttribute("wake")!))) {
+    const el = doc_.createElement("script");
     el.setAttribute("type", "module");
     el.setAttribute("src", options.entry!);
-    (doc as Document).body!.appendChild(el);
+    doc_.body!.appendChild(el);
   }
   if (head) {
-    const el = (doc as Document).createElement("script");
+    const el = doc_.createElement("script");
     el.textContent = bootstrap(options.entry!);
-    head.insertBefore(el, head.firstChild);
+    // After the charset (which must be in the first 1,024 bytes, as <meta charset> or as an http-equiv content type) and the content security policy that is to cover it.
+    const metas = [...head.children].filter(
+      (child) =>
+        child.localName === "meta" &&
+        (child.hasAttribute("charset") || /^(content-security-policy|content-type)$/i.test(child.getAttribute("http-equiv") ?? "")),
+    );
+    const after = metas.at(-1);
+    head.insertBefore(el, after ? after.nextSibling : head.firstChild);
   }
-  return { hosts: hosts.map((h) => h.checks), skipped };
+  return { hosts: found.map((one) => ("checks" in one ? one.checks : null)), skipped };
 }

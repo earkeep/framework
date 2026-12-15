@@ -9,7 +9,21 @@ import { defineTables } from "../../../src/resume/wire.ts";
 /** The tables of the examples (docs: the examples of the resumable render), build id 7. */
 export const tables = defineTables({
   v: 7,
-  tags: ["ek-hello", "ek-link", "ek-pin", "ek-summary", "ek-panel", "ek-files-list", "ek-card", "ek-table", "ek-note"],
+  tags: [
+    "ek-hello",
+    "ek-link",
+    "ek-pin",
+    "ek-summary",
+    "ek-panel",
+    "ek-files-list",
+    "ek-card",
+    "ek-table",
+    "ek-note",
+    "ek-inert",
+    "ek-broken",
+    "ek-check",
+    "ek-skip",
+  ],
   names: ["href", "class", "path"],
   overlays: ["/", "/files"],
   branches: ['<div class="panel"></div>'],

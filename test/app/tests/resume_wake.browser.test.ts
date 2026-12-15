@@ -4,6 +4,7 @@
  * event is replayed once. The runtime and the elements run in the page's own window, as an app's would.
  */
 import { describe, it, expect, afterEach } from "vitest";
+import { fnv1a } from "../../../src/resume/wire.ts";
 import { card, filesList, hello, inBrowser, nested, parsing, pin, script, type Parsed } from "./resume_pages.ts";
 
 afterEach(() => document.querySelectorAll("iframe").forEach((frame) => frame.remove()));
@@ -184,5 +185,103 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     win.scrollTo(0, 4000);
     await until(() => win.__loaded !== undefined, "the host woke when seen");
     expect(win.__loaded).toEqual(["ek-pin"]);
+  });
+
+  /** A host of tag index `c` with a button that has an event part, and the host's script. */
+  const withButton = (tag: string, c: number, inner = "<button>B</button>", sig = fnv1a("button")) =>
+    `<${tag}>${inner}${script({ v: 7, c, s: sig, p: [{ k: 3, a: [0], n: 0 }] })}</${tag}>`;
+
+  it("12. a host that never takes over its drawing is given up on: the event replays once, not for ever", async () => {
+    const page = await parsing({ entry });
+    await page.write(withButton("ek-inert", 9));
+    await page.close();
+    const win = page.win as Page;
+    const host = page.doc.querySelector("ek-inert")!;
+    let clicks = 0;
+    page.doc.querySelector("button")!.addEventListener("click", () => clicks++);
+    page.doc.querySelector("button")!.click();
+    await until(() => win.__loaded !== undefined, "the module was asked for");
+    await wait(1200);
+    // The visitor's click, and its replay.
+    expect(clicks).toBe(2);
+    expect(page.registry.has(host)).toBe(false);
+  });
+
+  it("13. a host whose setup fails is not asleep any more: the event replays once", async () => {
+    const page = await parsing({ entry });
+    await page.write(withButton("ek-broken", 10));
+    await page.close();
+    const win = page.win as Page;
+    let clicks = 0;
+    page.doc.querySelector("button")!.addEventListener("click", () => clicks++);
+    page.doc.querySelector("button")!.click();
+    await until(() => win.__loaded !== undefined, "the module was asked for");
+    await wait(300);
+    expect(clicks).toBe(2);
+    expect(page.registry.has(page.doc.querySelector("ek-broken")!)).toBe(false);
+    expect(page.errors.some((e) => e.includes("a bug"))).toBe(true);
+  });
+
+  it("14. a host the server could not describe is drawn again in the browser, as the page loads", async () => {
+    const page = await parsing({ entry });
+    // The writer's script for a host it skipped: the stale signature, and wake="load".
+    await page.write(
+      `<ek-skip wake="load"><div>the server's drawing, which holds <ek-pin><button>x</button></ek-pin></div>${script({ v: 7, c: 12, s: -1, p: [] })}</ek-skip>`,
+    );
+    await page.write(`<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    await until(() => win.__loaded !== undefined, "the host woke by itself");
+    const host = page.doc.querySelector("ek-skip")!;
+    await until(() => host.textContent === "drawn in the browser", "the host drew itself again");
+    expect(host.querySelector("div")).toBeNull();
+    expect(page.errors).toEqual([]);
+  });
+
+  it("15. the replayed click leaves a checkbox as the visitor set it, and the handler sees that", async () => {
+    const page = await parsing({ entry });
+    await page.write(withButton("ek-check", 11, '<input type="checkbox">', fnv1a("input")));
+    await page.close();
+    const win = page.win as Page;
+    const input = page.doc.querySelector("input")!;
+    input.click();
+    expect(input.checked).toBe(true);
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    expect(win.__log).toEqual(["checked true"]);
+    expect(input.checked).toBe(true);
+    // And the next click, a visitor's own, unchecks it for the handler as usual.
+    input.click();
+    await wait(50);
+    expect(win.__log).toEqual(["checked true", "checked false"]);
+    expect(input.checked).toBe(false);
+  });
+
+  it("16. a script of another type that names earkeep is no host script", async () => {
+    const page = await parsing({ entry });
+    await page.write(`<div id="d"><script type="text/x-earkeep-template">{"a":1}</script></div>`);
+    expect(page.doc.querySelector("#d script")).not.toBeNull();
+    expect(page.registry.has(page.doc.querySelector("#d")!)).toBe(false);
+  });
+
+  it("17. a click on a page with no sleeping host wakes nothing, and a host script that comes after the parse is left alone", async () => {
+    const page = await parsing({ entry });
+    await page.write(`<p id="p">plain</p>`);
+    await page.close();
+    page.doc.querySelector("#p")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await wait(100);
+    expect(page.win.__woken).toEqual([]);
+    // The observer is done at the first change after the page is parsed: the first script put in then is seen, the next is nobody's.
+    const put = async () => {
+      const host = page.doc.createElement("ek-hello");
+      host.innerHTML = `<p>x</p>${script({ v: 7, c: 0, s: 4111221743, p: [] })}`;
+      page.doc.body.append(host);
+      await wait(100);
+      return host;
+    };
+    const first = await put();
+    const second = await put();
+    expect(page.registry.has(first)).toBe(true);
+    expect(page.registry.has(second)).toBe(false);
   });
 });

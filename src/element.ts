@@ -7,7 +7,7 @@ import { LightSlots } from "./slots.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { InjectEvent, type Token } from "./container.ts";
 import { DEV, SERVER_RENDER, HOT } from "./flags.ts";
-import { resolveHost } from "./resume/client.ts";
+import { resolveHost, resumeFailed } from "./resume/client.ts";
 import { IS_PROP, REST_SET } from "./spread.ts";
 import { META, metaOf, type ComponentMeta } from "./meta.ts";
 export { META, metaOf, type ComponentMeta, type PropKind } from "./meta.ts";
@@ -311,6 +311,8 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
       });
     } catch (error) {
       reportError(error, this);
+      // A host that cannot render is not asleep: no event is to wake it.
+      resumeFailed(this);
     }
     this.releaseWaiters();
   }

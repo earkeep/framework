@@ -67,7 +67,7 @@ function problemOf(host: Element, checks: Check[]): string | null {
 }
 
 /** Check the page `html` against what the writer meant (`hosts`, in document order). The problems, as messages. */
-export function checkResume(html: string, hosts: Check[][]): string[] {
+export function checkResume(html: string, hosts: (Check[] | null)[]): string[] {
   const doc = new Document(new CustomElementRegistry());
   parseDocument(html, doc);
   const found = [...scripted(doc)];
@@ -75,10 +75,13 @@ export function checkResume(html: string, hosts: Check[][]): string[] {
   const problems: string[] = [];
   found.forEach((host, i) => {
     const script = JSON.parse((host.lastChild as Element).textContent!) as HostScript;
+    // A host that is drawn again has a script that says so and nothing else to check.
     const problem =
-      wireProblem(script) ??
-      (script.s === fnv1a(signatureText(host, shadowView, kids)) ? null : "its signature is not the parsed tree's") ??
-      problemOf(host, hosts[i]);
+      hosts[i] === null
+        ? wireProblem(script)
+        : (wireProblem(script) ??
+          (script.s === fnv1a(signatureText(host, shadowView, kids)) ? null : "its signature is not the parsed tree's") ??
+          problemOf(host, hosts[i]!));
     if (problem) problems.push(`<${host.localName}>: ${problem}`);
   });
   return problems;

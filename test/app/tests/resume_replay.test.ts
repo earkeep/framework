@@ -5,8 +5,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { UIElement } from "../../../src/element.ts";
 import { html } from "../../../src/template.ts";
-import { configureResume, registry, resumeAwake } from "../../../src/resume/client.ts";
-import { wake } from "../../../src/resume/runtime.ts";
+import { awake, configureResume, recordOf, registry, resumeAwake, resumeFailed } from "../../../src/resume/client.ts";
+import { wake, wakeSleepers } from "../../../src/resume/runtime.ts";
 import { tables } from "./resume_pages.ts";
 import { settle } from "./helpers.ts";
 
@@ -81,20 +81,108 @@ describe("a replayed event", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("asks a defined element nothing, again and again, while it has not rendered yet", async () => {
+  it("waits for a defined element to take over its drawing, then gives up on it and goes ahead", async () => {
+    vi.useFakeTimers();
     const tag = `ek-replay-${n++}`;
     // An element that has not drawn (it is defined, and the host still sleeps in the registry).
     customElements.define(tag, class extends HTMLElement {});
     const load = vi.fn();
-    configureResume({ tables, load });
+    configureResume({ tables, load, patience: 500 });
     const { host, button } = sleeping(tag);
     let heard = 0;
     button.addEventListener("click", () => heard++);
-    await wake(click(), [button, host]);
+    const done = wake(click(), [button, host]);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(heard).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(heard).toBe(1);
+    expect(load).not.toHaveBeenCalled();
+    // It is not asleep any more: the next event goes at once, and the host draws again if its element renders after all.
+    expect(registry().has(host)).toBe(false);
     await wake(click(), [button, host]);
     expect(heard).toBe(2);
-    expect(load).not.toHaveBeenCalled();
-    expect(registry().has(host)).toBe(true);
+    expect(recordOf(host)).toBe(0);
+  });
+
+  it("does not leave a host that failed in its setup waiting", async () => {
+    const { host, button } = sleeping(`ek-replay-${n++}`);
+    const waiting = new Promise<void>((done) => awake.set(host, done));
+    resumeFailed(host);
+    await waiting;
+    expect(registry().has(host)).toBe(false);
+    resumeFailed(button);
+  });
+
+  it("replays a click on a checkbox as the visitor left it, and the handler sees that", async () => {
+    configureResume({ tables });
+    const { host } = sleeping(`ek-replay-${n++}`);
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    host.append(input);
+    // The visitor's click made it checked.
+    input.checked = true;
+    const seen: boolean[] = [];
+    input.addEventListener("click", () => seen.push(input.checked));
+    await wake(click(), [input, host]);
+    expect(seen).toEqual([true]);
+    expect(input.checked).toBe(true);
+  });
+
+  it("shows a checkbox the toggled value for a click that was prevented, as the page did, and leaves it as it is", async () => {
+    configureResume({ tables });
+    const { host } = sleeping(`ek-replay-${n++}`);
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    host.append(input);
+    const seen: boolean[] = [];
+    input.addEventListener("click", () => seen.push(input.checked));
+    const prevented = click();
+    prevented.preventDefault();
+    await wake(prevented, [input, host]);
+    // A prevented click toggles the control for its listeners and puts it back: so it did for the visitor.
+    expect(seen).toEqual([true]);
+    expect(input.checked).toBe(false);
+  });
+
+  it("asks for a host once when a replay and the wake attribute both do: one wait serves both", async () => {
+    vi.useFakeTimers();
+    let loaded = 0;
+    let host!: Element;
+    configureResume({
+      tables,
+      load: async () => {
+        loaded++;
+      },
+    });
+    const made = sleeping(`ek-replay-${n++}`);
+    host = made.host;
+    host.setAttribute("wake", "load");
+    wakeSleepers();
+    const done = wake(click(), [made.button, host]);
+    await vi.advanceTimersByTimeAsync(0);
+    // The element has rendered: every one that waited goes on, well before the patience is out.
+    resumeAwake(host);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(loaded).toBe(1);
+  });
+
+  it("replays a click on a radio as the visitor left the group", async () => {
+    configureResume({ tables });
+    const { host } = sleeping(`ek-replay-${n++}`);
+    const form = document.createElement("form");
+    const radios = ["a", "b"].map((value) => Object.assign(document.createElement("input"), { type: "radio", name: "g", value }));
+    const other = Object.assign(document.createElement("input"), { type: "radio", name: "other", checked: true });
+    form.append(...radios, other);
+    host.append(form);
+    radios[1].checked = true;
+    const seen: boolean[] = [];
+    radios[1].addEventListener("click", () => seen.push(radios[1].checked));
+    await wake(click(), [radios[1], form, host]);
+    expect(seen).toEqual([true]);
+    expect(radios.map((r) => r.checked)).toEqual([false, true]);
+    expect(other.checked).toBe(true);
   });
 
   it("goes ahead when nothing can load the module", async () => {

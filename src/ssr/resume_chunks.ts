@@ -79,12 +79,14 @@ export function cutChunks(doc: Document): string {
     );
     share[owner][key] = value;
   }
+  // The chunks that hold state number it one after the other, so that the browser finds them by counting.
+  let written = 0;
   groups.forEach((_, i) => {
     let last = anchors[i];
     if (Object.keys(share[i]).length) {
       const el = doc.createElement("script");
       el.setAttribute("type", "application/json");
-      el.setAttribute("id", i === 0 ? STATE : `${STATE}-${i + 1}`);
+      el.setAttribute("id", ++written === 1 ? STATE : `${STATE}-${written}`);
       el.textContent = JSON.stringify(share[i]).replace(/</g, "\\u003c");
       body.insertBefore(el, last.nextSibling);
       last = el;

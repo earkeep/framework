@@ -3,7 +3,7 @@
  * when a wake asks for it. What they do is logged on the window they run in, which is the page's, so a test sees it.
  */
 import { UIElement } from "../../../src/element.ts";
-import { html, repeat } from "../../../src/template.ts";
+import { html, repeat, type Template } from "../../../src/template.ts";
 import { reactive } from "../../../src/reactivity.ts";
 
 type Page = typeof globalThis & { __log: string[]; __state: typeof state };
@@ -13,6 +13,28 @@ const state = reactive({ files: ["notes.md", "todo.md"] });
 const log = (what: string) => ((globalThis as Page).__log ??= []).push(what);
 
 const elements: Record<string, () => CustomElementConstructor> = {
+  // Defined, and never takes over its drawing: what a host is when its view model never loads.
+  "ek-inert": () => class extends HTMLElement {},
+  // Fails in its setup, as an element does that has a bug.
+  "ek-broken": () =>
+    class extends UIElement {
+      render(): Template {
+        throw new Error("a bug");
+      }
+    },
+  "ek-check": () =>
+    class extends UIElement {
+      render() {
+        return html`<input type="checkbox" @click=${(e: Event) => log(`checked ${(e.target as HTMLInputElement).checked}`)} />`;
+      }
+    },
+  "ek-skip": () =>
+    class extends UIElement {
+      render() {
+        return html`<p>drawn in the browser</p>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

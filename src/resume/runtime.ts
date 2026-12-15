@@ -12,35 +12,38 @@
  * `interaction`, or no attribute, is the event wake above. `wakeSleepers` does it, for the hosts in the document's own tree.
  */
 import { reportError } from "../errors.ts";
-import { awake, registry, resumeConfig } from "./client.ts";
+import { abandon, awake, registry, resumeConfig } from "./client.ts";
 
 export { configureResume } from "./client.ts";
 export { defineTables } from "./wire.ts";
 
-/** The longest a replay waits for a host's module and first render. */
+/** The longest a replay waits for a host's module and first render, unless the build says otherwise. */
 const PATIENCE = 10_000;
 
+/** The wake of each host that has begun: the replays and the wake attribute may both ask for it, and the one wait serves them all. */
 const waking = new WeakMap<Element, Promise<void>>();
 
 /** Loads the module of a sleeping host (once), and resolves when the host has rendered, or when it will not. */
 function ready(host: Element): Promise<void> {
+  // A host that has woken by itself (its module came with another) is no longer asleep: nothing is to be waited for.
+  if (!registry().has(host)) return Promise.resolve();
   let promise = waking.get(host);
   if (!promise) {
     promise = new Promise<void>((done) => {
-      const timer = setTimeout(() => giveUp(), PATIENCE);
       const resolve = () => {
         clearTimeout(timer);
         done();
       };
       // What gives up leaves the registry, or the replay of the event would wake it again, for ever (the bootstrap hears it).
       const giveUp = () => {
-        registry().delete(host);
+        abandon(host);
         resolve();
       };
+      const timer = setTimeout(giveUp, resumeConfig()?.patience ?? PATIENCE);
       awake.set(host, resolve);
       const load = resumeConfig()?.load;
-      // A defined element renders, and so adopts its drawing, on its own; one nothing can load never will.
-      if (customElements.get(host.localName)) return resolve();
+      // A defined element renders, and so adopts its drawing, on its own (when its view model has loaded): it is waited for.
+      if (customElements.get(host.localName)) return;
       if (!load) return giveUp();
       Promise.resolve(load(host.localName)).catch((error) => {
         reportError(error, host);
@@ -53,16 +56,36 @@ function ready(host: Element): Promise<void> {
 }
 
 async function replay(event: Event, path: EventTarget[]) {
-  await Promise.all(path.filter((node): node is Element => node instanceof Element && registry().has(node)).map(ready));
+  const hosts = path.filter((node): node is Element => node instanceof Element && registry().has(node));
+  await Promise.all(hosts.map(ready));
+  // Each host is out of the registry now (it took over its drawing, or was given up on), so the bootstrap does not hear the replay.
   const target = path[0];
   if (!(target instanceof Node) || !target.isConnected) return;
   // An event of the same type and with the same properties, which is not the event itself: that one is over.
   const again = new (event.constructor as new (type: string, init: Event) => Event)(event.type, event);
-  // The click's default action (a checkbox, a submit, a link) was done when the user clicked: the replay is for the handlers.
+  if (event.type !== "click") return void target.dispatchEvent(again);
+  // The click's default action (a checkbox, a submit, a link) was done when the user clicked: the replay is for the handlers,
+  // and a control it would toggle again is put as it is for them to see, and as the user left it.
+  const kept = control(target);
   const keep = (e: Event) => e.preventDefault();
-  if (event.type === "click") window.addEventListener("click", keep, true);
+  window.addEventListener("click", keep, true);
+  // A click that was prevented did not toggle the control: it is as the visitor sees it.
+  if (!event.defaultPrevented) kept?.flip();
   target.dispatchEvent(again);
   window.removeEventListener("click", keep, true);
+  kept?.restore();
+}
+
+/** A checkbox or radio a click toggles: `flip` readies it for the toggle of the replayed click, `restore` puts it back as the visitor left it. */
+function control(target: Node) {
+  if (!(target instanceof HTMLInputElement) || (target.type !== "checkbox" && target.type !== "radio")) return null;
+  const radios = (target.getRootNode() as ParentNode).querySelectorAll<HTMLInputElement>("input[type=radio]");
+  const same = target.type === "radio" ? [...radios].filter((r) => r.name === target.name && r.form === target.form) : [target];
+  const states = same.map((el) => [el, el.checked] as const);
+  return {
+    flip: () => void (target.checked = !target.checked),
+    restore: () => void states.forEach(([el, checked]) => (el.checked = checked)),
+  };
 }
 
 let turn: Promise<void> = Promise.resolve();

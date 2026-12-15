@@ -3,7 +3,9 @@ import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
 import { bootstrap } from "../../src/resume/bootstrap.ts";
 import { bootstrapHash } from "../../src/ssr/csp.ts";
-import { body, resumed } from "./resume_fixtures.ts";
+import { createRenderer } from "../../src/ssr/render.ts";
+import { defineTables } from "../../src/resume/wire.ts";
+import { body, resumed, tables } from "./resume_fixtures.ts";
 
 /** What a build's runtime entry looks like: a hashed file under the assets folder. */
 const ENTRY = "/assets/earkeep-runtime-AbCdEf12.js";
@@ -43,6 +45,56 @@ describe("a page rendered with an entry", () => {
   it("puts it before what the page already has in its head", async () => {
     const result = await resumed("<ek-hello></ek-hello>", { entry: ENTRY });
     expect(result.html.indexOf("<script>")).toBeLessThan(result.html.indexOf("<ek-hello"));
+  });
+});
+
+describe("where the bootstrap goes in the head", () => {
+  const render = (head: string) =>
+    createRenderer({ resume: { tables, check: true, entry: ENTRY } }).render({
+      url: "https://app.test/",
+      html: `<!doctype html><html><head>${head}</head><body><ek-hello></ek-hello></body></html>`,
+    });
+
+  it("follows the charset, which must stay within the first 1,024 bytes", async () => {
+    const { html, errors } = await render('<meta charset="utf-8"><title>Files</title>');
+    expect(errors).toEqual([]);
+    const charset = html.indexOf('<meta charset="utf-8">');
+    expect(charset).toBeGreaterThan(0);
+    expect(charset + '<meta charset="utf-8">'.length).toBeLessThan(1024);
+    expect(html).toContain(`<meta charset="utf-8"><script>${bootstrap(ENTRY)}</script><title>`);
+  });
+
+  it("follows the content security policy that is to cover it, wherever the policy is in the head", async () => {
+    const { html } = await render(
+      `<meta charset="utf-8"><title>t</title><meta http-equiv="Content-Security-Policy" content="script-src 'self'"><link rel="icon" href="/i.png">`,
+    );
+    expect(html).toMatch(/<meta http-equiv="Content-Security-Policy"[^>]*><script>/);
+    expect(html.indexOf("<script>")).toBeLessThan(html.indexOf('<link rel="icon"'));
+  });
+
+  it("follows the older charset, the http-equiv content type", async () => {
+    const { html } = await render(
+      '<meta name="viewport" content="width=device-width"><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><title>t</title>',
+    );
+    expect(html).toContain(`charset=utf-8"><script>${bootstrap(ENTRY)}</script><title>`);
+  });
+
+  it("is first when the head has neither", async () => {
+    expect((await render("<title>t</title>")).html).toContain(`<head><script>${bootstrap(ENTRY)}</script><title>`);
+  });
+});
+
+describe("a host the writer skips, on a page with an entry", () => {
+  it("wakes on load: the page gets the runtime as a module script, and the check passes", async () => {
+    const result = await resumed("<ek-hello></ek-hello><ek-table></ek-table>", {
+      entry: ENTRY,
+      tables: defineTables({ v: 7, tags: ["ek-hello"], names: [], overlays: [], branches: [] }),
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual(["<ek-table> is not resumable: its tag is not in the tag table"]);
+    expect(result.html).toContain('<ek-table wake="load">');
+    expect(result.html).toContain('{"v":7,"c":-1,"s":-1,"p":[]}');
+    expect(result.html).toContain(`<script type="module" src="${ENTRY}"></script></body>`);
   });
 });
 

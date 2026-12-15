@@ -68,12 +68,14 @@ describe("a page cut into chunks", () => {
     expect(r.html).not.toContain("earkeep-chunk");
   });
 
-  it("gives a chunk's state the next id even when the first chunk has none, and a state of no overlay on the page to the first", async () => {
+  it("numbers the state scripts of the chunks that hold state, whichever chunk is first, and a state of no overlay on the page to the first", async () => {
     const r = await page("<ek-ch-c></ek-ch-c><ek-ch-b></ek-ch-b>");
     expect(r.errors).toEqual([]);
     expect(r.chunks).toHaveLength(2);
     expect(r.chunks![0]).not.toContain("earkeep-state");
-    expect(r.chunks![1]).toContain('id="earkeep-state-2"');
+    // Numbered by the chunks that hold state, one after the other.
+    expect(r.chunks![1]).toContain('id="earkeep-state"');
+    expect(r.chunks![1]).not.toContain("earkeep-state-2");
   });
 
   it("keeps the state of an overlay no chunk holds with the first chunk", async () => {

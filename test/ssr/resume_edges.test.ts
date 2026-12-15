@@ -19,6 +19,9 @@ interface Edge {
 
 let count = 0;
 
+/** The script of a host the writer could not describe (its tag is the one defined last). */
+const drawnAgain = (_: number, unlisted = false) => ({ v: 1, c: unlisted ? -1 : 0, s: -1, p: [] });
+
 /** Defines a host of its own that draws `template`, renders a page with it and returns the page and its script. */
 async function edge(template: (el: HTMLElement) => unknown, o: Edge = {}) {
   const tag = `ek-edge-${++count}`;
@@ -123,7 +126,7 @@ describe("ranges", () => {
           (k) => (k === "a" ? html`<dt>${k}</dt><dd>x</dd>` : html`<dt>x</dt>`),
         )}</dl>`,
     );
-    expect(mixed.scripts).toEqual([]);
+    expect(mixed.scripts).toEqual([drawnAgain(count)]);
     expect(mixed.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: the items of a repeat have different parts`]);
     const widths = await edge(
       () =>
@@ -177,8 +180,10 @@ describe("ranges", () => {
           (k) => html`<li>${k}</li>`,
         )}</ul>`,
     );
-    expect(collide.scripts).toEqual([]);
-    expect(collide.html).toBe("<ek-edge-" + count + "><ul><li>k32728</li><li>k261234</li></ul></ek-edge-" + count + ">");
+    expect(collide.scripts).toEqual([drawnAgain(count)]);
+    expect(collide.html).toBe(
+      `<ek-edge-${count} wake="load"><ul><li>k32728</li><li>k261234</li></ul><script type="application/earkeep+json">{"v":1,"c":0,"s":-1,"p":[]}</script></ek-edge-${count}>`,
+    );
     expect(collide.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: two keys of a repeat hash alike`]);
   });
 });
@@ -205,7 +210,9 @@ describe("bindings", () => {
 describe("hosts the writer cannot describe get no script and a warning, and the page stays clean", () => {
   const stale = async (template: () => unknown, reason: string, o: Edge = {}) => {
     const r = await edge(template, o);
-    expect(r.scripts).toEqual([]);
+    // A script that marks the host stale, and wake="load": the browser draws it again, as the page loads (SSR-26).
+    expect(r.scripts).toEqual([drawnAgain(count, o.tags?.length === 0)]);
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
     expect(r.html).not.toMatch(/<!--[[\]]-->/);
     expect(r.result.errors).toEqual([]);
     expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: ${reason}`]);
@@ -261,6 +268,22 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
           (k) => html`<tr><td>${k}</td></tr>`,
         )}</table>`,
       "a part is a direct child of a <table> (BLD-16)",
+    ));
+  it("a prevented default inside a repeat's item", () =>
+    stale(
+      () =>
+        html`<ul>${repeat(
+          ["a"],
+          (k) => k,
+          (k) => html`<li><a href="#x" @click.prevent=${() => {}}>${k}</a></li>`,
+        )}</ul>`,
+      "@click.prevent inside a repeat or a conditional (BLD-18)",
+    ));
+  it("a prevented default inside a conditional's branch", () =>
+    stale(
+      () => html`<p>${html`<a href="#x" @submit.prevent=${() => {}}>x</a>`}</p>`,
+      "@submit.prevent inside a repeat or a conditional (BLD-18)",
+      { branches: ['<a href="#x">x</a>'] },
     ));
   it("a closed shadow root", () =>
     stale(() => html`<p>x</p>`, "its shadow root is closed", { attach: (el) => el.attachShadow({ mode: "closed" }) }));

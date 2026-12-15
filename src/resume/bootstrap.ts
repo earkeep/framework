@@ -23,7 +23,7 @@
  * A record is the script's JSON with `x` (a node) added to each part of `p`.
  */
 const SOURCE =
-  'const S="script[type*=earkeep]",R=self[Symbol.for("earkeep.resume")]=new WeakMap,' +
+  'const S=\'[type="application/earkeep+json"]\',R=self[Symbol.for("earkeep.resume")]=new WeakMap,' +
   'E="click input change submit keydown keyup focusin focusout pointerdown pointerup".split(" "),' +
   "T=n=>[...n.shadowRoot?.children||[],...n.children].flatMap(e=>[e.localName,.../-/.test(e.localName)?[]:T(e)])," +
   "Y=s=>{let j,r=0;try{j=JSON.parse(s.text)}catch{return}const h=s.parentNode;s.remove();h.shadowRoot?.querySelectorAll(S).forEach(Y);" +

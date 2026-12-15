@@ -30,6 +30,8 @@ export interface ResumeConfig {
   tables: BuildTables;
   /** Loads the module that defines `tag`, when a wake needs it (nothing else loads an element of a resumable page). */
   load?: (tag: string) => Promise<unknown> | void;
+  /** How long a wake waits for a host's module and first render before it gives up on the host, in ms. Default 10,000. */
+  patience?: number;
 }
 
 let config: ResumeConfig | null = null;
@@ -89,6 +91,7 @@ function resolveScript(host: Element, script: Element): HostRecord | 0 {
  * when no server drew the host.
  */
 export function recordOf(host: Element): HostRecord | 0 | undefined {
+  if (abandoned.has(host)) return 0;
   const known = registry().get(host);
   if (known !== undefined) return known;
   const last = host.lastElementChild;
@@ -229,6 +232,20 @@ export function resumeContainer(container: Element | ShadowRoot): void {
 }
 
 const marked = new WeakSet<Node>();
+
+/** Hosts a wake gave up on: if their element renders after all, it draws again instead of adopting. */
+const abandoned = new WeakSet<Element>();
+
+/** A wake gives up on `host` (its module did not load, or it did not render in time): it is not asleep any more, so no event wakes it again. */
+export function abandon(host: Element): void {
+  registry().delete(host);
+  abandoned.add(host);
+}
+
+/** Called when `host`'s setup failed: it leaves the registry, and what waits for it goes on. */
+export function resumeFailed(host: Element): void {
+  if (config && registry().delete(host)) awake.get(host)?.();
+}
 
 /** Called when the first render of `container` has taken over the drawing: the host leaves the registry, and what waits for it goes on. */
 export function resumeAwake(container: Element | ShadowRoot): void {
