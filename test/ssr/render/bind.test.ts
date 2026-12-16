@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { InjectEvent } from "@earkeep/framework/di";
 import { createRenderer } from "../../../src/ssr/render.ts";
-import { strip } from "./helpers.ts";
+import { build, strip } from "./helpers.ts";
 import { BoundForm, type BoundFormViewModel } from "../app/src/bound.ts";
 
 const meta = Object.getOwnPropertySymbols(BoundForm).map((k) => (BoundForm as unknown as Record<symbol, { token?: string }>)[k]);
@@ -26,6 +26,7 @@ async function render(model: Partial<BoundFormViewModel>) {
     ...model,
   };
   const renderer = createRenderer({
+    build,
     setup({ document }) {
       document.body!.addEventListener(InjectEvent.type, (e) => {
         const event = e as InjectEvent<BoundFormViewModel>;

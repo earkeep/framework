@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHandler } from "../../src/ssr/handler.ts";
 import { createRenderer } from "../../src/ssr/render.ts";
+import { build } from "./build.ts";
 import { fileForRoute, prerender, serve, toNodeListener } from "../../src/ssr/node.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
@@ -64,7 +65,11 @@ describe("the handler", () => {
   it("renders pages from the upstream, with Link headers, and passes the rest through (SSR-1)", async () => {
     const origin = await upstream();
     const logs: string[] = [];
-    const handle = createHandler({ renderer: createRenderer(), upstream: origin, log: (m, level) => void logs.push(`${level} ${m}`) });
+    const handle = createHandler({
+      renderer: createRenderer({ build }),
+      upstream: origin,
+      log: (m, level) => void logs.push(`${level} ${m}`),
+    });
     const page = await handle(new Request("https://public.test/hi", { headers: { cookie: "session=ada", "accept-encoding": "gzip" } }));
     expect(page.status).toBe(200);
     expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -83,14 +88,14 @@ describe("the handler", () => {
     const inner = await handle(new Request("https://public.test/", { headers: { "x-earkeep-render": "subrequest" } }));
     expect(await inner.text()).toBe(PAGE);
     // A reply without a type is not a page.
-    const untyped = createHandler({ renderer: createRenderer(), upstream: async () => new Response(null) });
+    const untyped = createHandler({ renderer: createRenderer({ build }), upstream: async () => new Response(null) });
     expect(await (await untyped(new Request("https://public.test/"))).text()).toBe("");
   });
 
   it("sends a page that failed to render as it came, logging why (SSR-3, SSR-20)", async () => {
     const logs: string[] = [];
     const handle = createHandler({
-      renderer: createRenderer(),
+      renderer: createRenderer({ build }),
       upstream: async () => new Response(PAGE, { headers: { "content-type": "text/html" } }),
       log: (m, level) => void logs.push(`${level} ${m}`),
     });
@@ -112,13 +117,13 @@ describe("the handler", () => {
       },
     );
     const quiet = createHandler({
-      renderer: createRenderer(),
+      renderer: createRenderer({ build }),
       upstream: async () => new Response("<x-measures></x-measures>", { headers: { "content-type": "text/html" } }),
     });
     expect((await quiet(new Request("https://public.test/"))).status).toBe(200);
     const logs: string[] = [];
     const loud = createHandler({
-      renderer: createRenderer(),
+      renderer: createRenderer({ build }),
       upstream: async () => new Response("<x-measures></x-measures>", { headers: { "content-type": "text/html" } }),
       log: (m, level) => void logs.push(level),
     });
@@ -214,7 +219,7 @@ describe("prerendering", () => {
     const { written, failed } = await prerender({
       routes: ["/", "/about", "/broken"],
       out,
-      renderer: createRenderer(),
+      renderer: createRenderer({ build }),
       log: (m) => void logs.push(m),
     });
     expect(written).toEqual([join(out, "index.html"), join(out, "about", "index.html")]);
@@ -241,7 +246,7 @@ describe("prerendering", () => {
       },
     );
     const warn = vi.fn();
-    await prerender({ routes: ["/"], out, renderer: createRenderer(), log: warn });
+    await prerender({ routes: ["/"], out, renderer: createRenderer({ build }), log: warn });
     expect(seen.sort()).toEqual([
       "/a-page 200 text/html; charset=utf-8",
       "/blob.xyz 200 application/octet-stream",
@@ -255,9 +260,9 @@ describe("prerendering", () => {
     const origin = await upstream();
     const out = mkdtempSync(join(tmpdir(), "earkeep-ssr-"));
     dirs.push(out);
-    const { written } = await prerender({ routes: ["/from-upstream"], out, renderer: createRenderer(), upstream: origin });
+    const { written } = await prerender({ routes: ["/from-upstream"], out, renderer: createRenderer({ build }), upstream: origin });
     expect(readFileSync(written[0], "utf8")).toContain("at /from-upstream");
-    await expect(prerender({ routes: ["/"], out: join(out, "nothing"), renderer: createRenderer() })).rejects.toThrow(
+    await expect(prerender({ routes: ["/"], out: join(out, "nothing"), renderer: createRenderer({ build }) })).rejects.toThrow(
       /index.html does not exist/,
     );
   });

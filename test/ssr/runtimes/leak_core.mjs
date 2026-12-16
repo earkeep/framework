@@ -1,15 +1,15 @@
 // Renders many pages at once, some failing, holding each page's document and window only weakly, to see whether
 // any outlives its request. Shared by leak.mjs (Node, Bun) and leak_worker.mjs (workerd).
 
-/** `server`: the built server module; `page`: the client's index.html; `gc`: the runtime's forced collection. */
-export function leakCheck(server, page, gc) {
+/** `server`: the built server module; `page`: the client's index.html; `gc`: the runtime's forced collection; `resume`: its earkeep-resume.json. */
+export function leakCheck(server, page, gc, resume) {
   let watching = false;
   let rendered = 0;
   const refs = [];
   server.watchPages((p) => {
     if (watching) refs.push(new WeakRef(p.document), new WeakRef(p.window));
   });
-  const handle = server.handler(page);
+  const handle = server.handler(page, undefined, resume);
   const round = (n) =>
     Promise.all(
       Array.from({ length: n }, (_, i) => {

@@ -5,10 +5,10 @@
  */
 import { install, customElements, pages, runtime, type Page } from "./install.ts";
 import { connectTree, Document, Element, shadowOf, type Node } from "./dom/nodes.ts";
-import { DEV, overlayFilesOf, RUN } from "../server_protocol.ts";
+import { DEV, defineTables, overlayFilesOf, RUN, type BuildTables, type ResumeTables } from "../server_protocol.ts";
 import { parseDocument, serializeDocument } from "./dom/html.ts";
 import { Window } from "./window.ts";
-import { writeResume, type ResumeOptions } from "./resume.ts";
+import { writeResume } from "./resume.ts";
 import { checkResume } from "./resume_check.ts";
 import { chunksOf, cutChunks } from "./resume_chunks.ts";
 
@@ -20,6 +20,14 @@ export interface PageSetup {
   document: Document;
   url: URL;
   headers: Headers;
+}
+
+/** What the renderer needs of the client build to write resumable pages: the tables the build generated and the URL of
+ * its runtime entry. It is the shape of `earkeep-resume.json`, which a client build writes at its root. */
+export interface ResumeBuild {
+  tables: BuildTables | ResumeTables;
+  /** The runtime entry's URL, as the visitor's browser resolves it: the page gets the head bootstrap that imports it on the first wake. */
+  entry?: string;
 }
 
 export interface RendererOptions {
@@ -35,9 +43,15 @@ export interface RendererOptions {
   chunks?: (file: string) => string[];
   /** Runs in each render, before the page's elements upgrade: per-request work such as picking a language. */
   setup?: (page: PageSetup) => void | Promise<void>;
-  /** Write resumable pages: clean markup, with a script on each host that addresses its dynamic parts by position
-   * (SSR-23 to SSR-27). Without it the pages keep the comment markers a hydrating browser walks (SSR-7). */
-  resume?: ResumeOptions;
+  /** The client build's tables and runtime entry (SSR-23): a function is asked in each render, so a development
+   * server hands over the current ones. The dev plugin and the `earkeep-ssr` command find them on their own (the build
+   * writes `earkeep-resume.json`); a renderer made by hand passes them, from that file. A render without them fails. */
+  build?: ResumeBuild | (() => ResumeBuild | Promise<ResumeBuild>);
+  /** Re-parse the output and fail on a path that misses its node (SSR-27). Default: in development builds. */
+  check?: boolean;
+  /** Cut the page into chunks (`RenderResult.chunks`), so that a browser reading the first wakes its hosts while the next is
+   * in flight (SSR-35). */
+  stream?: boolean;
 }
 
 export interface RenderRequest {
@@ -56,7 +70,7 @@ export interface RenderResult {
   ok: boolean;
   /** The rendered page, or the original page when the render failed. */
   html: string;
-  /** With `resume.chunks`: the page cut after each child of `<body>` that holds a host, whole hosts in each chunk, the state
+  /** With `stream`: the page cut after each child of `<body>` that holds a host, whole hosts in each chunk, the state
    * of their models after them (SSR-35); `html` is the chunks joined. */
   chunks?: string[];
   errors: string[];
@@ -64,6 +78,11 @@ export interface RenderResult {
   /** Same-origin scripts and styles the page loads, for `Link: preload` headers. */
   preload: { url: string; as: "script" | "style" }[];
 }
+
+/** The lookup of each plain `{ v, tags }` a render is given, made once: a build's tables are the same object in every render. */
+const lookups = new WeakMap<BuildTables, ResumeTables>();
+const lookupOf = (tables: BuildTables | ResumeTables): ResumeTables =>
+  "indexOf" in tables ? tables : (lookups.get(tables) ?? lookups.set(tables, defineTables(tables)).get(tables)!);
 
 const FORWARDED = ["cookie", "authorization", "accept-language", "user-agent"];
 
@@ -121,6 +140,7 @@ class Render implements Page {
   readonly #errors: string[] = [];
   readonly #warnings: string[] = [];
   readonly #warned = new Set<string>();
+  #build: ResumeBuild | null = null;
   #failed = false;
   #done = false;
   #finish: () => void = () => {};
@@ -206,6 +226,10 @@ class Render implements Page {
   async run(): Promise<RenderResult> {
     const doc = this.document;
     try {
+      const build = this.#options.build;
+      this.#build = typeof build === "function" ? await build() : (build ?? null);
+      if (!Array.isArray(this.#build?.tables?.tags))
+        throw new Error("The renderer has no resume tables: pass `build` (the client build's earkeep-resume.json).");
       parseDocument(this.#request.html, doc);
       doc.documentElement!.setAttribute("data-earkeep-render", "server");
       await this.#options.setup?.({ window: this.window, document: doc, url: this.#url, headers: this.#headers });
@@ -226,19 +250,20 @@ class Render implements Page {
     if (!this.#failed) {
       const doc = this.document;
       doc.documentElement!.removeAttribute("data-earkeep-render");
-      const strip = new Set<Node>();
-      for (const selector of this.#options.strip ?? []) for (const el of everyElement(doc)) if (el.matches(selector)) strip.add(el);
       // Hosts inside what is stripped are gone before the scripts are written, so the check counts the page's.
-      if (this.#options.resume) for (const el of strip) el.parentNode!.removeChild(el);
-      const resumed = this.#options.resume ? writeResume(doc, this.#options.resume) : null;
-      const mark = resumed && this.#options.resume!.chunks ? cutChunks(doc) : null;
-      html = serializeDocument(doc, { shadowRoots: true, strip });
+      for (const selector of this.#options.strip ?? []) {
+        for (const el of [...everyElement(doc)]) if (el.matches(selector)) el.parentNode!.removeChild(el);
+      }
+      const { tables, entry } = this.#build!;
+      const resumed = writeResume(doc, { tables: lookupOf(tables), entry });
+      const mark = this.#options.stream ? cutChunks(doc) : null;
+      html = serializeDocument(doc, { shadowRoots: true });
       if (mark) {
         chunks = chunksOf(html, mark);
         html = chunks.join("");
       }
-      this.#warnings.push(...(resumed?.skipped ?? []));
-      if (resumed && (this.#options.resume!.check ?? DEV)) {
+      this.#warnings.push(...resumed.skipped);
+      if (this.#options.check ?? DEV) {
         for (const problem of checkResume(html, resumed.hosts))
           this.#errors.push(`The resumable page does not match its scripts: ${problem}`);
         this.#failed = this.#errors.length > 0;

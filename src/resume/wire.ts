@@ -19,6 +19,13 @@ export const EVENTS = [
   "pointerup",
 ] as const;
 
+/** The module the server loads for its half of the tables: `export const tables = { v, tags }`. */
+export const RESUME_TABLES_ID = "virtual:earkeep/resume-tables";
+/** The browser's runtime entry in the dev server, the URL the plugin injects into the page. */
+export const RESUME_DEV_URL = "/@earkeep/resume";
+/** Written at the root of a client build of a server-rendering app: `{ entry, tables }`. */
+export const RESUME_FILE = "earkeep-resume.json";
+
 /** The kinds of a part (`k`). */
 export const KIND = { text: 0, attribute: 1, property: 2, event: 3, repeat: 4, conditional: 5 } as const;
 

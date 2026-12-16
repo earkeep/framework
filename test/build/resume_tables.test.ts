@@ -131,6 +131,19 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     expect(chunk.dynamicImports.length).toBe(4); // the three element modules and the core
   });
 
+  it("BLD-21: the runtime entry exports wake under that name, whatever else the page's script imports of its chunk", async () => {
+    const root = writeProject({
+      ...files,
+      "index.html": files["index.html"].replace("<body>", `<body><script type="module" src="/src/main.ts"></script>`),
+      "src/main.ts": `import "./ShopApp";`,
+    });
+    const result = await build({ ...viteConfig(root), mode: "production", build: { write: false } });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+    const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
+    const chunk = outputs.find((o) => o.fileName === info.entry.slice(1)) as { exports: string[] };
+    expect(chunk.exports).toContain("wake");
+  });
+
   it("BLD-21: without server rendering the build writes no resume file", async () => {
     const root = writeProject(files);
     const result = await build({

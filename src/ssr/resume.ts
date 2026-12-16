@@ -26,14 +26,10 @@ import {
 export interface ResumeOptions {
   /** The build's tables: a host whose tag is not in them is not resumable. */
   tables: ResumeTables;
-  /** Re-parse the output and fail on a path that misses its node (SSR-27). Default: in development builds. */
-  check?: boolean;
   /** The URL of the runtime entry (a module that exports `wake`): the page gets the head bootstrap (SSR-29) that imports it
-   * on the first wake. Without it the page has no bootstrap and each host is resolved when its element renders (SSR-28). */
+   * on the first wake. Without it the page has no bootstrap and each host is resolved when its element renders (SSR-28). A host that wakes
+   * by itself gets a module script for the entry too, unless the page loads it already (the plugin puts one in every page). */
   entry?: string;
-  /** Cut the page into chunks (`RenderResult.chunks`), so that a browser reading the first wakes its hosts while the next is
-   * in flight (SSR-35). */
-  chunks?: boolean;
 }
 
 /** What a part's path must land on once the page is parsed again, for the development check. */
@@ -427,7 +423,8 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const head = options.entry === undefined ? null : doc_.head;
   // A host that wakes by itself (load, idle, visible) needs the runtime without an event: a module script loads it, and it
   // wakes them (SSR-34).
-  if (head && found.some(({ host }) => WAKES.has(host.getAttribute("wake")!))) {
+  const loaded = doc_.querySelectorAll('script[type="module"][src]').some((el) => el.getAttribute("src") === options.entry);
+  if (head && !loaded && found.some(({ host }) => WAKES.has(host.getAttribute("wake")!))) {
     const el = doc_.createElement("script");
     el.setAttribute("type", "module");
     el.setAttribute("src", options.entry!);

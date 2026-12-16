@@ -1,4 +1,5 @@
 import { fnv1a, type BuildTables } from "./wire.ts";
+export { RESUME_DEV_URL, RESUME_FILE, RESUME_TABLES_ID } from "./wire.ts";
 
 /** What the plugin generates for resumable pages: the tables the server and the browser share, and the browser's runtime entry. */
 

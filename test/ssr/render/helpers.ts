@@ -1,11 +1,20 @@
 /** The test app's page and a stand-in for its server, for render tests. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Fetcher } from "../../../src/ssr/render.ts";
+import { tables } from "virtual:earkeep/resume-tables";
+import type { Fetcher, ResumeBuild } from "../../../src/ssr/render.ts";
+
+/** The test app's build, as the plugin generates it (BLD-19): what a renderer of the app is given. */
+export const build: ResumeBuild = { tables, entry: "/@earkeep/resume" };
 
 export const page = readFileSync(join(import.meta.dirname, "../app/index.html"), "utf8");
 
-export const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, "");
+/** The page without what resuming adds: the hosts' scripts, their `wake` attribute and the bootstrap, so what the app drew reads as it is. */
+export const strip = (html: string) =>
+  html
+    .replace(/<script type="application\/earkeep\+json">.*?<\/script>/g, "")
+    .replace(/<script>const S=.*?<\/script>/g, "")
+    .replace(/ wake="load"/g, "");
 
 /** What the app's server answers: /api/items with the session in the first title, after `delay` ms. */
 export function api(options: { delay?: (user: string) => number; hits?: Request[]; together?: number } = {}): Fetcher {

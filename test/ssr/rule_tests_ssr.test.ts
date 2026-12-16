@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { html, render } from "../../src/template.ts";
 import { createRenderer } from "../../src/ssr/render.ts";
+import { build as noTags } from "./build.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
 import { isServerRender } from "../../src/server_render.ts";
@@ -22,7 +23,7 @@ describe("a resumable render", () => {
   // The doc's example hosts: a text, an attribute, a conditional, a repeat, an event and a shadow root among them.
   const markup = "<ek-hello></ek-hello><ek-link></ek-link><ek-panel></ek-panel><ek-files-list></ek-files-list><ek-pin></ek-pin>";
 
-  it("writes no comment marker and no attribute of the framework's on a node, where a render without resume writes markers (SSR-23)", async () => {
+  it("writes no comment marker and no attribute of the framework's on a node (SSR-23)", async () => {
     const result = await resumed(markup);
     expect(result.errors).toEqual([]);
     expect(result.warnings).toEqual([]);
@@ -51,11 +52,6 @@ describe("a resumable render", () => {
       ["form", ""],
       ["button", ""],
     ]);
-
-    // The same hosts without the option: the markers of SSR-7, the default.
-    const plain = await createRenderer().render({ url: "https://app.test/", html: `<!doctype html><html><body>${markup}</body></html>` });
-    expect(plain.errors).toEqual([]);
-    expect(body(plain.html)).toContain("<!--[-->");
   });
 
   it('writes the two attributes it names and no other: data-earkeep-style on an adopted sheet\'s style, wake="load" on a host it cannot describe (SSR-23)', async () => {
@@ -100,7 +96,7 @@ describe("isServerRender", () => {
         }
       },
     );
-    const result = await createRenderer().render({
+    const result = await createRenderer({ build: noTags }).render({
       url: "https://app.test/",
       html: '<!doctype html><html lang="en"><body><x-asks-server></x-asks-server></body></html>',
     });

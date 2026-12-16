@@ -50,7 +50,7 @@ describe("a page rendered with an entry", () => {
 
 describe("where the bootstrap goes in the head (SSR-29)", () => {
   const render = (head: string) =>
-    createRenderer({ resume: { tables, check: true, entry: ENTRY } }).render({
+    createRenderer({ build: { tables, entry: ENTRY }, check: true }).render({
       url: "https://app.test/",
       html: `<!doctype html><html><head>${head}</head><body><ek-hello></ek-hello></body></html>`,
     });

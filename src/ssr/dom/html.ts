@@ -62,8 +62,6 @@ const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;
 export interface SerializeOptions {
   /** Write shadow roots, open and closed, as declarative shadow DOM, their adopted stylesheets as `<style>`. */
   shadowRoots?: boolean;
-  /** Leave these elements out. */
-  strip?: ReadonlySet<Node>;
 }
 
 export function serializeChildren(parent: ParentNode, options: SerializeOptions = {}): string {
@@ -81,7 +79,6 @@ export function serializeChildren(parent: ParentNode, options: SerializeOptions 
 }
 
 export function serializeElement(el: Element, options: SerializeOptions = {}): string {
-  if (options.strip?.has(el)) return "";
   const name = el.localName;
   (el as { choose?: () => void }).choose?.();
   let out = `<${name}`;

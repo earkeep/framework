@@ -19,3 +19,7 @@ declare module "virtual:earkeep/manifest" {
   const manifest: Manifest;
   export default manifest;
 }
+declare module "virtual:earkeep/resume-tables" {
+  /** The server's half of the resume tables the plugin generates: `{ v, tags }`, the shape the renderer's `build.tables` takes. */
+  export const tables: { v: number; tags: readonly string[] };
+}

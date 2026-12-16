@@ -4,7 +4,16 @@ import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { upstreamFetcher, type Renderer } from "./render.ts";
+import { upstreamFetcher, type Renderer, type ResumeBuild } from "./render.ts";
+import { RESUME_FILE } from "../server_protocol.ts";
+
+/** The client build's tables and runtime entry, from the `earkeep-resume.json` at the root of its folder. */
+export function readResumeBuild(clientDir: string): ResumeBuild {
+  const file = join(resolve(clientDir), RESUME_FILE);
+  if (!existsSync(file))
+    throw new Error(`${file} does not exist. Run vite build for the client first (the app must have server rendering on).`);
+  return JSON.parse(readFileSync(file, "utf8")) as ResumeBuild;
+}
 
 /** A fetch handler as a node:http request listener. */
 export function toNodeListener(handler: (request: Request) => Promise<Response>, onError?: (error: unknown) => void) {

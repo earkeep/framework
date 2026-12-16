@@ -2,11 +2,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { createRenderer, linkHeader, upstreamFetcher } from "../../../src/ssr/render.ts";
 import { runtime } from "../../../src/ssr/install.ts";
-import { api, page, stateOf, strip } from "./helpers.ts";
+import { build, api, page, stateOf, strip } from "./helpers.ts";
 import { observed, stopped } from "../app/src/items_model.ts";
 import "../app/src/items_app.ts";
 
-const renderer = createRenderer();
+const renderer = createRenderer({ build });
 const render = (user = "ada", path = "/", fetch = api()) =>
   renderer.render({ url: `https://app.test${path}`, html: page, headers: { cookie: `session=${user}` }, fetch });
 
@@ -28,8 +28,9 @@ describe("a render", () => {
   });
 
   it("writes shadow roots as declarative shadow DOM, with their styles (SSR-9)", async () => {
-    expect((await render()).html).toMatch(
-      /<x-pill data-kind="note" label="rendered on the server"><template shadowrootmode="open"><style data-earkeep-style>\s*span \{\s*color: rgb\(0, 128, 0\);\s*\}\s*<\/style><!--\[--><span data-kind="note">rendered on the server<\/span><!--\]--><\/template><\/x-pill>/,
+    const result = await render();
+    expect(result.html).toMatch(
+      /<x-pill data-kind="note" label="rendered on the server"[^>]*><template shadowrootmode="open"><style data-earkeep-style>\s*span \{\s*color: rgb\(0, 128, 0\);\s*\}\s*<\/style><span data-kind="note">rendered on the server<\/span><\/template>/,
     );
   });
 
@@ -86,7 +87,7 @@ describe("a render that fails", () => {
   });
 
   it("gives up after its timeout (SSR-3)", async () => {
-    const slow = createRenderer({ timeout: 50 });
+    const slow = createRenderer({ build, timeout: 50 });
     const result = await slow.render({
       url: "https://app.test/",
       html: page,

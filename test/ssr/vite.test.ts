@@ -44,9 +44,14 @@ const html = (url: string, headers: Record<string, string> = {}) => fetch(url, {
 
 describe("the dev server", () => {
   it("renders pages from the app's modules, loaded for the server", async () => {
-    const { url, logs } = await dev();
+    const { server, url, logs } = await dev();
     const page = await (await html(`${url}/u/ada`, { cookie: "session=ada" })).text();
-    expect(page).toContain("<h1>Items of <!--[-->ada<!--]--></h1>");
+    expect(page).toContain("<h1>Items of ada</h1>");
+    expect(page).not.toContain("<!--[-->");
+    // The tables the plugin generates and the entry it serves: nothing was passed to the renderer (SSR-23).
+    const tables = (await server.ssrLoadModule("virtual:earkeep/resume-tables")) as { tables: { v: number } };
+    expect(page).toContain(`"v":${tables.tables.v}`);
+    expect(page).toContain('import("/@earkeep/resume")');
     expect(page).toContain("Hello ada");
     expect(page).toContain('<template shadowrootmode="open">');
     expect(page).toContain('src="/@vite/client"');

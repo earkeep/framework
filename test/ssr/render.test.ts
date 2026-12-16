@@ -1,6 +1,7 @@
 /** The renderer's own behaviour, with elements of plain custom element classes. */
 import { describe, it, expect, vi } from "vitest";
 import { createRenderer, linkHeader, type Fetcher } from "../../src/ssr/render.ts";
+import { build } from "./build.ts";
 import { customElements, runtime } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
 import { html, render as draw } from "../../src/template.ts";
@@ -21,7 +22,7 @@ function element(name: string, connected: (el: HTMLElement) => void) {
 const pending = (el: HTMLElement, complete: unknown) =>
   el.dispatchEvent(Object.assign(new Event("pending-task", { bubbles: true }), { complete }));
 
-const renderer = createRenderer();
+const renderer = createRenderer({ build });
 const render = (body: string, options: { fetch?: Fetcher; headers?: HeadersInit; url?: string; r?: typeof renderer } = {}) =>
   (options.r ?? renderer).render({
     url: options.url ?? "https://app.test/page",
@@ -111,12 +112,14 @@ describe("errors", () => {
 
   it("fail it when setup throws", async () => {
     const throwing = createRenderer({
+      build,
       setup: () => {
         throw "plain";
       },
     });
     expect((await render("", { r: throwing })).errors).toEqual(["plain"]);
     const erring = createRenderer({
+      build,
       setup: async () => {
         throw new Error("setup");
       },
@@ -195,7 +198,7 @@ describe("the page's requests", () => {
   });
 
   it("go to the runtime for allowed hosts, and fail for others (SSR-2)", async () => {
-    const allowing = createRenderer({ allowHosts: ["api.test", "other.test:8443"] });
+    const allowing = createRenderer({ build, allowHosts: ["api.test", "other.test:8443"] });
     const reached: string[] = [];
     const runtimeFetch = vi.spyOn(runtime, "fetch").mockImplementation(async (r) => (reached.push((r as Request).url), new Response("")));
     const failures: string[] = [];
@@ -237,7 +240,7 @@ describe("the result", () => {
 
   it("leaves out stripped elements, in shadow trees too, and preloads only the page's own scripts and styles", async () => {
     element("x-shadowed", (el) => (el.attachShadow({ mode: "open" }).innerHTML = '<p class="drop">x</p><p>keep</p>'));
-    const stripping = createRenderer({ strip: [".drop"] });
+    const stripping = createRenderer({ build, strip: [".drop"] });
     const result = await render(
       `<div class="drop"><b></b></div><x-shadowed></x-shadowed>
        <script type="module" src="https://cdn.test/a.js"></script><script type="module" src="/b.js?v=1"></script><script src="/classic.js"></script>
@@ -265,14 +268,21 @@ describe("the result", () => {
 });
 
 describe("slots in light DOM", () => {
-  it("are drawn between markers, the start of one showing its fallback saying so (SL-11)", async () => {
+  it("are drawn between comment markers, the start of one showing its fallback saying so (SL-11)", async () => {
     element("x-slotted", (el) => {
       const slots = new LightSlots(el as never);
       draw(html`<h2><slot name="title">Untitled</slot></h2><div><slot></slot></div>`, el as never, { host: el });
       slots.fill();
     });
-    const result = await render(`<x-slotted><p>given</p></x-slotted>`);
-    expect(result.ok).toBe(true);
+    const slotted = createRenderer({ build: { tables: { v: 1, tags: ["x-slotted"] } } });
+    const result = await slotted.render({
+      url: "https://app.test/",
+      html: "<!doctype html><html><body><x-slotted><p>given</p></x-slotted></body></html>",
+    });
+    expect(result.errors).toEqual([]);
     expect(result.html).toContain("<h2><!--slot fallback-->Untitled<!--/slot--></h2><div><!--slot--><p>given</p><!--/slot--></div>");
+    // No marker of the framework's own parts: those are the host's script.
+    expect(result.html).not.toContain("<!--[-->");
+    expect(result.html).toContain('<script type="application/earkeep+json">');
   });
 });

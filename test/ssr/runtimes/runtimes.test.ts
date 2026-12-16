@@ -35,10 +35,10 @@ function expectOwnPages(pages: string[]) {
   expect(pages).toHaveLength(users.length);
   pages.forEach((html, i) => {
     const user = users[i];
-    expect(html).toContain(`<h1>Items of <!--[-->${user}<!--]--></h1>`);
+    expect(html).toContain(`<h1>Items of ${user}</h1>`);
     expect(html).toContain(`<p class="path" style="font-size:12px" data-user="${user}">/u/${user}</p>`);
     expect(html).toContain(`<button>Hello ${user}</button>`);
-    expect(html).toContain("<x-late-badge><!--[--><b>late</b><!--]--></x-late-badge>");
+    expect(html).toContain("<x-late-badge><b>late</b>");
     expect(html).toContain('<template shadowrootmode="open">');
     const state = JSON.parse(/<script type="application\/json" id="earkeep-state">(.*?)<\/script>/.exec(html)![1]);
     const items = Object.entries(state).find(([key]) => key.endsWith("/items_model#ItemsModel"))![1] as { user: string };
@@ -73,7 +73,10 @@ describe("rendering many pages at once", () => {
       modulesRoot: dirname(built.server),
       compatibilityDate: "2026-08-01",
       compatibilityFlags: ["nodejs_compat"],
-      bindings: { PAGE: readFileSync(join(built.client, "index.html"), "utf8") },
+      bindings: {
+        PAGE: readFileSync(join(built.client, "index.html"), "utf8"),
+        RESUME: readFileSync(join(built.client, "earkeep-resume.json"), "utf8"),
+      },
     });
     try {
       const pages = await Promise.all(
@@ -104,7 +107,10 @@ describe("Cloudflare Workers without the nodejs_compat flag", () => {
       modules: [{ type: "ESModule", path: built.server, contents: readFileSync(built.server, "utf8") }],
       modulesRoot: dirname(built.server),
       compatibilityDate: "2026-08-01",
-      bindings: { PAGE: readFileSync(join(built.client, "index.html"), "utf8") },
+      bindings: {
+        PAGE: readFileSync(join(built.client, "index.html"), "utf8"),
+        RESUME: readFileSync(join(built.client, "earkeep-resume.json"), "utf8"),
+      },
     });
     try {
       await expect(mf.ready).rejects.toThrow(/node:async_hooks/);
@@ -152,7 +158,10 @@ describe("memory across many requests", () => {
       modulesRoot: root,
       compatibilityDate: "2026-08-01",
       compatibilityFlags: ["nodejs_compat"],
-      bindings: { PAGE: readFileSync(join(built.client, "index.html"), "utf8") },
+      bindings: {
+        PAGE: readFileSync(join(built.client, "index.html"), "utf8"),
+        RESUME: readFileSync(join(built.client, "earkeep-resume.json"), "utf8"),
+      },
     });
     try {
       await mf.dispatchFetch("https://app.test/warm?perRound=50");
@@ -184,7 +193,7 @@ describe("in the browser", () => {
     server?.kill();
   });
 
-  it("hydrates the rendered page without fetching again or mismatches, and stays interactive (SSR-6, SSR-7, SSR-9, SSR-12)", async () => {
+  it("resumes the rendered page without fetching again or mismatches, and stays interactive (SSR-6, SSR-12)", async () => {
     const tab = await browser.newPage();
     const messages: string[] = [];
     tab.on("console", (m) => messages.push(m.text()));
@@ -197,19 +206,20 @@ describe("in the browser", () => {
       });
     });
     await tab.goto(`${url}/u/ada`);
-    await tab.waitForFunction(() => customElements.get("x-items-app"));
-    await tab.waitForTimeout(200);
+    // Nothing of the app has loaded: the page is the server's, and asleep until an event reaches an element.
+    await tab.waitForSelector("h1[data-from-server]");
+    expect(await tab.evaluate(() => customElements.get("x-items-app"))).toBeUndefined();
+    expect(await tab.locator("x-pill").evaluate((el) => getComputedStyle(el.shadowRoot!.querySelector("span")!).color)).toBe(
+      "rgb(0, 128, 0)",
+    );
+    // The click wakes the host on its path: its module loads, adopts the server's nodes, and the click is replayed.
+    await tab.click("text=Hello ada");
+    await tab.waitForSelector("li.done >> text=Hello ada");
     expect(await tab.locator("h1[data-from-server]").textContent()).toBe("Items of ada");
     expect(JSON.parse(await (await fetch(`${url}/__hits`)).text())).toEqual([]);
     // No server render any more: the page the browser got says nothing of one.
     expect(await tab.evaluate(() => document.documentElement.getAttribute("data-earkeep-render"))).toBeNull();
     expect(messages.filter((m) => /mismatch|error/i.test(m))).toEqual([]);
-    expect(await tab.locator("x-pill").evaluate((el) => getComputedStyle(el.shadowRoot!.querySelector("span")!).color)).toBe(
-      "rgb(0, 128, 0)",
-    );
-    expect(await tab.locator("x-pill").evaluate((el) => el.shadowRoot!.querySelectorAll("style").length)).toBe(0);
-    await tab.click("text=Hello ada");
-    await tab.waitForSelector("li.done >> text=Hello ada");
     await tab.close();
   }, 60_000);
 });

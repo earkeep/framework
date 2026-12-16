@@ -19,7 +19,11 @@ const assets = async (request) => {
     return new Response("Not found", { status: 404 });
   }
 };
-const handle = handler(await readFile(join(client, "index.html"), "utf8"), assets);
+const handle = handler(
+  await readFile(join(client, "index.html"), "utf8"),
+  assets,
+  await readFile(join(client, "earkeep-resume.json"), "utf8"),
+);
 createServer(async (req, res) => {
   if (req.url === "/__hits") return res.end(JSON.stringify(browserHits));
   if (req.url === "/api/items") browserHits.push(req.url);

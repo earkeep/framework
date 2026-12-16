@@ -9,8 +9,6 @@ export function watchPages(watch: (page: PageSetup) => void) {
   watcher = watch;
 }
 
-const renderer = createRenderer({ setup: (page) => watcher?.(page) });
-
 /** /api/items, after a delay that differs by user, so several renders finish out of order. */
 async function api(request: Request): Promise<Response> {
   const user = /session=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1] ?? "nobody";
@@ -21,10 +19,10 @@ async function api(request: Request): Promise<Response> {
   ]);
 }
 
-/** Answers every request: the API, and the client's page, rendered. */
-export function handler(page: string, assets?: (request: Request) => Promise<Response>) {
+/** Answers every request: the API, and the client's page, rendered. `resume` is the client build's earkeep-resume.json. */
+export function handler(page: string, assets: ((request: Request) => Promise<Response>) | undefined, resume: string) {
   return createHandler({
-    renderer,
+    renderer: createRenderer({ build: JSON.parse(resume), setup: (p) => watcher?.(p) }),
     upstream: async (request) => {
       const url = new URL(request.url);
       if (url.pathname === "/api/items") return api(request);
@@ -35,5 +33,5 @@ export function handler(page: string, assets?: (request: Request) => Promise<Res
 }
 
 export default {
-  fetch: (request: Request, env: { PAGE: string }) => handler(env.PAGE)(request),
+  fetch: (request: Request, env: { PAGE: string; RESUME: string }) => handler(env.PAGE, undefined, env.RESUME)(request),
 };

@@ -8,6 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, parseArgs } from "../../src/ssr/cli.ts";
 
+/** A client build's folder: what `vite build` leaves of the resume build, with no tag of the app in it. */
+function client(): string {
+  const dir = mkdtempSync(join(tmpdir(), "earkeep-ssr-client-"));
+  writeFileSync(join(dir, "earkeep-resume.json"), JSON.stringify({ entry: "/assets/resume-x.js", tables: { v: 1, tags: [] } }));
+  return dir;
+}
+
 const entry = join(import.meta.dirname, "fixtures/entry.ts");
 const bare = join(import.meta.dirname, "fixtures/bare.ts");
 const bin = join(import.meta.dirname, "../../bin/earkeep_ssr.js");
@@ -51,12 +58,18 @@ describe("earkeep-ssr", () => {
     await expect(main(["nope"])).rejects.toThrow(/Unknown command nope/);
     await expect(main(["render"])).rejects.toThrow(/needs --upstream/);
     await expect(main(["render", "--upstream", "http://x.test"])).rejects.toThrow(/needs --entry/);
+    await expect(main(["render", "--upstream", "http://x.test", "--entry", bare])).rejects.toThrow(/needs --client/);
+    const empty = mkdtempSync(join(tmpdir(), "earkeep-ssr-empty-"));
+    await expect(main(["render", "--upstream", "http://x.test", "--entry", bare, "--client", empty])).rejects.toThrow(
+      /earkeep-resume\.json does not exist/,
+    );
+    rmSync(empty, { recursive: true, force: true });
     await expect(main(["prerender"])).rejects.toThrow(/at least one route/);
   });
 
   it("prerenders routes with the app's server module and its setup, exiting 1 when one failed", async () => {
     const { server, url } = await app();
-    const out = mkdtempSync(join(tmpdir(), "earkeep-ssr-cli-"));
+    const out = client();
     const errors: string[] = [];
     vi.spyOn(console, "error").mockImplementation((m: string) => void errors.push(m));
     try {
@@ -82,10 +95,23 @@ describe("earkeep-ssr", () => {
       vi.spyOn(process, "exit").mockImplementation(((code: number) => resolve(code)) as never),
     );
     const errors: string[] = [];
+    const dir = client();
     vi.spyOn(console, "error").mockImplementation((m: string) => void errors.push(m));
     try {
       const port = await freePort();
-      void main(["render", "--entry", entry, "--upstream", url, "--listen", `127.0.0.1:${port}`, "--allow-host", "api.test"]);
+      void main([
+        "render",
+        "--entry",
+        entry,
+        "--client",
+        dir,
+        "--upstream",
+        url,
+        "--listen",
+        `127.0.0.1:${port}`,
+        "--allow-host",
+        "api.test",
+      ]);
       await vi.waitFor(() => expect(handlers.has("SIGTERM")).toBe(true));
       const html = await (await fetch(`http://127.0.0.1:${port}/`, { headers: { "accept-language": "cs" } })).text();
       expect(html).toContain("rendered for cs");
@@ -95,6 +121,7 @@ describe("earkeep-ssr", () => {
       expect(errors[0]).toBe(`earkeep-ssr: listening on 127.0.0.1:${port}, rendering pages from ${url}`);
     } finally {
       server.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -105,17 +132,18 @@ describe("earkeep-ssr", () => {
     vi.doMock("../../src/ssr/node.ts", async (original) => ({
       ...(await original<typeof import("../../src/ssr/node.ts")>()),
       serve: (_handler: unknown, report: (e: unknown) => void) => ((onError = report), { listen, close: () => {} }),
+      readResumeBuild: () => ({ tables: { v: 1, tags: [] } }),
       prerender: async (options: { out: string }) => (prerendered.push(options), { written: [], failed: [] }),
     }));
     vi.resetModules();
     const { main: mocked } = await import("../../src/ssr/cli.ts");
     const errors: string[] = [];
     vi.spyOn(console, "error").mockImplementation((m: string) => void errors.push(m));
-    void mocked(["render", "--entry", bare, "--upstream", "http://x.test"]);
+    void mocked(["render", "--entry", bare, "--client", "c", "--upstream", "http://x.test"]);
     await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(1));
-    void mocked(["render", "--entry", bare, "--upstream", "http://x.test", "--listen", "9000"]);
+    void mocked(["render", "--entry", bare, "--client", "c", "--upstream", "http://x.test", "--listen", "9000"]);
     await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
-    void mocked(["render", "--entry", bare, "--upstream", "http://x.test", "--listen", ":9001"]);
+    void mocked(["render", "--entry", bare, "--client", "c", "--upstream", "http://x.test", "--listen", ":9001"]);
     await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(3));
     expect(listen.mock.calls.map((c) => [c[0], c[1]])).toEqual([
       [8080, "0.0.0.0"],

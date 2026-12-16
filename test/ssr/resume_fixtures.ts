@@ -1,11 +1,10 @@
 /** Elements and a page helper for the resume tests: the doc's examples as real elements, drawn through the real templates. */
-import { createRenderer, type RendererOptions, type RenderResult } from "../../src/ssr/render.ts";
+import { createRenderer, type RendererOptions, type RenderResult, type ResumeBuild } from "../../src/ssr/render.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement, type ShadowRoot } from "../../src/ssr/dom/nodes.ts";
 import { css, html, render, repeat } from "../../src/template.ts";
 import { defineTables } from "../../src/resume/wire.ts";
 import { writeState } from "../../src/server_render.ts";
-import type { ResumeOptions } from "../../src/ssr/resume.ts";
 
 /** The tables of the doc's examples (docs: the examples of the resumable render), build id 7. */
 export const tables = defineTables({
@@ -62,13 +61,17 @@ define("ek-files-list", (el) =>
 
 export const body = (page: string) => page.replace(/^[\s\S]*<body>/, "").replace(/<\/body>[\s\S]*$/, "");
 
-/** Renders `markup` as a body with the resume writer on and its development check. */
-export function resumed(
-  markup: string,
-  options: Partial<ResumeOptions> = {},
-  renderer: Partial<RendererOptions> = {},
-): Promise<RenderResult> {
-  return createRenderer({ resume: { tables, check: true, ...options }, ...renderer }).render({
+/** What a test says of the build and the renderer: the tables (the doc examples' by default), the runtime entry, the development check (on by default). */
+export interface ResumedOptions {
+  tables?: ResumeBuild["tables"];
+  entry?: string;
+  check?: boolean;
+}
+
+/** Renders `markup` as a body, with the doc examples' build and the development check. */
+export function resumed(markup: string, options: ResumedOptions = {}, renderer: Partial<RendererOptions> = {}): Promise<RenderResult> {
+  const { tables: given, entry, ...rest } = options;
+  return createRenderer({ build: { tables: given ?? tables, entry }, check: true, ...rest, ...renderer }).render({
     url: "https://app.test/",
     html: `<!doctype html><html><body>${markup}</body></html>`,
   });

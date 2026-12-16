@@ -78,12 +78,6 @@ describe("serializing", () => {
     expect(serializeElement(open, { shadowRoots: true })).toBe('<x-open><template shadowrootmode="open"></template></x-open>');
   });
 
-  it("leaves out what it is told to", () => {
-    const doc = page("<p>keep</p><p>drop</p>");
-    const [, drop] = doc.body!.children;
-    expect(serializeDocument(doc, { strip: new Set([drop]) })).toBe("<!DOCTYPE html><html><head></head><body><p>keep</p></body></html>");
-  });
-
   it("writes an empty document as its doctype", () => {
     expect(serializeDocument(new Document())).toBe("<!DOCTYPE html>");
   });

@@ -39,7 +39,7 @@ define("ek-ch-d", () => {
 });
 
 const page = (markup: string, chunks = true) =>
-  createRenderer({ resume: { tables, check: true, chunks } }).render({
+  createRenderer({ build: { tables }, check: true, stream: chunks }).render({
     url: "https://app.test/",
     html: `<!doctype html><html><body><main><h1>Title</h1></main>${markup}<footer>end</footer></body></html>`,
   });
@@ -123,7 +123,7 @@ describe("a page cut into chunks (SSR-32, SSR-35)", () => {
   });
 
   it("is sent a chunk at a time by the handler", async () => {
-    const renderer = createRenderer({ resume: { tables, chunks: true } });
+    const renderer = createRenderer({ build: { tables }, stream: true });
     const upstream = (request: Request) =>
       Promise.resolve(
         new Response(`<!doctype html><html><body><ek-ch-a></ek-ch-a><ek-ch-b></ek-ch-b></body></html>`, {

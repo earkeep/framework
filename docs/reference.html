@@ -138,17 +138,21 @@ export interface OnDisconnect { disconnected(): void }</code></pre>
 <pre><code>export function isServerRender(): boolean;</code></pre>
 
 <h4 id="api-resume"><code>resume</code>: the options, the tables and the runtime</h4>
-<p>Resumable pages (<a href="ssr.html#resume">Resumable pages</a>). The renderer's option and <code>defineTables</code> come from <code>@earkeep/framework/ssr</code>, the runtime from <code>@earkeep/framework/resume</code>.</p>
-<pre><code>export interface ResumeOptions {
-  tables: ResumeTables;      <span class="c">// from defineTables: a host whose tag is not in it is stale</span>
-  check?: boolean;           <span class="c">// re-parse the output and fail on a path that misses its node; default: development builds</span>
-  entry?: string;            <span class="c">// URL of the runtime entry: the head bootstrap imports it on the first wake</span>
-  chunks?: boolean;          <span class="c">// also return the page cut into chunks, RenderResult.chunks (SSR-35)</span>
+<p>Resumable pages (<a href="ssr.html#resume">Resumable pages</a>), the only pages the renderer writes. The renderer's options and <code>bootstrapHash</code> come from <code>@earkeep/framework/ssr</code>, the runtime from <code>@earkeep/framework/resume</code>. The build generates the tables and the entry (<a href="tooling.html#resume-entry">the resume tables and runtime entry</a>): the dev plugin and <code>earkeep-ssr</code> hand them to the renderer, and code that makes a renderer passes <code>earkeep-resume.json</code> as <code>build</code>.</p>
+<pre><code>export interface ResumeBuild {          <span class="c">// the shape of earkeep-resume.json</span>
+  tables: { v: number; tags: string[] }; <span class="c">// the build id and the component tags: a host whose tag is not in it is stale</span>
+  entry?: string;                        <span class="c">// URL of the runtime entry: the head bootstrap imports it on the first wake</span>
 }
-export function defineTables(tables: { v: number; tags: string[] }): ResumeTables;
+export interface RendererOptions {
+  build?: ResumeBuild | (() =&gt; ResumeBuild | Promise&lt;ResumeBuild&gt;);   <span class="c">// needed, except through the dev plugin and earkeep-ssr; a function is asked in each render</span>
+  check?: boolean;           <span class="c">// re-parse the output and fail on a path that misses its node; default: development builds</span>
+  stream?: boolean;          <span class="c">// also return the page cut into chunks, RenderResult.chunks (SSR-35)</span>
+  <span class="c">// … and allowHosts, timeout, strip, chunks, setup (the renderer)</span>
+}
+export function readResumeBuild(clientDir: string): ResumeBuild;   <span class="c">// @earkeep/framework/ssr/node: reads clientDir/earkeep-resume.json</span>
 export function bootstrapHash(entry: string): Promise&lt;string&gt;;   <span class="c">// the CSP source of the head bootstrap: 'sha256-…'</span>
 
-<span class="c">// the runtime entry's module</span>
+<span class="c">// the runtime entry's module (generated: virtual:earkeep/resume)</span>
 export function configureResume(options: { tables: ResumeTables; load?: (tag: string) =&gt; Promise&lt;unknown&gt; | void; patience?: number }): void;
 export function wake(event: Event, path: EventTarget[]): Promise&lt;void&gt;;   <span class="c">// the bootstrap calls it</span>
 export function wakeSleepers(root?: ParentNode): void;                     <span class="c">// wake the hosts with a wake attribute</span></code></pre>

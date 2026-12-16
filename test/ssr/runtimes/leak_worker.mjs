@@ -11,7 +11,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const perRound = Number(url.searchParams.get("perRound"));
-    check ??= leakCheck(server, env.PAGE, () => globalThis.gc());
+    check ??= leakCheck(server, env.PAGE, () => globalThis.gc(), env.RESUME);
     if (url.pathname === "/warm") await check.warm(perRound);
     else if (url.pathname === "/round") await check.round(perRound);
     else return Response.json(await check.report());

@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { InjectEvent } from "@earkeep/framework/di";
 import { createRenderer } from "../../../src/ssr/render.ts";
-import { strip } from "./helpers.ts";
+import { build, strip } from "./helpers.ts";
 import { AsyncLate, type AsyncLateViewModel as Late } from "../app/src/async_late.ts";
 
 // The plugin's token for the view, found by its META symbol (not exported).
@@ -12,6 +12,7 @@ const page = '<!DOCTYPE html><html lang="en"><head></head><body><x-async-late></
 
 function render(answer: () => Promise<Late>) {
   const renderer = createRenderer({
+    build,
     setup({ document }) {
       document.body!.addEventListener(InjectEvent.type, (e) => {
         const event = e as InjectEvent<Late>;
@@ -34,10 +35,10 @@ describe("a pending answer in a server render", () => {
     expect(html).not.toContain("loading");
   });
 
-  it("writes the markup the client hydrates in the framework's browser test (async_inject.browser.test.ts)", async () => {
+  it("writes the markup the client resumes in the framework's browser test (async_inject.browser.test.ts)", async () => {
     const result = await render(() => Promise.resolve({ label: "from the server", count: 0, inc() {} }));
-    expect(result.html).toContain(
-      '<x-async-late><!--[--><p class="late">from the server</p><button>count <!--[-->0<!--]--></button><!--]--></x-async-late>',
+    expect(result.html).toMatch(
+      /<x-async-late><p class="late">from the server<\/p><button>count 0<\/button><script type="application\/earkeep\+json">.*<\/script><\/x-async-late>/,
     );
   });
 

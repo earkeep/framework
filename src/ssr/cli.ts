@@ -4,16 +4,18 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { createRenderer, type RendererOptions } from "./render.ts";
 import { createHandler } from "./handler.ts";
-import { prerender, serve } from "./node.ts";
+import { prerender, readResumeBuild, serve } from "./node.ts";
 
 const USAGE = `Usage:
-  earkeep-ssr render --entry <module> --upstream <url> [--listen [host]:port] [--allow-host <host>]... [--timeout <ms>]
+  earkeep-ssr render --entry <module> --client <dir> --upstream <url> [--listen [host]:port] [--allow-host <host>]... [--timeout <ms>]
       A reverse proxy that renders the upstream server's HTML pages.
   earkeep-ssr prerender <route>... --entry <module> [--out dist] [--upstream <url>] [--allow-host <host>]... [--timeout <ms>]
       Render routes of a built site into HTML files.
 
 <module> is the app built for the server (vite build --ssr): it imports the elements the pages start with,
-and may export setup(page), which runs in each render before the page's elements upgrade.`;
+and may export setup(page), which runs in each render before the page's elements upgrade.
+<dir> is the client build (vite build): the pages are made resumable from the earkeep-resume.json at its root.
+prerender reads it from the folder it writes to (--out).`;
 
 export interface Args {
   positional: string[];
@@ -48,12 +50,18 @@ export function parseArgs(argv: string[]): Args {
 const one = (args: Args, name: string): string | undefined => args.flags.get(name)?.at(-1);
 
 /** Load the app's server module and the renderer options it and the flags give. */
-async function rendererOptions(args: Args, command: string): Promise<RendererOptions> {
+async function rendererOptions(args: Args, command: string, client: string | undefined): Promise<RendererOptions> {
   const entry = one(args, "entry");
   if (!entry) throw new Error(`earkeep-ssr ${command} needs --entry.\n\n${USAGE}`);
+  if (!client) throw new Error(`earkeep-ssr ${command} needs --client.\n\n${USAGE}`);
   const app = (await import(pathToFileURL(resolve(entry)).href)) as { setup?: RendererOptions["setup"] };
   const timeout = one(args, "timeout");
-  return { allowHosts: args.flags.get("allow-host") ?? [], timeout: timeout ? Number(timeout) : undefined, setup: app.setup };
+  return {
+    allowHosts: args.flags.get("allow-host") ?? [],
+    timeout: timeout ? Number(timeout) : undefined,
+    setup: app.setup,
+    build: readResumeBuild(client),
+  };
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -64,7 +72,7 @@ export async function main(argv: string[]): Promise<number> {
     case "render": {
       const upstream = one(args, "upstream");
       if (!upstream) throw new Error(`earkeep-ssr render needs --upstream.\n\n${USAGE}`);
-      const renderer = createRenderer(await rendererOptions(args, command));
+      const renderer = createRenderer(await rendererOptions(args, command, one(args, "client")));
       const listen = one(args, "listen") ?? ":8080";
       const colon = listen.lastIndexOf(":");
       const host = (colon >= 0 && listen.slice(0, colon)) || "0.0.0.0";
@@ -80,10 +88,11 @@ export async function main(argv: string[]): Promise<number> {
     }
     case "prerender": {
       if (!args.positional.length) throw new Error(`earkeep-ssr prerender needs at least one route.\n\n${USAGE}`);
-      const renderer = createRenderer(await rendererOptions(args, command));
+      const out = one(args, "out") ?? "dist";
+      const renderer = createRenderer(await rendererOptions(args, command, out));
       const { failed } = await prerender({
         routes: args.positional,
-        out: one(args, "out") ?? "dist",
+        out,
         upstream: one(args, "upstream"),
         renderer,
         log,

@@ -5,14 +5,13 @@ import { LightSlots } from "../../src/slots.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
 import { EVENTS, defineTables, fnv1a, wireProblem } from "../../src/resume/wire.ts";
-import { recordOverlayPath } from "../../src/server_protocol.ts";
 import { checkResume } from "../../src/ssr/resume_check.ts";
-import type { ResumeOptions } from "../../src/ssr/resume.ts";
-import { body, define, resumed } from "./resume_fixtures.ts";
+import { createRenderer } from "../../src/ssr/render.ts";
+import { body, define, resumed, tables, type ResumedOptions } from "./resume_fixtures.ts";
 
 interface Edge {
   tags?: string[];
-  resume?: Partial<ResumeOptions>;
+  resume?: ResumedOptions;
   attach?: Parameters<typeof define>[2];
   markup?: (tag: string) => string;
 }
@@ -721,5 +720,39 @@ describe("a host that cannot sleep (BLD-18)", () => {
     expect(plain.result.html).not.toContain('type="module"');
     const noEntry = await edge(() => html`<p>${"x"}</p>`, { markup: (tag) => `<${tag} wake="load"></${tag}>` });
     expect(noEntry.result.html).not.toContain('type="module"');
+  });
+});
+
+describe("the build a renderer is given (BLD-21)", () => {
+  const page = (head = "") => `<!doctype html><html><head>${head}</head><body><ek-hello wake="load"></ek-hello></body></html>`;
+
+  it("is asked for in each render when it is a function, so a development server hands over the current tables", async () => {
+    let v = 1;
+    const renderer = createRenderer({ build: async () => ({ tables: { v: v++, tags: ["ek-hello"] }, entry: "/r.js" }) });
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const r = await renderer.render({ url: "https://app.test/", html: page() });
+      ids.push(JSON.parse(/earkeep\+json">(.*?)<\/script>/.exec(r.html)![1]).v);
+    }
+    expect(ids).toEqual([1, 2]);
+  });
+
+  it("is needed: a render without one fails, and the page comes back as it was sent", async () => {
+    const r = await createRenderer().render({ url: "https://app.test/", html: page() });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("no resume tables");
+    expect(r.html).toBe(page());
+    const partial = await createRenderer({ build: {} as never }).render({ url: "https://app.test/", html: page() });
+    expect([partial.ok, partial.html]).toEqual([false, page()]);
+  });
+
+  it("brings no second script for the runtime entry when the page loads it already (the plugin puts one in every page)", async () => {
+    const own = '<script type="module" src="/r.js"></script>';
+    const r = await createRenderer({ build: { tables, entry: "/r.js" } }).render({ url: "https://app.test/", html: page(own) });
+    expect(r.html.match(/src="\/r\.js"/g)).toHaveLength(1);
+    // The bootstrap is there all the same: it holds the first interaction until the entry is in.
+    expect(r.html).toContain('import("/r.js")');
+    const without = await createRenderer({ build: { tables, entry: "/r.js" } }).render({ url: "https://app.test/", html: page() });
+    expect(without.html.match(/src="\/r\.js"/g)).toHaveLength(1);
   });
 });

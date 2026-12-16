@@ -15,7 +15,15 @@ import type { StoryRef } from "./graph_stories.ts";
 import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, graphStories, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
 import type { BuildTables } from "../resume/wire.ts";
-import { resumeModule, resumeTables, resumeTablesModule, type ResumeElement } from "../resume/generate.ts";
+import {
+  RESUME_DEV_URL,
+  RESUME_FILE,
+  RESUME_TABLES_ID,
+  resumeModule,
+  resumeTables,
+  resumeTablesModule,
+  type ResumeElement,
+} from "../resume/generate.ts";
 import { Project } from "./analyze.ts";
 import type { Analysis, Checks, ClassInfo, ComponentInfo, DepSpec } from "./types.ts";
 import {
@@ -104,12 +112,10 @@ const REGISTRY = "virtual:earkeep/registry";
 const STORIES = "virtual:earkeep/stories";
 /** The browser's runtime entry of a resumable page: its tables, a loader for each element, and `wake`. */
 const RESUME = "virtual:earkeep/resume";
-const RESUME_URL = "/@earkeep/resume";
-/** Written beside a server-rendering app's bundle: `{ entry, tables }`, the runtime entry's file (under the build's base) and the tables. */
-const RESUME_FILE = "earkeep-resume.json";
+const RESUME_URL = RESUME_DEV_URL;
 const RESOLVED_RESUME = "\0earkeep:resume";
 /** The server's half of the same tables: `{ v, tags }`. */
-const RESUME_TABLES = "virtual:earkeep/resume-tables";
+const RESUME_TABLES = RESUME_TABLES_ID;
 const RESOLVED_RESUME_TABLES = "\0earkeep:resume-tables";
 const REGISTRY_URL = "/@earkeep/registry";
 const RESOLVED_REGISTRY = "\0earkeep:registry";
@@ -236,9 +242,9 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     buildStart() {
       writeDeclarations();
-      // The renderer names the runtime entry in the pages it writes: its own chunk, in the manifest under the module's id.
+      // The renderer names the runtime entry in the pages it writes: its own chunk (its exports kept: the bootstrap calls `wake`), in the manifest under the module's id.
       if (serverRender && config.command === "build" && !config.build.ssr && !config.build.lib)
-        this.emitFile({ type: "chunk", id: RESUME, name: "resume" });
+        this.emitFile({ type: "chunk", id: RESUME, name: "resume", preserveSignature: "allow-extension" });
     },
 
     configureServer(server) {

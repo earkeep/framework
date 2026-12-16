@@ -1,4 +1,4 @@
-import { UIElement, html, css, spread, type RestProps } from "@earkeep/framework";
+import { UIElement, html, css, type RestProps } from "@earkeep/framework";
 
 export class Pill extends UIElement<{ label: string }> {
   static shadow = true;
@@ -10,6 +10,6 @@ export class Pill extends UIElement<{ label: string }> {
     `,
   ];
   render({ label, rest }: { label: string } & RestProps) {
-    return html`<span ${spread(rest)}>${label}</span>`;
+    return html`<span data-kind=${rest["data-kind"]}>${label}</span>`;
   }
 }

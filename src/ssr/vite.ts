@@ -6,11 +6,12 @@
  */
 import type { Plugin } from "vite";
 import { install } from "./install.ts";
+import { RESUME_DEV_URL, RESUME_TABLES_ID, type BuildTables } from "../server_protocol.ts";
 import { createRenderer, type Renderer, type RendererOptions } from "./render.ts";
 import { createHandler } from "./handler.ts";
 import { toNodeListener } from "./node.ts";
 
-export interface SsrPluginOptions extends RendererOptions {
+export interface SsrPluginOptions extends Omit<RendererOptions, "build"> {
   /** Modules to load before each render, default the page's own module scripts. */
   entry?: string[];
 }
@@ -40,6 +41,11 @@ export default function earkeepSsr(options: SsrPluginOptions = {}): Plugin {
           return next();
         renderer ??= createRenderer({
           ...options,
+          // The tables the plugin generates from the app's elements (BLD-19): asked in each render, so an edit is seen.
+          build: async () => {
+            const { tables } = (await server.ssrLoadModule(RESUME_TABLES_ID)) as { tables: BuildTables };
+            return { tables, entry: RESUME_DEV_URL };
+          },
           setup: async (page) => {
             // The page's own module scripts, the registry among them; Vite's client is the browser's.
             const entries =
