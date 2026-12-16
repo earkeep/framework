@@ -160,6 +160,9 @@ function locate(frame: Frame, path: number[]): Container {
   return node;
 }
 
+/** The `<tbody>`s the server made for rows written in a table, whose rows move up into the table once the markers are in (BLD-16). */
+let unwrapping = new Set<Element>();
+
 /** The gaps of the containers being planned, each with the node and the units a position was last found at. */
 let cursors = new WeakMap<Container, Map<number, { n: Node | null; acc: number }>>();
 
@@ -204,6 +207,7 @@ function planText(part: ItemScript, x: Container, frame: Frame | null, plan: Ins
 /** The markers of a range, and of the parts inside it: a repeat's items (each a range of its own), a list's items, a branch's parts. */
 function planRange(part: ItemScript, x: Container, frame: Frame | null, plan: Insertion[]) {
   const [g, f] = absolute(frame, x, part.r ?? 0, part.f ?? 0);
+  if (part.b) unwrapping.add(x as Element);
   const compact = part.k === KIND.repeat && !part.i;
   const widths = ([] as number[]).concat(part.w ?? 1);
   const width = (j: number) => widths[j] ?? widths[0];
@@ -243,8 +247,10 @@ function planParts(parts: PartScript[], frame: Frame, plan: Insertion[]) {
 function markParts(parts: BoundPart[]) {
   const plan: Insertion[] = [];
   cursors = new WeakMap();
+  unwrapping = new Set();
   for (const part of parts) if (marks(part)) planPart(part, part.x, null, plan);
   for (const { x, before, nodes } of plan) for (const node of nodes) x.insertBefore(node, before);
+  for (const body of unwrapping) body.replaceWith(...body.childNodes);
 }
 
 /**

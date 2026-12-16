@@ -14,6 +14,7 @@ import {
   plainImage,
   selfSlot,
   slotSelf,
+  rows,
   selfPrevent,
   shadowChange,
   stopper,
@@ -300,6 +301,27 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     win.__state.files = [];
     await wait();
     expect(page.doc.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("BLD-16: rows written directly in a table are parsed into a tbody, adopted with their nodes kept, then lie directly in the table and update", async () => {
+    const page = await parsing({ entry });
+    await page.write(rows());
+    await page.close();
+    const win = page.win as Page;
+    const [notes, todo] = [...page.doc.querySelectorAll("tr")];
+    expect(page.doc.querySelector("tbody")).not.toBeNull();
+    notes.querySelector("td")!.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, cancelable: true }));
+    await until(() => win.__state !== undefined && page.registry.has(page.doc.querySelector("ek-rows")!) === false, "adopted");
+    // The live tree is a client render's: the rows are children of the table, the same nodes.
+    expect(page.doc.querySelector("tbody")).toBeNull();
+    expect([...page.doc.querySelectorAll("table > tr")]).toEqual([notes, todo]);
+    win.__state.files = ["todo.md", "new.md"];
+    await wait();
+    const now = [...page.doc.querySelectorAll("table > tr")];
+    expect(now.map((tr) => tr.textContent)).toEqual(["todo.md", "new.md"]);
+    expect(now[0]).toBe(todo);
+    expect(win.__log ?? []).toContain("row notes.md");
+    win.__state.files = ["notes.md", "todo.md"];
   });
 
   it("7. a click in a nested host wakes it and the host around it", async () => {

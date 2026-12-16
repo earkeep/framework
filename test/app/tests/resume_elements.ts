@@ -105,6 +105,17 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
+  "ek-rows": () =>
+    class extends UIElement {
+      render() {
+        return html`<table>${repeat(
+          state.files,
+          (f) => f,
+          (f) => html`<tr><td @click=${() => log("row " + f)}>${f}</td></tr>`,
+        )}</table>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

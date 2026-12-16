@@ -96,6 +96,9 @@ export interface ItemScript {
   w?: number | number[];
   /** A repeat's keys, hashed. */
   y?: number[];
+  /** Set on a range inside an implied table body (BLD-16): the server wrote it for rows a template puts straight in a table, and the
+   * browser moves the rows up into the table after marking them, so the live tree is the one a client render makes. */
+  b?: number;
   /** The parts inside each item, written once for all of them. */
   q?: PartScript[];
   /** The items of a list, or of a repeat whose items differ: each one is a part of its own, in the list's container. */
@@ -121,7 +124,7 @@ export interface HostScript {
   t?: number[];
 }
 
-const KEYS = new Set("vcsupkanglefrmwyqit");
+const KEYS = new Set("vcsupkanglefrmwyqitb");
 
 /** Whether `value` is a host script's JSON: only the key alphabet, and no value that is not an integer, an array or an object. */
 export function wireProblem(value: unknown, at = "script"): string | null {

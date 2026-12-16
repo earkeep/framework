@@ -41,6 +41,7 @@ export const tables = defineTables({
     "ek-self-host",
     "ek-self-slot",
     "ek-slot-self",
+    "ek-rows",
   ],
 });
 
@@ -104,6 +105,14 @@ export const selfSlot = () =>
 /** A `.prevent.self` on a `<slot>` of a component's own shadow root: a click on what is slotted into it is not the slot's. */
 export const slotSelf = () =>
   `<ek-slot-self><template shadowrootmode="open"><slot></slot></template><a href="#x">x</a>${part(30, "slot,a", [{ k: 3, a: [-1, 0], n: 0, e: 5 }])}</ek-slot-self>`;
+/** Rows a template wrote directly in a table: the writer puts them in a tbody, a parser would, and the range says so (b). */
+export const rows = () =>
+  `<ek-rows><table><tbody><tr><td>notes.md</td></tr><tr><td>todo.md</td></tr></tbody></table>${script({
+    v: 7,
+    c: 31,
+    s: fnv1a("table,tbody,tr,td,tr,td"),
+    p: [{ k: 4, a: [0, 0], b: 1, r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [0, 0], g: 0, f: 0 }] }],
+  })}</ek-rows>`;
 export const summary = () =>
   `<ek-summary><h2>Hello Ada, you have 2 files</h2>${script({
     v: 7,

@@ -691,18 +691,80 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   };
 
   it("a tag the build does not list", () => stale(() => html`<p>x</p>`, "its tag is not in the tag table", { tags: [] }));
-  it("rows written directly in a table (BLD-16)", () =>
-    stale(
-      () =>
-        html`<table>${repeat(
-          ["a"],
-          (k) => k,
-          (k) => html`<tr><td>${k}</td></tr>`,
-        )}</table>`,
-      "a part is a direct child of a <table> (BLD-16)",
-    ));
   it("a closed shadow root", () =>
     stale(() => html`<p>x</p>`, "its shadow root is closed", { attach: (el) => el.attachShadow({ mode: "closed" }) }));
+});
+
+describe("rows written directly in a table (BLD-16)", () => {
+  const rows = (keys: string[]) =>
+    repeat(
+      keys,
+      (k) => k,
+      (k) => html`<tr><td>${k}</td></tr>`,
+    );
+
+  it("are put in a <tbody>, as a parser would, and the range says so (b)", async () => {
+    const r = await edge(() => html`<table>${rows(["a", "b"])}</table>`);
+    expect(r.result.errors).toEqual([]);
+    expect(r.html).toContain("<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>");
+    expect(r.parts).toMatchObject([{ k: 4, a: [0, 0], b: 1, r: 0, m: 2 }]);
+  });
+
+  it("are a tbody for each run: rows, a <tfoot>, rows", async () => {
+    const r = await edge(() => html`<table>${rows(["a"])}<tfoot><tr><td>t</td></tr></tfoot>${rows(["b"])}</table>`);
+    expect(r.result.errors).toEqual([]);
+    expect(r.html).toContain(
+      "<table><tbody><tr><td>a</td></tr></tbody><tfoot><tr><td>t</td></tr></tfoot><tbody><tr><td>b</td></tr></tbody></table>",
+    );
+    expect(r.parts).toMatchObject([
+      { k: 4, a: [0, 0], b: 1, m: 1 },
+      { k: 4, a: [0, 2], b: 1, m: 1 },
+    ]);
+  });
+
+  it("beside static table parts (markers, not a sole part) and in a list are described in the tbody too, an item without its own b", async () => {
+    const beside = await edge(() => html`<table><thead><tr><th>h</th></tr></thead>${rows(["a"])}</table>`);
+    expect(beside.result.errors).toEqual([]);
+    expect(beside.html).toContain("</thead><tbody><tr><td>a</td></tr></tbody></table>");
+    expect(beside.parts).toMatchObject([{ k: 4, a: [0, 1], b: 1 }]);
+    const list = await edge(() => html`<table>${[html`<tr><td>1</td></tr>`, html`<tr><td>2</td></tr><tr><td>3</td></tr>`]}</table>`);
+    expect(list.result.errors).toEqual([]);
+    expect(list.parts).toHaveLength(1);
+    expect(list.parts[0]).toMatchObject({ k: 6, b: 1 });
+    expect(list.parts[0].i.some((item: object) => "b" in item)).toBe(false);
+  });
+
+  it("keep out the ends of ranges that cross the run: a <thead> or a <tfoot> a part wrote beside the rows", async () => {
+    const thead = await edge(() => html`<table>${html`<thead><tr><th>h</th></tr></thead>`}${rows(["a"])}</table>`);
+    expect(thead.result.errors).toEqual([]);
+    expect(thead.html).toContain("</thead><tbody><tr><td>a</td></tr></tbody></table>");
+    const tfoot = await edge(() => html`<table>${rows(["a"])}${html`<tfoot><tr><td>f</td></tr></tfoot>`}</table>`);
+    expect(tfoot.result.errors).toEqual([]);
+    expect(tfoot.html).toContain("</tr></tbody><tfoot>");
+    // Rows and a footer in one list: the range crosses the run, so the rows stay as the template wrote them.
+    const crossing = await edge(
+      () => html`<table><caption>c</caption>${[html`<tr><td>1</td></tr>`, html`<tfoot><tr><td>f</td></tr></tfoot>`]}</table>`,
+    );
+    // The parser makes a tbody there that the template did not: the check of SSR-27 says so, and does not crash.
+    expect(crossing.result.errors).toEqual([expect.stringMatching(/signature is not the parsed tree/)]);
+  });
+
+  it("take in the empty ranges and the blank text before the first row, and leave other text where it is", async () => {
+    const before = await edge(() => html`<table>${null}${" "}${rows(["a"])}</table>`);
+    expect(before.result.errors).toEqual([]);
+    expect(before.html).toContain("<table><tbody> <tr><td>a</td></tr></tbody></table>");
+    const text = await edge(() => html`<table>${"x"}${rows(["a"])}</table>`);
+    // A parser puts text in a table before it: the check of SSR-27 fails the render, as BLD-16 says.
+    expect(text.result.errors).toEqual([expect.stringMatching(/does not hold "x"/)]);
+  });
+
+  it("are left alone when there are none: an empty range stays in the table", async () => {
+    const r = await edge(() => html`<table><thead><tr><th>h</th></tr></thead>${rows([])}</table>`);
+    expect(r.result.errors).toEqual([]);
+    expect(r.html).not.toContain("<tbody>");
+    expect(r.parts).toHaveLength(1);
+    expect(r.parts[0]).not.toHaveProperty("b");
+  });
 });
 
 describe("a prevented default inside a repeat or a conditional (BLD-18)", () => {

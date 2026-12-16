@@ -126,6 +126,13 @@ interface Ctx {
   types: Set<number>;
 }
 
+/** The `<tbody>`s the writer made for rows written directly in a table (BLD-16): a parser puts them there, so the page says so. */
+const implied = new WeakSet<Element>();
+/** What ends a run of rows in a table: the start tag of one of these closes the `<tbody>` a parser made. */
+const STRUCTURE = new Set(["caption", "colgroup", "col", "thead", "tbody", "tfoot"]);
+const structure = (n: Node) => n instanceof Element && STRUCTURE.has(n.localName);
+const blank = (n: Node) => n instanceof Text && n.data.trim() === "";
+
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
 const normalized = (text: string) => text.replace(/\r\n?/g, "\n");
 
@@ -137,6 +144,62 @@ interface Pos {
 
 /** The units a node adds to its gap: the text's UTF-16 units, one for a comment of the template, none for a marker. */
 const unitsOf = (n: Node): number => (n instanceof Text ? normalized(n.data).length : n instanceof Comment && !isMarker(n) ? 1 : 0);
+
+/** Rows written directly in `table` are put in a `<tbody>` of their own (one for each run, up to the next caption, group or body), with the
+ * markers and the blank text before the first row: the parser's tree, the one the paths count in. The browser takes them out again when
+ * its element marks the drawing, and the live tree is the one a client render makes. */
+function impliedBodies(table: Element) {
+  const nodes = [...table.childNodes];
+  for (let i = 0; i < nodes.length; i++) {
+    const row = nodes[i];
+    if (!(row instanceof Element && row.localName === "tr")) continue;
+    let from = i;
+    while (from > 0 && (isMarker(nodes[from - 1]) || blank(nodes[from - 1]))) from--;
+    let to = i;
+    while (to + 1 < nodes.length && !structure(nodes[to + 1])) to++;
+    // Only ranges that begin and end inside the run go in with it: the end of one that began before (a <thead> a part wrote) stays out, and so does
+    // whatever follows the start of one that ends after it (a <tfoot> a part wrote), or it would begin in the <tbody> and end in the table.
+    const end = to;
+    let depth = 0;
+    for (let k = from; k < i; k++) {
+      const n = nodes[k];
+      if (!isMarker(n)) continue;
+      if ((n as Comment).data === START) depth++;
+      else if (depth) depth--;
+      else from = k + 1;
+    }
+    const open: number[] = [];
+    for (let k = from; k <= to; k++) {
+      const n = nodes[k];
+      if (!isMarker(n)) continue;
+      if ((n as Comment).data === START) open.push(k);
+      else open.pop();
+    }
+    if (open.length) to = open[0] - 1;
+    // A range that begins before the first row and ends after the run holds the rows as they are (the parser's tbody will not match, which the check of SSR-27 reports).
+    if (to < i) {
+      i = end;
+      continue;
+    }
+    const body = table.ownerDocument!.createElement("tbody");
+    table.insertBefore(body, nodes[from]);
+    for (const node of nodes.slice(from, to + 1)) body.appendChild(node);
+    implied.add(body);
+    i = to;
+  }
+}
+
+/** Every table of the tree, the ones in shadow roots and templates included. */
+function tablesIn(parent: Node) {
+  for (const child of parent.childNodes) {
+    if (!(child instanceof Element)) continue;
+    if (child instanceof HTMLTemplateElement) tablesIn(child.content);
+    const shadow = shadowOf(child);
+    if (shadow) tablesIn(shadow);
+    tablesIn(child);
+    if (child.localName === "table") impliedBodies(child);
+  }
+}
 
 /** The position just before `node` in `parent`, or at the end of it: after the `<style>` of a shadow root's adopted sheets, as the bootstrap counts. */
 function posBefore(parent: Node, node: Node | null): Pos {
@@ -195,7 +258,9 @@ function pathIn(path: number[], frame: Frame | null): number[] {
 /** What a part covers: the container, the nodes between its markers (or all a sole part's element holds), and the positions it starts and ends at. */
 function rangeOf(part: ChildLike): { container: Node; nodes: Node[]; start: Pos; end: Pos } {
   if (part.host) {
-    const container = part.host;
+    // A table's whole content, rows among it: the `<tbody>` made for them is where they are.
+    const only = part.host.firstChild;
+    const container = only instanceof Element && implied.has(only) && only === part.host.lastChild ? only : part.host;
     return {
       container,
       nodes: [...container.childNodes],
@@ -324,6 +389,7 @@ function rangeScript(container: Node, start: Pos, end: Pos, frame: Frame | null,
   const at = written(container, start, frame);
   const m = end.g - start.g;
   const script: PartScript = { k: KIND.conditional, a: pathIn(path, frame), r: at.g };
+  if (container instanceof Element && implied.has(container)) script.b = 1;
   if (at.u) script.f = at.u;
   script.m = m;
   // The units after its last element, or its length when it holds none.
@@ -352,9 +418,6 @@ function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   const { content } = part;
   if (content.kind === "text") return textPart(part, frame, ctx);
   const { container, nodes, start, end } = rangeOf(part);
-  // A parser puts a <tbody> between a <table> and the rows written in it (BLD-16).
-  if (container instanceof Element && container.localName === "table")
-    throw new Unsupported("a part is a direct child of a <table> (BLD-16)");
   const path = pathFrom(container, ctx.host);
   nodes
     .filter((n): n is Element => n instanceof Element)
@@ -390,6 +453,7 @@ function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
     const compact: PartScript = { k: KIND.repeat, a: script.a, r: script.r, m: items.length };
     if (widths.some((w) => w !== widths[0])) compact.w = widths;
     else if (widths[0] !== 1) compact.w = widths[0];
+    if (script.b) compact.b = 1;
     compact.y = y;
     if (items[0].q) compact.q = items[0].q;
     return compact;
@@ -403,6 +467,7 @@ function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
 function dropPath(script: PartScript): ItemScript {
   const item: Partial<PartScript> = { ...script };
   delete item.a;
+  delete item.b;
   return item as ItemScript;
 }
 
@@ -490,6 +555,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const putBack = new Set<Element>();
   // The hosts that gave content to one that is drawn again: they are drawn again too (the host that got it, by the one that gave).
   const gives = new Map<Element, Element>();
+  tablesIn(doc);
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
