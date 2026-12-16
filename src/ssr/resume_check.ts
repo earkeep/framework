@@ -8,10 +8,10 @@ import { parseDocument } from "./dom/html.ts";
 import { fnv1a, wireProblem, type HostScript } from "../server_protocol.ts";
 import { isScript, kidsOf, signatureText, type Check, type ShadowView } from "./resume.ts";
 
-type Parent = Element | { children: Element[]; lastChild: Node | null };
+type Parent = Element | { children: Element[]; firstChild: Node | null };
 
 /** A host's shadow root as a browser makes it of a declarative `<template shadowrootmode>`: its content. */
-function shadowOf(el: Element): { children: Element[]; lastChild: Node | null } | null {
+function shadowOf(el: Element): { children: Element[]; firstChild: Node | null } | null {
   const first = el.firstChild;
   return first instanceof HTMLTemplateElement && first.hasAttribute("shadowrootmode") ? first.content : null;
 }
@@ -43,11 +43,17 @@ function walk(host: Element, path: number[]): Parent | undefined {
   return n;
 }
 
-/** The last child a gap can end at: not the host's own resume script, which follows its content. */
-function lastNode(parent: Parent): Node | null {
-  let n = parent.lastChild;
-  while (n instanceof Element && isScript(n)) n = n.previousSibling;
-  return n;
+/** What a gap holds, a unit at a time: a text's UTF-16 units, and null for a comment (one unit, as the writer counts it). */
+function unitsOf(parent: Parent, g: number): (string | null)[] {
+  const siblings = kids(parent);
+  const units: (string | null)[] = [];
+  for (let n = g ? siblings[g - 1].nextSibling : parent.firstChild; n && n !== siblings[g]; n = n.nextSibling) {
+    if (n instanceof Text) units.push(...n.data.split(""));
+    // The host's script ends what it holds; a declarative shadow root is no node of it.
+    else if (!(n instanceof Element)) units.push(null);
+    else if (isScript(n)) break;
+  }
+  return units;
 }
 
 /** Walk the paths of the script; the problem, if any. */
@@ -57,9 +63,8 @@ function problemOf(host: Element, checks: Check[]): string | null {
     if (!node) return `the path [${path}] leaves the tree`;
     if (tag !== undefined && !(node instanceof Element && node.localName === tag)) return `the path [${path}] does not land on a <${tag}>`;
     if (text && text.value !== "") {
-      const siblings = kids(node);
-      const gap = text.g < siblings.length ? siblings[text.g].previousSibling : lastNode(node);
-      if (!(gap instanceof Text && gap.data.startsWith(text.value, text.f)))
+      const units = unitsOf(node, text.g);
+      if (!text.value.split("").every((unit, i) => units[text.f + i] === unit))
         return `the path [${path}] gap ${text.g} does not hold "${text.value}"`;
     }
   }

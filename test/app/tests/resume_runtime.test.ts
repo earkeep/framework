@@ -324,7 +324,7 @@ describe("a conditional", () => {
   });
 
   it("an item that says nothing of its parts is drawn again by the client", async () => {
-    const box = served(panel(true).replace(',"q":[{"k":0,"a":[],"g":0,"f":0}]', ""));
+    const box = served(panel(true).replace(',"q":[{"k":0,"a":[0],"g":0,"f":0}]', ""));
     await resume(box, true);
     expect(box.querySelector("div")!.textContent).toBe("Hi");
   });

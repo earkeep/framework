@@ -1455,12 +1455,20 @@ function hydrate(part: ChildPart, value: unknown): boolean {
     }
     return true;
   }
-  if (value instanceof UnsafeHTMLResult || value instanceof Node) return false;
+  if (value instanceof UnsafeHTMLResult) {
+    // The server's nodes are the markup's: a later render with the same markup leaves them alone.
+    checkMarkup(nodes, value);
+    part.content = { kind: "html", markup: value.markup };
+    return true;
+  }
+  // A node the app made in the browser: the server's nodes cannot be it, so the part draws it in their place.
+  if (value instanceof Node) return false;
   const text = String(value);
   if (nodes.length === 1 && nodes[0].nodeType === 3) {
     const node = nodes[0] as Text;
     if (node.data !== text) {
-      warnMismatch(node, `expected text "${text}", found "${node.data}"`);
+      // A page cannot hold a NUL: the server wrote U+FFFD, as long, and the text is set back as a client render makes it.
+      if (node.data !== text.replaceAll("\0", "\uFFFD")) warnMismatch(node, `expected text "${text}", found "${node.data}"`);
       node.data = text;
     }
     part.content = TEXT;
@@ -1478,6 +1486,19 @@ function hydrate(part: ChildPart, value: unknown): boolean {
 }
 
 class Mismatch extends Error {}
+
+/** The nodes the server drew for unsafe markup must be what the markup makes in this page, or the host is drawn afresh. */
+function checkMarkup(nodes: Node[], value: UnsafeHTMLResult) {
+  const template = document.createElement("template");
+  template.innerHTML = value.svg ? `<svg>${value.markup}</svg>` : value.markup;
+  const made = value.svg ? template.content.firstChild!.childNodes : template.content.childNodes;
+  const serialized = (list: Iterable<Node>) => {
+    const box = document.createElement("div");
+    for (const node of list) box.append(node.cloneNode(true));
+    return box.innerHTML;
+  };
+  if (serialized(nodes) !== serialized(made)) throw new Mismatch(`the unsafe markup is not what the server drew: ${value.markup}`);
+}
 
 function nodesBetween(start: Node, end: Node): Node[] {
   const nodes: Node[] = [];
@@ -1549,18 +1570,17 @@ function between(start: Node, end: Node): Node[] {
 function childGroups(nodes: Node[]): [Comment, Comment][] {
   const groups: [Comment, Comment][] = [];
   let start: Comment | null = null;
+  let depth = 0;
   for (const n of nodes) {
     if (n.nodeType !== 8) {
-      if (!start && !(n.nodeType === 3 && !(n as Text).data.trim())) throw new Mismatch(`unexpected ${describe(n)} in a list`);
+      if (!depth && !(n.nodeType === 3 && !(n as Text).data.trim())) throw new Mismatch(`unexpected ${describe(n)} in a list`);
       continue;
     }
-    // Inside a part's range the items' markers do not nest: the parts within an item are marked inside its elements.
+    // What lies inside an item's markers is the item's own: the parts at its top level (a text, a list of its own) have markers there.
     const data = (n as Comment).data;
-    if (data === START) start = n as Comment;
-    else if (data === END) {
-      groups.push([start!, n as Comment]);
-      start = null;
-    }
+    if (data === START) {
+      if (depth++ === 0) start = n as Comment;
+    } else if (data === END && --depth === 0) groups.push([start!, n as Comment]);
   }
   return groups;
 }

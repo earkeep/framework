@@ -5,9 +5,10 @@
  *
  * The writer reads the parts the render made (the roots each container holds, `partRoots`) while the markers still
  * stand, turns them into paths and ranges, then removes the markers and appends the scripts. A host it cannot describe
- * (a binding or content outside the script's kinds, a table the build does not list, two keys that hash alike) gets no
- * script, and the page renders it client-side: the stale host of SSR-26.
+ * (a tag the build does not list, a closed shadow root, a part directly in a table) gets a script that says so, and the
+ * page renders it client-side: the stale host of SSR-26.
  */
+import { parseFragment, serializeChildren } from "./dom/html.ts";
 import { Comment, Document, Element, HTMLTemplateElement, ShadowRoot, Text, shadowOf, type Node } from "./dom/nodes.ts";
 import {
   END,
@@ -20,6 +21,7 @@ import {
   partRoots,
   bootstrap,
   type HostScript,
+  type ItemScript,
   type PartScript,
   type ResumeTables,
 } from "../server_protocol.ts";
@@ -95,7 +97,8 @@ interface InstanceLike {
 }
 
 type ContentLike =
-  | { kind: "empty" | "text" | "list" | "html" | "node" }
+  | { kind: "empty" | "text" | "html" | "node" }
+  | { kind: "list"; parts: ChildLike[] }
   | { kind: "template"; instance: InstanceLike }
   | { kind: "keyed"; keys: PropertyKey[]; parts: ChildLike[] };
 
@@ -109,6 +112,8 @@ interface ChildLike {
 
 interface Ctx {
   tables: ResumeTables;
+  /** The host the paths are from. */
+  host: Node;
   checks: Check[];
   /** An event the bootstrap does not listen for was left out of the script: the host cannot sleep (BLD-18). */
   wakeLoad?: boolean;
@@ -120,16 +125,33 @@ interface Ctx {
 }
 
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
-const isTransparent = (n: Node | null) => n instanceof Text || isMarker(n);
 const normalized = (text: string) => text.replace(/\r\n?/g, "\n");
 
-/** The index of `node` among its parent's elements, as the bootstrap counts them: after the `<style>` of a shadow root's adopted sheets. */
-function elementsBefore(node: Node): number {
-  const parent = node.parentNode;
-  let count = parent instanceof ShadowRoot ? parent.adoptedStyleSheets.length : 0;
-  for (let p = node.previousSibling; p; p = p.previousSibling) if (p instanceof Element) count++;
-  return count;
+/** A position in a container: the gap (the elements before it) and the units into it (SSR-25). */
+interface Pos {
+  g: number;
+  u: number;
 }
+
+/** The units a node adds to its gap: the text's UTF-16 units, one for a comment of the template, none for a marker. */
+const unitsOf = (n: Node): number => (n instanceof Text ? normalized(n.data).length : n instanceof Comment && !isMarker(n) ? 1 : 0);
+
+/** The position just before `node` in `parent`, or at the end of it: after the `<style>` of a shadow root's adopted sheets, as the bootstrap counts. */
+function posBefore(parent: Node, node: Node | null): Pos {
+  let g = parent instanceof ShadowRoot ? parent.adoptedStyleSheets.length : 0;
+  let u = 0;
+  let inGap = true;
+  for (let n = node ? node.previousSibling : parent.lastChild; n; n = n.previousSibling) {
+    if (n instanceof Element) {
+      inGap = false;
+      g++;
+    } else if (inGap) u += unitsOf(n);
+  }
+  return { g, u };
+}
+
+/** The index of `node` among its parent's elements, as the bootstrap counts them. */
+const elementsBefore = (node: Node): number => posBefore(node.parentNode!, node).g;
 
 /** The steps from `base` to `node`: element indexes, and -1 into a shadow root. */
 function pathFrom(node: Node, base: Node): number[] {
@@ -139,60 +161,65 @@ function pathFrom(node: Node, base: Node): number[] {
       steps.unshift(-1);
       n = n.host;
     } else {
-      const parent = n.parentNode;
-      // An item's second element, or what sits in a template's content: no step leads from the base to it.
-      if (!parent) throw new Unsupported("a part is not reachable from its base by element steps");
       steps.unshift(elementsBefore(n));
-      n = parent;
+      n = n.parentNode!;
     }
   }
   return steps;
 }
 
-/** What a part covers: the container, the nodes between its markers (or all a sole part's element holds), and the elements before them. */
-function rangeOf(part: ChildLike): { container: Node; nodes: Node[]; before: number } {
-  if (part.host) return { container: part.host, nodes: [...part.host.childNodes], before: 0 };
+/** The range a part is written inside (an item, a branch): its container, where it starts, and the path to the container from the host. */
+interface Frame {
+  container: Node;
+  at: number[];
+  r: number;
+  f: number;
+}
+
+/** A position of `container` as a part inside `frame` writes it: counted from the frame's start when it is in the frame's own container. */
+function written(container: Node, pos: Pos, frame: Frame | null): Pos {
+  if (!frame || container !== frame.container) return pos;
+  const g = pos.g - frame.r;
+  return { g, u: g === 0 ? pos.u - frame.f : pos.u };
+}
+
+/** A path from the host as a part inside `frame` writes it: the first step counts from the frame's first element. */
+function pathIn(path: number[], frame: Frame | null): number[] {
+  if (!frame) return path;
+  const rest = path.slice(frame.at.length);
+  return rest.length ? [rest[0] - frame.r, ...rest.slice(1)] : [];
+}
+
+/** What a part covers: the container, the nodes between its markers (or all a sole part's element holds), and the positions it starts and ends at. */
+function rangeOf(part: ChildLike): { container: Node; nodes: Node[]; start: Pos; end: Pos } {
+  if (part.host) {
+    const container = part.host;
+    return {
+      container,
+      nodes: [...container.childNodes],
+      start: posBefore(container, container.firstChild),
+      end: posBefore(container, null),
+    };
+  }
   const nodes: Node[] = [];
   for (let n = part.start!.nextSibling!; n !== part.end; n = n.nextSibling!) nodes.push(n);
-  return { container: part.start!.parentNode!, nodes, before: elementsBefore(part.start!) };
+  const container = part.start!.parentNode!;
+  return { container, nodes, start: posBefore(container, part.start), end: posBefore(container, part.end) };
 }
 
-/** The elements of a branch or an item: it must begin and end with an element and hold no comment (BLD-17). */
-function elementsOf(nodes: Node[]): Element[] {
-  const real = nodes.filter((n) => !(n instanceof Text && n.data === ""));
-  if (!(real[0] instanceof Element && real[real.length - 1] instanceof Element)) {
-    throw new Unsupported("a branch or an item does not begin and end with an element");
-  }
-  if (real.some((n) => n instanceof Comment)) throw new Unsupported("a branch or an item holds a comment");
-  return real.filter((n): n is Element => n instanceof Element);
-}
-
-function textPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): PartScript {
+function textPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   const node = part.textNode!;
-  let first: Node = node;
-  while (isTransparent(first.previousSibling)) first = first.previousSibling!;
-  // The run of text the parser will make one node of: the text and the markers between.
-  let offset = 0;
-  let total = 0;
-  let seen = false;
-  let n: Node | null = first;
-  for (; isTransparent(n); n = n!.nextSibling) {
-    if (n === node) seen = true;
-    if (n instanceof Text) {
-      const length = normalized(n.data).length;
-      if (!seen) offset += length;
-      total += length;
-    }
-  }
-  if (!(n === null || n instanceof Element)) throw new Unsupported("a comment follows a text part");
-  const value = normalized(node.data);
-  if (value.includes("\0")) throw new Unsupported("a text holds a NUL, which a parser replaces");
   const container = node.parentNode!;
-  const a = pathFrom(container, base);
-  const g = elementsBefore(first);
-  ctx.checks.push({ path: [...prefix, ...a], text: { g, f: offset, value } });
-  const script: PartScript = { k: KIND.text, a, g, f: offset };
-  if (offset + value.length !== total) script.l = value.length;
+  const start = posBefore(container, part.start ?? node);
+  const value = normalized(node.data).replaceAll("\0", "\uFFFD");
+  const path = pathFrom(container, ctx.host);
+  ctx.checks.push({ path, text: { g: start.g, f: start.u, value } });
+  const at = written(container, start, frame);
+  const script: PartScript = { k: KIND.text, a: pathIn(path, frame), g: at.g, f: at.u };
+  // Something after it in its gap (text, a comment of the template) says where it ends: nothing after it, and it ends with the gap.
+  let after = node.nextSibling;
+  while (after && !(after instanceof Element) && !unitsOf(after)) after = after.nextSibling;
+  if (after && !(after instanceof Element)) script.l = value.length;
   return script;
 }
 
@@ -207,7 +234,7 @@ const inShadowRoot = (el: Element): boolean => {
 
 /** The part of an event the bootstrap hears, or none when the host cannot sleep through it: a type it does not listen for,
  * and one that never leaves the shadow root the element is in (BLD-18). Every modifier is kept: the replay runs the handlers. */
-function eventPart(type: string, mods: readonly string[], el: Element, a: number[], base: number[], ctx: Ctx): PartScript | null {
+function eventPart(type: string, mods: readonly string[], el: Element, a: number[], path: number[], ctx: Ctx): PartScript | null {
   const n = (EVENTS as readonly string[]).indexOf(type);
   if (n < 0 || (UNCOMPOSED.has(type) && inShadowRoot(el))) {
     ctx.wakeLoad = true;
@@ -222,24 +249,25 @@ function eventPart(type: string, mods: readonly string[], el: Element, a: number
   }
   // The default of an event is prevented before any code loads for the node of a part the script lists: a part inside a repeat
   // or a conditional is listed again, by its path from the host, among the host's own (BLD-18).
-  if (ctx.nested && prevent) ctx.flags.push({ k: KIND.event, a: [...base, ...a], n, e: 1 });
+  if (ctx.nested && prevent) ctx.flags.push({ k: KIND.event, a: path, n, e: 1 });
   return prevent ? { k: KIND.event, a, n, e: 1 } : { k: KIND.event, a, n };
 }
 
 /** The parts of one attribute-position binding. Only events and properties are on the wire: the browser finds every other
  * binding by the template's own walk (a ref, a spread's attributes, a choice), which is why they leave nothing in the script. */
-function attrParts(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): PartScript[] {
-  const a = pathFrom(part.el, base);
-  ctx.checks.push({ path: [...prefix, ...a], tag: part.el.localName });
+function attrParts(part: AttrLike, frame: Frame | null, ctx: Ctx): PartScript[] {
+  const path = pathFrom(part.el, ctx.host);
+  const a = pathIn(path, frame);
+  ctx.checks.push({ path, tag: part.el.localName });
   switch (part.kind) {
     case "event":
-      return [eventPart(part.key, part.mods, part.el, a, prefix, ctx)].filter((one) => one !== null);
+      return [eventPart(part.key, part.mods, part.el, a, path, ctx)].filter((one) => one !== null);
     case "spread":
       // The listeners of the record the render ended with are events like a template's own.
       return [...part.spreading!.listeners.keys()]
         .map((key) => {
           const { name, mods } = listenerOf(key);
-          return eventPart(name, mods, part.el, a, prefix, ctx);
+          return eventPart(name, mods, part.el, a, path, ctx);
         })
         .filter((one) => one !== null);
     case "global":
@@ -253,72 +281,98 @@ function attrParts(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): Part
   }
 }
 
-/** The tags of `elements` must be where the paths say, in the check. */
-function expectElements(elements: Element[], path: number[], first: number, ctx: Ctx) {
-  elements.forEach((el, i) => ctx.checks.push({ path: [...path, first + i], tag: el.localName }));
-}
-
-function childPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): PartScript {
-  const { content } = part;
-  if (content.kind === "text") return textPart(part, base, prefix, ctx);
-  const { container, nodes, before } = rangeOf(part);
-  // A parser puts a <tbody> between a <table> and the rows written in it (BLD-16).
-  if (container instanceof Element && container.localName === "table")
-    throw new Unsupported("a part is a direct child of a <table> (BLD-16)");
-  const a = pathFrom(container, base);
-  const at = [...prefix, ...a];
-  if (content.kind === "empty") return { k: KIND.conditional, a, r: before, m: 0 };
-  if (content.kind === "template") {
-    const elements = elementsOf(nodes);
-    expectElements(elements, at, before, ctx);
-    ctx.nested++;
-    const q = describeInstance(content.instance, elements[0], [...at, before], ctx);
-    ctx.nested--;
-    const script: PartScript = { k: KIND.conditional, a, r: before, m: elements.length };
-    if (q.length) script.q = q;
-    return script;
-  }
-  if (content.kind !== "keyed") throw new Unsupported(`${content.kind} content`);
-  if (!content.parts.length) return { k: KIND.repeat, a, r: before, m: 0 };
-  const widths: number[] = [];
-  const shapes: PartScript[][] = [];
-  let index = before;
-  for (const item of content.parts) {
-    if (item.content.kind !== "template") throw new Unsupported("a repeat item is not a template");
-    const elements = elementsOf(rangeOf(item).nodes);
-    expectElements(elements, at, index, ctx);
-    ctx.nested++;
-    shapes.push(describeInstance(item.content.instance, elements[0], [...at, index], ctx));
-    ctx.nested--;
-    widths.push(elements.length);
-    index += elements.length;
-  }
-  const y = content.keys.map((key) => fnv1a(String(key)));
-  if (new Set(y).size !== y.length) throw new Unsupported("two keys of a repeat hash alike");
-  const script: PartScript = { k: KIND.repeat, a, r: before, m: y.length };
-  if (widths.some((w) => w !== widths[0])) script.w = widths;
-  else if (widths[0] !== 1) script.w = widths[0];
-  script.y = y;
-  // The parts are written once, for every item: items that differ cannot share them.
-  if (!shapes.every((s) => JSON.stringify(s) === JSON.stringify(shapes[0])))
-    throw new Unsupported("the items of a repeat have different parts");
-  if (shapes[0].length) script.q = shapes[0];
+/** A part that is a range: where it starts, how many elements it holds and where it ends, in the frame's terms. */
+function rangeScript(container: Node, start: Pos, end: Pos, frame: Frame | null, ctx: Ctx): PartScript {
+  const path = pathFrom(container, ctx.host);
+  const at = written(container, start, frame);
+  const m = end.g - start.g;
+  const script: PartScript = { k: KIND.conditional, a: pathIn(path, frame), r: at.g };
+  if (at.u) script.f = at.u;
+  script.m = m;
+  // The units after its last element, or its length when it holds none.
+  const l = m ? end.u : end.u - start.u;
+  if (l) script.l = l;
   return script;
 }
 
-function describeInstance(instance: InstanceLike, base: Node, prefix: number[], ctx: Ctx): PartScript[] {
-  return instance.parts.flatMap((part) => ("el" in part ? attrParts(part, base, prefix, ctx) : [childPart(part, base, prefix, ctx)]));
+/** Whether a parser gives `nodes` another shape in `container` than the one they have: markup that is not valid where it stands. */
+function rearranged(container: Element, nodes: Node[]): boolean {
+  const box = container.ownerDocument!.createElement("div");
+  for (const node of nodes) box.appendChild(node.cloneNode(true));
+  const tag = container.localName;
+  const written = `<${tag}>${serializeChildren(box)}</${tag}>`;
+  // Parsed inside an element of its own kind, as the page's parser meets it: a `<div>` closes a `<p>` it stands in.
+  return serializeChildren(parseFragment(written, box)) !== written;
 }
 
-/** The parts of what a host drew: its template's parts from the host, or the one part when it drew a text or a list. */
-function describeRoot(root: ChildLike, host: Element, ctx: Ctx): PartScript[] {
+function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
+  const { content } = part;
+  if (content.kind === "text") return textPart(part, frame, ctx);
+  const { container, nodes, start, end } = rangeOf(part);
+  // A parser puts a <tbody> between a <table> and the rows written in it (BLD-16).
+  if (container instanceof Element && container.localName === "table")
+    throw new Unsupported("a part is a direct child of a <table> (BLD-16)");
+  const path = pathFrom(container, ctx.host);
+  nodes
+    .filter((n): n is Element => n instanceof Element)
+    .forEach((el, i) => ctx.checks.push({ path: [...path, start.g + i], tag: el.localName }));
+  if (content.kind === "html" && container instanceof Element && rearranged(container, nodes))
+    throw new Unsupported("unsafe markup that the page's parser would rearrange");
+  const script = rangeScript(container, start, end, frame, ctx);
+  if (content.kind === "html" || content.kind === "node") return { ...script, k: KIND.markup };
+  if (content.kind === "template") {
+    const inner: Frame = { container, at: path, r: start.g, f: start.u };
+    ctx.nested++;
+    const q = describeInstance(content.instance, inner, ctx);
+    ctx.nested--;
+    if (q.length) script.q = q;
+    return script;
+  }
+  if (content.kind === "list") {
+    script.k = KIND.list;
+    if (content.parts.length) script.i = content.parts.map((item) => dropPath(childPart(item, frame, ctx)));
+    return script;
+  }
+  if (content.kind !== "keyed") return script;
+  script.k = KIND.repeat;
+  if (!content.parts.length) return script;
+  const items = content.parts.map((item) => childPart(item, frame, ctx));
+  const y = content.keys.map((key) => fnv1a(String(key)));
+  const shape = JSON.stringify(items[0].q ?? null);
+  // Items of one shape, each beginning and ending at an element, share the parts and say only their widths.
+  if (items.every((it) => it.k === KIND.conditional && it.m && !it.f && !it.l && JSON.stringify(it.q ?? null) === shape)) {
+    const widths = items.map((it) => it.m!);
+    const compact: PartScript = { k: KIND.repeat, a: script.a, r: script.r, m: items.length };
+    if (widths.some((w) => w !== widths[0])) compact.w = widths;
+    else if (widths[0] !== 1) compact.w = widths[0];
+    compact.y = y;
+    if (items[0].q) compact.q = items[0].q;
+    return compact;
+  }
+  script.y = y;
+  script.i = items.map(dropPath);
+  return script;
+}
+
+/** An item of a list or of a repeat: a part of the list's container, which says no path of its own. */
+function dropPath(script: PartScript): ItemScript {
+  const item: Partial<PartScript> = { ...script };
+  delete item.a;
+  return item as ItemScript;
+}
+
+function describeInstance(instance: InstanceLike, frame: Frame | null, ctx: Ctx): PartScript[] {
+  return instance.parts.flatMap((part) => ("el" in part ? attrParts(part, frame, ctx) : [childPart(part, frame, ctx)]));
+}
+
+/** The parts of what a host drew: its template's parts from the host, or what its one value holds. The container's own markers
+ * enclose a root value, so a text, markup or node has no part, and a list or repeat has its items as parts of the host. */
+function describeRoot(root: ChildLike, ctx: Ctx): PartScript[] {
   const { content } = root;
-  const parts =
-    content.kind === "template"
-      ? describeInstance(content.instance, host, [], ctx)
-      : content.kind === "empty"
-        ? []
-        : [childPart(root, host, [], ctx)];
+  let parts: PartScript[] = [];
+  if (content.kind === "template") parts = describeInstance(content.instance, null, ctx);
+  else if (content.kind === "text") textPart(root, null, ctx);
+  else if (content.kind === "list" || content.kind === "keyed") parts = content.parts.map((item) => childPart(item, null, ctx));
   return [...parts, ...ctx.flags];
 }
 
@@ -336,6 +390,8 @@ function* hostsIn(parent: Node): Generator<Element> {
 function removeMarkers(parent: Node) {
   for (const child of [...parent.childNodes]) {
     if (isMarker(child)) parent.removeChild(child);
+    // A parser drops a NUL, or replaces it: the page says U+FFFD, which is as long, and the browser sets the NUL back (SSR-25).
+    else if (child instanceof Text) child.data = child.data.replaceAll("\0", "\uFFFD");
     else if (child instanceof Element) {
       if (child instanceof HTMLTemplateElement) removeMarkers(child.content);
       const shadow = shadowOf(child);
@@ -391,7 +447,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
-      const ctx: Ctx = { tables, checks: [], nested: 0, flags: [] };
+      const ctx: Ctx = { tables, host, checks: [], nested: 0, flags: [] };
       let c = -1;
       try {
         c = tables.indexOf("tags", host.localName) ?? -1;
@@ -403,7 +459,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
         if (c < 0) throw new Unsupported("its tag is not in the tag table");
         const gave = gives.get(host);
         if (gave) throw new Unsupported(`its template gives content to <${gave.localName}>, which the browser draws again`);
-        const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, host, ctx);
+        const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, ctx);
         found.push({ host, c, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
       } catch (error) {
         if (!(error instanceof Unsupported)) throw error;

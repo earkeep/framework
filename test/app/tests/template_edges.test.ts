@@ -3,7 +3,19 @@
  * mismatches of every kind, value types, compiled templates with thunks, and scanner states.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { html, css, unsafeHTML, repeat, render, unrender, compiled, htmlCompiled, planStrings, createRef } from "../../../src/template.ts";
+import {
+  html,
+  css,
+  unsafeHTML,
+  unsafeSVG,
+  repeat,
+  render,
+  unrender,
+  compiled,
+  htmlCompiled,
+  planStrings,
+  createRef,
+} from "../../../src/template.ts";
 import { scan, ScanError } from "../../../src/scan.ts";
 import { reactive } from "../../../src/reactivity.ts";
 import { flushRenders } from "../../../src/scheduler.ts";
@@ -221,10 +233,39 @@ describe("hydration mismatches in a resumed host (SSR-8, SSR-26)", () => {
     expect(shown(el)).toBe("later");
   });
 
-  it("does not adopt unsafeHTML or nodes", () => {
+  it("adopts unsafeHTML that is what the server drew, and draws it again when it is not", () => {
+    quiet();
     const el = resumed("<i>old</i>");
-    render(unsafeHTML("<i>new</i>"), el, options);
-    expect(shown(el)).toBe("<i>new</i>");
+    const old = el.querySelector("i");
+    render(unsafeHTML("<i>old</i>"), el, options);
+    expect(el.querySelector("i")).toBe(old);
+    expect(warnings()).toEqual([]);
+    const other = resumed("<i>old</i>");
+    render(unsafeHTML("<i>new</i>"), other, options);
+    expect(shown(other)).toBe("<i>new</i>");
+    expect(warnings()).toEqual(["Hydration mismatch in <ek-edge>: the unsafe markup is not what the server drew: <i>new</i>"]);
+  });
+
+  it("adopts unsafeSVG the same way: the markup is parsed inside an <svg>", () => {
+    quiet();
+    const el = resumed('<svg><circle r="1"></circle></svg>', [{ k: 7, a: [0], r: 0, m: 1 }]);
+    const circle = el.querySelector("circle");
+    render(html`<svg>${unsafeSVG('<circle r="1"></circle>')}</svg>`, el, options);
+    expect(el.querySelector("circle")).toBe(circle);
+    expect(warnings()).toEqual([]);
+    const other = resumed("<svg><rect></rect></svg>", [{ k: 7, a: [0], r: 0, m: 1 }]);
+    render(html`<svg>${unsafeSVG('<circle r="1"></circle>')}</svg>`, other, options);
+    expect(other.querySelector("circle")).not.toBeNull();
+    expect(other.querySelector("rect")).toBeNull();
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it("does not adopt a node: the app's own replaces the server's nodes", () => {
+    const el = resumed("<i>old</i>");
+    const mine = document.createElement("b");
+    render(mine, el, options);
+    expect(shown(el)).toBe("<b></b>");
+    expect(el.firstElementChild).toBe(mine);
   });
 
   it("adopts a plain list, and rebuilds lists whose length differs", () => {
@@ -279,7 +320,19 @@ describe("hydration mismatches in a resumed host (SSR-8, SSR-26)", () => {
 
   it("skips a comment between the items of a repeat, and adopts the items on both sides of it (SSR-26)", () => {
     quiet();
-    const el = resumed("<ul><i>x</i><!--between--><i>x</i></ul>", [{ k: 4, a: [0], r: 0, m: 2, y: [fnv1a("1"), fnv1a("2")] }]);
+    const el = resumed("<ul><i>x</i><!--between--><i>x</i></ul>", [
+      {
+        k: 4,
+        a: [0],
+        r: 0,
+        m: 2,
+        y: [fnv1a("1"), fnv1a("2")],
+        i: [
+          { k: 5, r: 0, m: 1 },
+          { k: 5, r: 1, f: 1, m: 1 },
+        ],
+      },
+    ]);
     const [one, two] = el.querySelectorAll("i");
     const items = repeat(
       [1, 2],

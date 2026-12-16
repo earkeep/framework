@@ -70,6 +70,6 @@ export function givenOf(host: object): unknown[] | undefined {
 // What the renderer's resume writer shares with the client half, reached through this file (SSR-21).
 export { EVENTS, KIND, RESUME_DEV_URL, RESUME_FILE, RESUME_TABLES_ID, defineTables, fnv1a, wireProblem } from "./resume/wire.ts";
 export { bootstrap } from "./resume/bootstrap.ts";
-export type { BuildTables, HostScript, PartScript, ResumeTables } from "./resume/wire.ts";
+export type { BuildTables, HostScript, ItemScript, PartScript, ResumeTables } from "./resume/wire.ts";
 export { END, START, listenerOf } from "./scan.ts";
 export { DEV } from "./flags.ts";

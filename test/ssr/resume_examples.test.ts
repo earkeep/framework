@@ -75,7 +75,7 @@ describe("the doc's examples (SSR-24)", () => {
         v: 7,
         c: 4,
         s: 10880555,
-        p: [{ k: 5, a: [0], r: 0, m: 1, q: [{ k: 0, a: [], g: 0, f: 0 }] }],
+        p: [{ k: 5, a: [0], r: 0, m: 1, q: [{ k: 0, a: [0], g: 0, f: 0 }] }],
       })}</ek-panel>`,
     );
     expect(await page("<ek-panel closed></ek-panel>")).toBe(
@@ -89,7 +89,7 @@ describe("the doc's examples (SSR-24)", () => {
         v: 7,
         c: 5,
         s: 4210671330,
-        p: [{ k: 4, a: [0], r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [], g: 0, f: 0 }] }],
+        p: [{ k: 4, a: [0], r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [0], g: 0, f: 0 }] }],
       })}</ek-files-list>`,
     );
     expect(fnv1a("notes.md")).toBe(4128222293);

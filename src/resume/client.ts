@@ -3,17 +3,18 @@
  * bootstrap's registry, or read lazily from the host's script when there is none) says where its dynamic parts are, and
  * the first render adopts the drawing in place instead of building it again.
  *
- * The record's parts hold the nodes their paths led to, so no path is read again but inside a range, whose items are found
- * from the part's node and the indexes the script holds. Before the first render the drawing is given the comment markers
- * the template's hydration walks (`serverDrawn` calls `resumeContainer`): a text part's node is split at the part's
- * offsets and each part is wrapped, where the record says. The hydration then adopts those nodes and checks them against
+ * The record's parts hold the nodes their paths led to, so no path is read again but inside a range, whose parts are found
+ * from the range's container and the indexes the script holds. Before the first render the drawing is given the comment
+ * markers the template's hydration walks (`serverDrawn` calls `resumeContainer`): every position the record gives (a text's
+ * edges, a range's, an item's) is found first, a text node split where one falls inside it, and then the markers are put
+ * in, so that the order the parts are read in never matters. The hydration then adopts those nodes and checks them against
  * the template as it always has; what does not match is drawn again, as a stale host is.
  *
  * It is inert until `configureResume` is called (the runtime entry of a resumable build does), so a page of markers works
  * as before.
  */
 import { END, START } from "../scan.ts";
-import { fnv1a, KIND, type BuildTables, type HostScript, type PartScript } from "./wire.ts";
+import { fnv1a, KIND, type BuildTables, type HostScript, type ItemScript, type PartScript } from "./wire.ts";
 
 /** A part of a record: the script's part with the node its path led to. */
 export interface BoundPart extends PartScript {
@@ -106,19 +107,6 @@ export function resolveHost(host: Element): void {
   if (config) recordOf(host);
 }
 
-/** The text a gap holds, as the nodes the parser made of it, and where the unsplit part of it starts. */
-interface Gap {
-  text: Text | null;
-  start: number;
-}
-
-/** The text node at the end of the gap before `children[g]` of `node`, or null when the gap is empty. */
-function textBefore(node: Element | ShadowRoot, g: number): Text | null {
-  const next = node.children[g];
-  const text = next ? next.previousSibling : node.lastChild;
-  return text?.nodeType === 3 ? (text as Text) : null;
-}
-
 /** The markers made here: the template's hydration reads a part that is all of its element's content without markers, so
  * it takes these off (`unwrapResume`). */
 const made = new WeakSet<Node>();
@@ -142,74 +130,111 @@ export function unwrapResume(host: Node): void {
   }
 }
 
-/** Markers around the text of a part, splitting the gap's node at the part's offset and length (never an earlier part's text). */
-function markText(part: BoundPart, gap: Gap) {
-  const { x, g = 0, f = 0, l } = part;
-  let text: Text;
-  if (gap.text) {
-    const middle = f > gap.start ? gap.text.splitText(f - gap.start) : gap.text;
-    gap.text = l !== undefined && l < middle.length ? middle.splitText(l) : null;
-    gap.start = f + (l ?? middle.length);
-    text = middle;
-  } else {
-    // The part holds no text, and nothing of its gap is left: its node is made between what comes before and after.
-    text = document.createTextNode("");
-    x.insertBefore(text, x.children[g] ?? null);
-  }
-  text.before(comment(START));
-  text.after(comment(END));
+/** The range a part is written inside (an item, a branch): the container it holds and where it starts there. */
+interface Frame {
+  x: Element | ShadowRoot;
+  r: number;
+  f: number;
 }
 
-/** The elements of a range: a repeat's items (of `w` elements, one by default), or the `m` elements of a conditional's branch as one. */
-function itemsOf(part: BoundPart): Element[][] {
-  const { x, r = 0, m = 0 } = part;
-  if (part.k === KIND.conditional) return m ? [Array.from({ length: m }, (_, i) => x.children[r + i])] : [];
+/** Markers to put before a node of a container (the end of it when null), in the order they are made. */
+interface Insertion {
+  x: Element | ShadowRoot;
+  before: Node | null;
+  nodes: Node[];
+}
+
+type Container = Element | ShadowRoot;
+
+/** A position as the writer wrote it, in the container's own terms: counted from the frame's start when it is the frame's container. */
+function absolute(frame: Frame | null, x: Container, g: number, u: number): [number, number] {
+  return frame && x === frame.x ? [frame.r + g, g === 0 ? frame.f + u : u] : [g, u];
+}
+
+/** The container a path leads to from a frame: its first step counts from the frame's first element. */
+function locate(frame: Frame, path: number[]): Container {
+  if (!path.length) return frame.x;
+  let node: Element | undefined = frame.x.children[frame.r + path[0]];
+  for (const step of path.slice(1)) node = node?.children[step];
+  if (!node) throw new Error("a path leads nowhere");
+  return node;
+}
+
+/**
+ * The node a position is just before: the first node of the gap from `u` units on, a text split there when the position is
+ * inside it, or the element that ends the gap (null for the end of the container). A comment of the template is one unit.
+ * Nothing is inserted yet, so the markers already made never count, and the order the parts are looked up in does not matter.
+ */
+function anchorAt(x: Container, g: number, u: number): Node | null {
+  const next = x.children[g] ?? null;
+  if (g > x.children.length) throw new Error("a gap is not there");
+  let acc = 0;
+  for (let n = g ? x.children[g - 1].nextSibling : x.firstChild; n && n !== next; n = n.nextSibling) {
+    if (n.nodeType === 3) {
+      const length = (n as Text).data.length;
+      if (u < acc + length) return u === acc ? n : (n as Text).splitText(u - acc);
+      acc += length;
+    } else {
+      if (u === acc) return n;
+      acc++;
+    }
+  }
+  if (u !== acc) throw new Error("a position is not there");
+  return next;
+}
+
+/** The markers of a text part: around the text its position and length cover, which is made when the value is empty. */
+function planText(part: ItemScript, x: Container, frame: Frame | null, plan: Insertion[]) {
+  const [g, f] = absolute(frame, x, part.g ?? 0, part.f ?? 0);
+  const from = anchorAt(x, g, f);
+  // No length: the text runs to the end of its gap.
+  const to = part.l === undefined ? (x.children[g] ?? null) : anchorAt(x, g, f + part.l);
+  if (from === to) plan.push({ x, before: from, nodes: [comment(START), document.createTextNode(""), comment(END)] });
+  else plan.push({ x, before: from, nodes: [comment(START)] }, { x, before: to, nodes: [comment(END)] });
+}
+
+/** The markers of a range, and of the parts inside it: a repeat's items (each a range of its own), a list's items, a branch's parts. */
+function planRange(part: ItemScript, x: Container, frame: Frame | null, plan: Insertion[]) {
+  const [g, f] = absolute(frame, x, part.r ?? 0, part.f ?? 0);
+  const compact = part.k === KIND.repeat && !part.i;
   const widths = ([] as number[]).concat(part.w ?? 1);
-  let at = r;
-  return Array.from({ length: m }, (_, i) => {
-    const width = widths[i] ?? widths[0];
-    const item = Array.from({ length: width }, (_, j) => x.children[at + j]);
-    at += width;
-    return item;
-  });
+  const width = (j: number) => widths[j] ?? widths[0];
+  const m = part.m ?? 0;
+  const elements = compact ? Array.from({ length: m }, (_, j) => width(j)).reduce((a, b) => a + b, 0) : m;
+  const from = anchorAt(x, g, f);
+  const to = anchorAt(x, g + elements, elements ? (part.l ?? 0) : f + (part.l ?? 0));
+  plan.push({ x, before: from, nodes: [comment(START)] });
+  if (compact) {
+    let at = g;
+    for (let j = 0; j < m; j++) {
+      planRange({ k: KIND.conditional, m: width(j), q: part.q }, x, { x, r: at, f: j ? 0 : f }, plan);
+      at += width(j);
+    }
+  } else if (part.i) {
+    for (const item of part.i) planPart(item, x, frame, plan);
+  } else {
+    planParts(part.q ?? [], { x, r: g, f }, plan);
+  }
+  plan.push({ x, before: to, nodes: [comment(END)] });
 }
 
-/** Markers around a range, and around each item of a repeat; the parts inside the items are marked first. */
-function markRange(part: BoundPart) {
-  const items = itemsOf(part);
-  if (!items.length) {
-    const before = part.x.children[part.r ?? 0] ?? null;
-    part.x.insertBefore(comment(START), before);
-    part.x.insertBefore(comment(END), before);
-    return;
-  }
-  if (items.some((item) => item.some((el) => !el))) throw new Error("an element of a range is not there");
-  const wrap = (from: Element, to: Element) => {
-    from.before(comment(START));
-    to.after(comment(END));
-  };
-  // The range's markers first, so that each item's go inside them.
-  wrap(items[0][0], items[items.length - 1].at(-1)!);
-  for (const item of items) {
-    if (part.q?.length) markParts(bind(item[0], part.q));
-    if (part.k === KIND.repeat) wrap(item[0], item[item.length - 1]);
-  }
+/** Whether a part of the script is one the markers are made for: a text or a range, not a binding of an element. */
+const marks = (part: ItemScript): boolean => part.k === KIND.text || part.k >= KIND.repeat;
+
+function planPart(part: ItemScript, x: Container, frame: Frame | null, plan: Insertion[]) {
+  if (part.k === KIND.text) planText(part, x, frame, plan);
+  else planRange(part, x, frame, plan);
 }
 
-/** Markers for each of the parts of a list, in document order. */
+function planParts(parts: PartScript[], frame: Frame, plan: Insertion[]) {
+  for (const part of parts) if (marks(part)) planPart(part, locate(frame, part.a), frame, plan);
+}
+
+/** Markers for the parts of a host's record, in document order: every position is found before any marker is put in. */
 function markParts(parts: BoundPart[]) {
-  const gaps = new Map<Node, Map<number, Gap>>();
-  // Each gap's text node is found before any part is marked, which puts markers beside it.
-  const gapOf = (part: BoundPart): Gap => {
-    const g = part.g ?? 0;
-    const byIndex = gaps.get(part.x) ?? gaps.set(part.x, new Map()).get(part.x)!;
-    return byIndex.get(g) ?? byIndex.set(g, { text: textBefore(part.x, g), start: 0 }).get(g)!;
-  };
-  const texts = parts.filter((part) => part.k === KIND.text).map((part) => [part, gapOf(part)] as const);
-  for (const part of parts) {
-    if (part.k === KIND.text) markText(part, texts.find(([p]) => p === part)![1]);
-    else if (part.k === KIND.repeat || part.k === KIND.conditional) markRange(part);
-  }
+  const plan: Insertion[] = [];
+  for (const part of parts) if (marks(part)) planPart(part, part.x, null, plan);
+  for (const { x, before, nodes } of plan) for (const node of nodes) x.insertBefore(node, before);
 }
 
 /**

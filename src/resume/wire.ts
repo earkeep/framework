@@ -27,7 +27,7 @@ export const RESUME_DEV_URL = "/@earkeep/resume";
 export const RESUME_FILE = "earkeep-resume.json";
 
 /** The kinds of a part (`k`). */
-export const KIND = { text: 0, attribute: 1, property: 2, event: 3, repeat: 4, conditional: 5 } as const;
+export const KIND = { text: 0, attribute: 1, property: 2, event: 3, repeat: 4, conditional: 5, list: 6, markup: 7 } as const;
 
 /** What the build knows and a host script indexes: the build id and the component tags. */
 export interface BuildTables {
@@ -55,22 +55,38 @@ export function fnv1a(text: string): number {
   return h >>> 0;
 }
 
-/** A part of a host script: one-character keys, integers and arrays and objects of them. */
-export interface PartScript {
+/**
+ * What a part says of where it is, in the units the writer counts (SSR-25): a position is a gap (the nodes between two
+ * elements, counted by `g` or `r` as the elements before it) and the UTF-16 units into it, where a comment of the template
+ * is one unit. Inside a range (an item, a branch) the parts are written from the range's start (`q`): the first step of a path
+ * counts from the range's first element, and a position in the range's own container from the gap it starts in.
+ */
+export interface ItemScript {
   k: number;
-  a: number[];
   /** An event part: the index in `EVENTS`. */
   n?: number;
   e?: number;
+  /** A text part: the gap, the units into it and how many it holds (to the end of the gap when left out). */
   g?: number;
   f?: number;
   l?: number;
+  /** A range: the gap it starts in, the units into it, the elements in it and the units of the gap after them (the length when it holds no element). */
   r?: number;
   m?: number;
+  /** A repeat of items of the same width: the width of each (or of all), when it is not 1. */
   w?: number | number[];
+  /** A repeat's keys, hashed. */
   y?: number[];
   /** The parts inside each item, written once for all of them. */
   q?: PartScript[];
+  /** The items of a list, or of a repeat whose items differ: each one is a part of its own, in the list's container. */
+  i?: ItemScript[];
+}
+
+/** A part of a host script: one-character keys, integers and arrays and objects of them. */
+export interface PartScript extends ItemScript {
+  /** The element it is in: the steps from the host (a part of the host's own list) or from the range's first element (a part inside a range). */
+  a: number[];
 }
 
 /** A host's script. */
@@ -83,7 +99,7 @@ export interface HostScript {
   p: PartScript[];
 }
 
-const KEYS = new Set("vcsupkanglefrmwyq");
+const KEYS = new Set("vcsupkanglefrmwyqi");
 
 /** Whether `value` is a host script's JSON: only the key alphabet, and no value that is not an integer, an array or an object. */
 export function wireProblem(value: unknown, at = "script"): string | null {

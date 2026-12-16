@@ -87,7 +87,8 @@ describe("text parts", () => {
   it("a host that draws a text, or nothing, has the text as its part or none", async () => {
     const text = await edge(() => "hello");
     expect(text.result.errors).toEqual([]);
-    expect(text.parts).toEqual([{ k: 0, a: [], g: 0, f: 0 }]);
+    // The host's own markers enclose a root text: it has no part.
+    expect(text.parts).toEqual([]);
     expect((await edge(() => null)).parts).toEqual([]);
   });
 });
@@ -95,7 +96,7 @@ describe("text parts", () => {
 describe("ranges", () => {
   const files = ["a", "b"];
 
-  it("write one width for items of the same width, and none for width 1 (BLD-17)", async () => {
+  it("write one width for items of the same width, and none for width 1 (SSR-25)", async () => {
     const wide = await edge(
       () =>
         html`<dl>${repeat(
@@ -105,7 +106,7 @@ describe("ranges", () => {
         )}</dl>`,
     );
     expect(wide.result.errors).toEqual([]);
-    expect(wide.parts).toEqual([{ k: 4, a: [0], r: 0, m: 2, w: 2, y: [fnv1a("a"), fnv1a("b")], q: [{ k: 0, a: [], g: 0, f: 0 }] }]);
+    expect(wide.parts).toEqual([{ k: 4, a: [0], r: 0, m: 2, w: 2, y: [fnv1a("a"), fnv1a("b")], q: [{ k: 0, a: [0], g: 0, f: 0 }] }]);
     const plain = await edge(
       () =>
         html`<ul>${repeat(
@@ -117,17 +118,39 @@ describe("ranges", () => {
     expect(plain.parts).toEqual([{ k: 4, a: [0], r: 0, m: 2, y: [fnv1a("a"), fnv1a("b")] }]);
   });
 
-  it("make a host stale when the items differ in their parts, since the parts are written once", async () => {
+  it("write each item's own script when the items differ in their parts or their widths, and a part in the second element is reachable (SSR-25)", async () => {
     const mixed = await edge(
       () =>
         html`<dl>${repeat(
           files,
           (k) => k,
-          (k) => (k === "a" ? html`<dt>${k}</dt><dd>x</dd>` : html`<dt>x</dt>`),
+          (k) => (k === "a" ? html`<dt>${k}</dt><dd>${"x"}</dd>` : html`<dt>x</dt>`),
         )}</dl>`,
     );
-    expect(mixed.scripts).toEqual([drawnAgain(count)]);
-    expect(mixed.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: the items of a repeat have different parts`]);
+    expect(mixed.result.errors).toEqual([]);
+    expect(mixed.result.warnings).toEqual([]);
+    expect(mixed.parts).toEqual([
+      {
+        k: 4,
+        a: [0],
+        r: 0,
+        m: 3,
+        y: [fnv1a("a"), fnv1a("b")],
+        i: [
+          {
+            k: 5,
+            r: 0,
+            m: 2,
+            q: [
+              { k: 0, a: [0], g: 0, f: 0 },
+              { k: 0, a: [1], g: 0, f: 0 },
+            ],
+          },
+          { k: 5, r: 2, m: 1 },
+        ],
+      },
+    ]);
+    // The same parts, but widths that differ, stay compact.
     const widths = await edge(
       () =>
         html`<dl>${repeat(
@@ -138,6 +161,55 @@ describe("ranges", () => {
     );
     expect(widths.parts[0].w).toEqual([2, 1]);
     expect(widths.parts[0].q).toBeUndefined();
+  });
+
+  it("write the items of a repeat that are not templates, and items with text at their edges, one by one (SSR-25)", async () => {
+    const plain = await edge(
+      () =>
+        html`<ul><li></li>${repeat(
+          files,
+          (k) => k,
+          (k) => k as never,
+        )}</ul>`,
+    );
+    expect(plain.result.errors).toEqual([]);
+    expect(plain.parts).toEqual([
+      {
+        k: 4,
+        a: [0],
+        r: 1,
+        m: 0,
+        l: 2,
+        y: [fnv1a("a"), fnv1a("b")],
+        i: [
+          { k: 0, g: 1, f: 0, l: 1 },
+          { k: 0, g: 1, f: 1 },
+        ],
+      },
+    ]);
+    const edges = await edge(
+      () =>
+        html`<p>${repeat(
+          files,
+          (k) => k,
+          (k) => html`hi <b>${k}</b> tail`,
+        )}</p>`,
+    );
+    expect(edges.result.errors).toEqual([]);
+    expect(edges.parts).toEqual([
+      {
+        k: 4,
+        a: [0],
+        r: 0,
+        m: 2,
+        l: 5,
+        y: [fnv1a("a"), fnv1a("b")],
+        i: [
+          { k: 5, r: 0, m: 1, l: 5, q: [{ k: 0, a: [0], g: 0, f: 0 }] },
+          { k: 5, r: 1, f: 5, m: 1, l: 5, q: [{ k: 0, a: [0], g: 0, f: 0 }] },
+        ],
+      },
+    ]);
   });
 
   it("an empty repeat is m 0, and a repeat can be all a host draws", async () => {
@@ -161,7 +233,16 @@ describe("ranges", () => {
       ),
     );
     expect(root.result.errors).toEqual([]);
-    expect(root.parts).toEqual([{ k: 4, a: [], r: 0, m: 2, y: [fnv1a("a"), fnv1a("b")], q: [{ k: 0, a: [], g: 0, f: 0 }] }]);
+    // A root repeat has its items as the host's parts: the host's own markers are the repeat's.
+    expect(root.parts).toEqual([
+      { k: 5, a: [], r: 0, m: 1, q: [{ k: 0, a: [0], g: 0, f: 0 }] },
+      { k: 5, a: [], r: 1, m: 1, q: [{ k: 0, a: [0], g: 0, f: 0 }] },
+    ]);
+    expect((await edge(() => ["a", "b"])).parts).toEqual([
+      { k: 0, a: [], g: 0, f: 0, l: 1 },
+      { k: 0, a: [], g: 0, f: 1 },
+    ]);
+    expect((await edge(() => unsafeHTML("<b>x</b>"))).parts).toEqual([]);
   });
 
   it("a conditional branch with no parts has no parts list, and the range starts after earlier elements", async () => {
@@ -170,7 +251,7 @@ describe("ranges", () => {
     expect(branch.parts).toEqual([{ k: 5, a: [0], r: 1, m: 1 }]);
   });
 
-  it("make a host stale at the server when two keys hash alike", async () => {
+  it("write keys that hash alike all the same: the browser reads no hash (SSR-25)", async () => {
     expect(fnv1a("k32728")).toBe(fnv1a("k261234"));
     const collide = await edge(
       () =>
@@ -180,11 +261,129 @@ describe("ranges", () => {
           (k) => html`<li>${k}</li>`,
         )}</ul>`,
     );
-    expect(collide.scripts).toEqual([drawnAgain(count)]);
-    expect(collide.html).toBe(
-      `<ek-edge-${count} wake="load"><ul><li>k32728</li><li>k261234</li></ul><script type="application/earkeep+json">{"v":1,"c":0,"s":-1,"p":[]}</script></ek-edge-${count}>`,
+    expect(collide.result.errors).toEqual([]);
+    expect(collide.result.warnings).toEqual([]);
+    expect(collide.parts).toEqual([
+      { k: 4, a: [0], r: 0, m: 2, y: [fnv1a("k32728"), fnv1a("k261234")], q: [{ k: 0, a: [0], g: 0, f: 0 }] },
+    ]);
+  });
+});
+
+describe("what a range may hold (SSR-25)", () => {
+  it("a list is a part of its own, with an item for each entry: text, a template, nothing and a list", async () => {
+    const list = await edge(() => html`<p>${["a", html`<b>${"x"}</b>`, null, ["c", "d"]]}</p>`);
+    expect(list.result.errors).toEqual([]);
+    expect(list.result.warnings).toEqual([]);
+    expect(list.parts).toEqual([
+      {
+        k: 6,
+        a: [0],
+        r: 0,
+        m: 1,
+        l: 2,
+        i: [
+          { k: 0, g: 0, f: 0 },
+          { k: 5, r: 0, f: 1, m: 1, q: [{ k: 0, a: [0], g: 0, f: 0 }] },
+          { k: 5, r: 1, m: 0 },
+          {
+            k: 6,
+            r: 1,
+            m: 0,
+            l: 2,
+            i: [
+              { k: 0, g: 1, f: 0, l: 1 },
+              { k: 0, g: 1, f: 1 },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect((await edge(() => html`<p>${[]}</p>`)).parts).toEqual([{ k: 6, a: [0], r: 0, m: 0 }]);
+  });
+
+  it("unsafe markup and a node are a range of their own, whatever they hold", async () => {
+    const markup = await edge(() => html`<p>x${unsafeHTML("<b>y</b>z")}</p>`);
+    expect(markup.result.errors).toEqual([]);
+    expect(markup.parts).toEqual([{ k: 7, a: [0], r: 0, f: 1, m: 1, l: 1 }]);
+    const node = await edge(() => html`<p>${document.createElement("b")}</p>`);
+    expect(node.result.errors).toEqual([]);
+    expect(node.parts).toEqual([{ k: 7, a: [0], r: 0, m: 1 }]);
+  });
+
+  it("a branch or an item may begin and end with text, and the text at its edges counts from where the range starts", async () => {
+    const branch = await edge(() => html`<p>pre ${html`hi <b>${"x"}</b> tail`}!</p>`);
+    expect(branch.result.errors).toEqual([]);
+    expect(branch.parts).toEqual([{ k: 5, a: [0], r: 0, f: 4, m: 1, l: 5, q: [{ k: 0, a: [0], g: 0, f: 0 }] }]);
+    // A text part at the top of the branch counts from the start of the range, in its first gap.
+    const top = await edge(() => html`<p>pre ${html`hi ${"x"}<b></b>`}</p>`);
+    expect(top.result.errors).toEqual([]);
+    expect(top.parts).toEqual([{ k: 5, a: [0], r: 0, f: 4, m: 1, q: [{ k: 0, a: [], g: 0, f: 3 }] }]);
+    // And one further on, in a gap of its own, from where that gap starts.
+    const later = await edge(() => html`<p>pre ${html`<b></b>${"x"} tail`}</p>`);
+    expect(later.result.errors).toEqual([]);
+    expect(later.parts).toEqual([{ k: 5, a: [0], r: 0, f: 4, m: 1, l: 6, q: [{ k: 0, a: [], g: 1, f: 0, l: 1 }] }]);
+    const only = await edge(() => html`<p>${html`hello ${"x"}`}</p>`);
+    expect(only.result.errors).toEqual([]);
+    expect(only.parts).toEqual([{ k: 5, a: [0], r: 0, m: 0, l: 7, q: [{ k: 0, a: [], g: 0, f: 6 }] }]);
+  });
+
+  it("a comment of the template is a unit, in a branch, an item and beside a text part", async () => {
+    const branch = await edge(() => html`<p>${html`<b></b><!-- c --><b>${"x"}</b>`}</p>`);
+    expect(branch.result.errors).toEqual([]);
+    expect(branch.parts).toEqual([{ k: 5, a: [0], r: 0, m: 2, q: [{ k: 0, a: [1], g: 0, f: 0 }] }]);
+    const follows = await edge(() => html`<p>${"a"}<!-- c -->${"b"}</p>`);
+    expect(follows.result.errors).toEqual([]);
+    expect(follows.parts).toEqual([
+      { k: 0, a: [0], g: 0, f: 0, l: 1 },
+      { k: 0, a: [0], g: 0, f: 2 },
+    ]);
+  });
+
+  it("an item's part in its second element is reached from the first (SSR-25)", async () => {
+    const dl = await edge(
+      () =>
+        html`<dl>${repeat(
+          ["a"],
+          (k) => k,
+          (k) => html`<dt>x</dt><dd>${k}</dd>`,
+        )}</dl>`,
     );
-    expect(collide.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: two keys of a repeat hash alike`]);
+    expect(dl.result.errors).toEqual([]);
+    expect(dl.parts).toEqual([{ k: 4, a: [0], r: 0, m: 1, w: 2, y: [fnv1a("a")], q: [{ k: 0, a: [1], g: 0, f: 0 }] }]);
+  });
+
+  it("a repeat that starts mid-gap inside a branch stays compact, and the branch's offset is the first item's", async () => {
+    const r = await edge(
+      () =>
+        html`<p>pre ${html`${repeat(
+          ["a", "b"],
+          (k) => k,
+          (k) => html`<b>${k}</b>`,
+        )}`}</p>`,
+    );
+    expect(r.result.errors).toEqual([]);
+    expect(r.parts).toEqual([
+      {
+        k: 5,
+        a: [0],
+        r: 0,
+        f: 4,
+        m: 2,
+        q: [{ k: 4, a: [], r: 0, m: 2, y: [fnv1a("a"), fnv1a("b")], q: [{ k: 0, a: [0], g: 0, f: 0 }] }],
+      },
+    ]);
+  });
+
+  it("unsafe markup that the parser would rearrange where it stands is not resumable", async () => {
+    const r = await edge(() => html`<p>${unsafeHTML("<div>x</div>")}</p>`);
+    expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: unsafe markup that the page's parser would rearrange`]);
+  });
+
+  it("a NUL is written as U+FFFD, as long as it was (SSR-25)", async () => {
+    const nul = await edge(() => html`<p>${"a\0b"}</p>`);
+    expect(nul.result.errors).toEqual([]);
+    expect(nul.html).toContain("a\uFFFDb");
+    expect(nul.parts).toEqual([{ k: 0, a: [0], g: 0, f: 0 }]);
   });
 });
 
@@ -255,8 +454,8 @@ describe("bindings", () => {
     );
     asleep(r);
     expect(r.parts[0].q).toEqual([
-      { k: 3, a: [], n: click, e: 1 },
-      { k: 0, a: [], g: 0, f: 0 },
+      { k: 3, a: [0], n: click, e: 1 },
+      { k: 0, a: [0], g: 0, f: 0 },
     ]);
     expect(r.parts.slice(1)).toEqual([
       { k: 3, a: [0, 0], n: click, e: 1 },
@@ -342,67 +541,6 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   };
 
   it("a tag the build does not list", () => stale(() => html`<p>x</p>`, "its tag is not in the tag table", { tags: [] }));
-  it("a list", () => stale(() => html`<p>${[html`<b>1</b>`, html`<b>2</b>`]}</p>`, "list content"));
-  it("unsafe markup", () => stale(() => html`<p>${unsafeHTML("<b>x</b>")}</p>`, "html content"));
-  it("a node", () => stale(() => html`<p>${document.createElement("b")}</p>`, "node content"));
-  it("an item that is not a template", () =>
-    stale(
-      () =>
-        html`<ul>${repeat(
-          ["a"],
-          (k) => k,
-          (k) => k as never,
-        )}</ul>`,
-      "a repeat item is not a template",
-    ));
-  it("a branch that begins with text (BLD-17)", () =>
-    stale(() => html`<p>${html`hi <b>${"x"}</b>`}</p>`, "a branch or an item does not begin and end with an element"));
-  it("a branch that ends with text (BLD-17)", () =>
-    stale(() => html`<p>${html`<b>${"x"}</b> tail`}</p>`, "a branch or an item does not begin and end with an element"));
-  it("a repeat item that begins with text (BLD-17)", () =>
-    stale(
-      () =>
-        html`<ul>${repeat(
-          ["a"],
-          (k) => k,
-          (k) => html`hi <b>${k}</b>`,
-        )}</ul>`,
-      "a branch or an item does not begin and end with an element",
-    ));
-  it("a repeat item that ends with text (BLD-17)", () =>
-    stale(
-      () =>
-        html`<ul>${repeat(
-          ["a"],
-          (k) => k,
-          (k) => html`<b>${k}</b> tail`,
-        )}</ul>`,
-      "a branch or an item does not begin and end with an element",
-    ));
-  it("a repeat item with a comment (BLD-17)", () =>
-    stale(
-      () =>
-        html`<ul>${repeat(
-          ["a"],
-          (k) => k,
-          (k) => html`<b></b><!-- c --><b>${k}</b>`,
-        )}</ul>`,
-      "a branch or an item holds a comment",
-    ));
-  it("a branch with a comment (BLD-17)", () =>
-    stale(() => html`<p>${html`<b></b><!-- c --><b></b>`}</p>`, "a branch or an item holds a comment"));
-  it("a text part followed by a comment", () => stale(() => html`<p>${"a"}<!-- c --></p>`, "a comment follows a text part"));
-  it("a part in an item's second element (BLD-17)", () =>
-    stale(
-      () =>
-        html`<dl>${repeat(
-          ["a"],
-          (k) => k,
-          (k) => html`<dt>x</dt><dd>${k}</dd>`,
-        )}</dl>`,
-      "a part is not reachable from its base by element steps",
-    ));
-  it("a text with a NUL", () => stale(() => html`<p>${"a\0b"}</p>`, "a text holds a NUL, which a parser replaces"));
   it("rows written directly in a table (BLD-16)", () =>
     stale(
       () =>
@@ -679,9 +817,9 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
 
   it("is put back too when its own drawing is one part of its own (no range of markers to leave out)", async () => {
     const tag = wrap(() => unsafeHTML("<b>own</b>"));
-    const r = await resumed(`<${tag}><i>given</i></${tag}>`, { tables: tablesFor(tag) });
+    const r = await resumed(`<${tag}><i>given</i></${tag}>`, { tables: tablesFor() });
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toEqual([`<${tag}> is not resumable: html content`]);
+    expect(r.warnings).toEqual([`<${tag}> is not resumable: its tag is not in the tag table`]);
     expect(scriptsOf(r.html)).toHaveLength(1);
   });
 
@@ -764,6 +902,28 @@ describe("the development check (SSR-27)", () => {
     expect(checkResume(host(good), [[{ path: [0], text: { g: 0, f: 1, value: "da" } }]])).toEqual([]);
     expect(checkResume(host('{"v":7,"c":0,"s":1,"p":[]}'), [[]])).toEqual(["<ek-hello>: its signature is not the parsed tree's"]);
     expect(checkResume(host('{"v":7.5,"c":0,"s":4111221743,"p":[]}'), [[]])).toEqual(["<ek-hello>: script.v is 7.5, not an integer"]);
+  });
+
+  it("counts a comment of the template as a unit of its gap, as the writer does (SSR-25)", () => {
+    const sig = fnv1a("p");
+    const page = `<ek-hello><p>ab<!-- c -->de</p><script type="application/earkeep+json">{"v":7,"c":0,"s":${sig},"p":[]}</script></ek-hello>`;
+    // "de" starts at unit 3, after the two letters and the comment.
+    expect(checkResume(page, [[{ path: [0], text: { g: 0, f: 3, value: "de" } }]])).toEqual([]);
+    expect(checkResume(page, [[{ path: [0], text: { g: 0, f: 2, value: "de" } }]])).toEqual([
+      '<ek-hello>: the path [0] gap 0 does not hold "de"',
+    ]);
+    // Past what the gap holds, or across the comment.
+    expect(checkResume(page, [[{ path: [0], text: { g: 0, f: 4, value: "ef" } }]])).toEqual([
+      '<ek-hello>: the path [0] gap 0 does not hold "ef"',
+    ]);
+    expect(checkResume(page, [[{ path: [0], text: { g: 0, f: 1, value: "bde" } }]])).toEqual([
+      '<ek-hello>: the path [0] gap 0 does not hold "bde"',
+    ]);
+  });
+
+  it("passes the declarative shadow root a host's light text follows", () => {
+    const page = `<ek-card><template shadowrootmode="open"><h3>Notes</h3></template>Light${'<script type="application/earkeep+json">{"v":7,"c":6,"s":%S,"p":[]}</script>'.replace("%S", String(fnv1a("h3")))}</ek-card>`;
+    expect(checkResume(page, [[{ path: [], text: { g: 0, f: 0, value: "Light" } }]])).toEqual([]);
   });
 
   it("walks a declarative shadow root the way a browser makes it, counting its style", () => {

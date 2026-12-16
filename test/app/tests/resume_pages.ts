@@ -69,7 +69,7 @@ export const panel = (open = true) =>
         v: 7,
         c: 4,
         s: 10880555,
-        p: [{ k: 5, a: [0], r: 0, m: 1, q: [{ k: 0, a: [], g: 0, f: 0 }] }],
+        p: [{ k: 5, a: [0], r: 0, m: 1, q: [{ k: 0, a: [0], g: 0, f: 0 }] }],
       })}</ek-panel>`
     : `<ek-panel closed><section></section>${script({ v: 7, c: 4, s: 4242345164, p: [{ k: 5, a: [0], r: 0, m: 0 }] })}</ek-panel>`;
 export const filesList = () =>
@@ -77,7 +77,7 @@ export const filesList = () =>
     v: 7,
     c: 5,
     s: 4210671330,
-    p: [{ k: 4, a: [0], r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [], g: 0, f: 0 }] }],
+    p: [{ k: 4, a: [0], r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [0], g: 0, f: 0 }] }],
   })}</ek-files-list>`;
 export const nested = () =>
   `<ek-files-list nested><ul><li><ek-pin><button>Pin</button>${script({
