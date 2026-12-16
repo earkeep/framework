@@ -34,4 +34,12 @@ export const pages: Record<(typeof tags)[number], string> = {
     '<ek-rootlist>ab<script type="application/earkeep+json">{"v":7,"c":14,"s":2166136261,"p":[{"k":0,"a":[],"g":0,"f":0,"l":1},{"k":0,"a":[],"g":0,"f":1}]}</script></ek-rootlist>',
   "ek-rootrepeat":
     '<ek-rootrepeat><i>a</i><i>b</i><script type="application/earkeep+json">{"v":7,"c":15,"s":2541933443,"p":[{"k":5,"a":[],"r":0,"m":1,"q":[{"k":0,"a":[0],"g":0,"f":0}]},{"k":5,"a":[],"r":1,"m":1,"q":[{"k":0,"a":[0],"g":0,"f":0}]}]}</script></ek-rootrepeat>',
+  "ek-cr":
+    '<ek-cr><p>x\r\ny</p><script type="application/earkeep+json">{"v":7,"c":16,"s":4111221743,"p":[{"k":0,"a":[0],"g":0,"f":0}]}</script></ek-cr>',
+  "ek-cell":
+    '<ek-cell><table><tbody><tr><td><b>y</b>z</td></tr></tbody></table><script type="application/earkeep+json">{"v":7,"c":17,"s":2246715463,"p":[{"k":7,"a":[0,0,0,0],"r":0,"m":1,"l":1}]}</script></ek-cell>',
+  "ek-rows":
+    '<ek-rows><table><tbody><tr><td>Ada</td></tr></tbody></table><script type="application/earkeep+json">{"v":7,"c":18,"s":1377511017,"p":[{"k":7,"a":[0,0],"r":0,"m":1}]}</script></ek-rows>',
+  "ek-bits":
+    '<ek-bits><p>ab</p><script type="application/earkeep+json">{"v":7,"c":19,"s":4111221743,"p":[{"k":4,"a":[0],"r":0,"m":0,"l":2,"y":[3826002220,3876335077],"i":[{"k":5,"r":0,"m":0,"l":1,"q":[{"k":0,"a":[],"g":0,"f":0,"l":1}]},{"k":5,"r":0,"f":1,"m":0,"l":1,"q":[{"k":0,"a":[],"g":0,"f":0}]}]}]}</script></ek-bits>',
 };

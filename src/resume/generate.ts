@@ -1,4 +1,4 @@
-import { fnv1a, type BuildTables } from "./wire.ts";
+import { WIRE_FORMAT, fnv1a, type BuildTables } from "./wire.ts";
 export { RESUME_DEV_URL, RESUME_FILE, RESUME_TABLES_ID } from "./wire.ts";
 
 /** What the plugin generates for resumable pages: the tables the server and the browser share, and the browser's runtime entry. */
@@ -18,7 +18,7 @@ export interface ResumeElement {
 export function resumeTables(elements: ResumeElement[], shapes: unknown[], sources: string[]): BuildTables {
   const tags = [...new Set(elements.map((e) => e.tag))].sort();
   const sorted = (items: unknown[]) => items.map((x) => JSON.stringify(x)).sort();
-  return { v: fnv1a(JSON.stringify([tags, sorted(shapes), sorted(sources)])), tags };
+  return { v: fnv1a(JSON.stringify([WIRE_FORMAT, tags, sorted(shapes), sorted(sources)])), tags };
 }
 
 /** The module the server imports for its half of the tables (`virtual:earkeep/resume-tables`). */

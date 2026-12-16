@@ -4,6 +4,7 @@
  * the real writer writes (`test/ssr/resume_ranges.test.ts` pins them); each element keeps the server's nodes when it wakes,
  * with no mismatch, and goes on updating them. The pages are parsed by the project's DOM: in Chromium, the HTML parser's.
  */
+import { fnv1a } from "../../../src/resume/wire.ts";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from "vitest";
 import { UIElement } from "../../../src/element.ts";
 import { reactive } from "../../../src/reactivity.ts";
@@ -326,6 +327,78 @@ describe("a NUL in text", () => {
     state.name = "Linus";
     await settle();
     expect(p.textContent).toBe("Linus");
+  });
+});
+
+describe("a carriage return in text", () => {
+  it("is a newline in the page: the wake keeps the text node and warns of nothing, and the text is set back as a client render has it", async () => {
+    const { p, kept } = await wake("ek-cr", (box) => box.querySelector("p")!.firstChild);
+    same(p.firstChild, kept);
+    expect(p.textContent).toMatch(/^x\r?\ny$/);
+    state.text = "q\rr";
+    await settle();
+    expect(p.textContent).toBe("q\rr");
+  });
+});
+
+describe("unsafe markup in the structure of a table", () => {
+  it("in a cell: the page keeps it where the server wrote it, and it is adopted", async () => {
+    const { box, kept } = await wake("ek-cell", (b) => b.querySelector("td b"));
+    same(box.querySelector("td b"), kept);
+    state.markup = "<i>w</i>";
+    await settle();
+    expect(box.querySelector("td")!.innerHTML.replace(/<!--[\[\]]-->/g, "")).toBe("<i>w</i>");
+  });
+
+  it("as the rows of a table body: the rows are kept", async () => {
+    const { box, kept } = await wake("ek-rows", (b) => b.querySelector("tbody tr"));
+    same(box.querySelector("tbody tr"), kept);
+  });
+});
+
+describe("a long list", () => {
+  it("is marked in one walk of its gap, not one for each item", async () => {
+    const n = 8000;
+    state.words = Array.from({ length: n }, () => "x");
+    const items = Array.from({ length: n }, (_, i) => `{"k":0,"g":0,"f":${i}${i < n - 1 ? ',"l":1' : ""}}`).join(",");
+    const box = document.createElement("div");
+    box.innerHTML = pages["ek-words"]
+      .replace("<p>ab</p>", `<p>${"x".repeat(n)}</p>`)
+      .replace(/"l":2,"i":\[.*?\]\}\]\}/, `"l":${n},"i":[${items}]}]}`);
+    const p = box.querySelector("p")!;
+    document.body.append(box);
+    const start = performance.now();
+    await settle();
+    const took = performance.now() - start;
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([]);
+    expect(box.querySelector("p")).toBe(p);
+    expect(p.textContent).toBe("x".repeat(n));
+    expect(took).toBeLessThan(400);
+  });
+});
+
+describe("a long repeat of items without elements", () => {
+  it("is marked in one walk too: each item's end is found after what is inside it", async () => {
+    const n = 8000;
+    const words = Array.from({ length: n }, (_, i) => String(i).padStart(4, "0"));
+    state.words = words;
+    const items = words
+      .map((_, i) => `{"k":5,"r":0${i ? `,"f":${4 * i}` : ""},"m":0,"l":4,"q":[{"k":0,"a":[],"g":0,"f":0${i < n - 1 ? ',"l":4' : ""}}]}`)
+      .join(",");
+    const record = `{"k":4,"a":[0],"r":0,"m":0,"l":${4 * n},"y":[${words.map((w) => fnv1a(w)).join(",")}],"i":[${items}]}`;
+    const box = document.createElement("div");
+    box.innerHTML = pages["ek-bits"]
+      .replace("<p>ab</p>", `<p>${words.join("")}</p>`)
+      .replace(/"p":\[.*\]\}<\/script>/, `"p":[${record}]}</script>`);
+    const p = box.querySelector("p")!;
+    document.body.append(box);
+    const start = performance.now();
+    await settle();
+    const took = performance.now() - start;
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([]);
+    expect(box.querySelector("p")).toBe(p);
+    expect(shown(p)).toBe(words.join(""));
+    expect(took).toBeLessThan(400);
   });
 });
 

@@ -1467,8 +1467,10 @@ function hydrate(part: ChildPart, value: unknown): boolean {
   if (nodes.length === 1 && nodes[0].nodeType === 3) {
     const node = nodes[0] as Text;
     if (node.data !== text) {
-      // A page cannot hold a NUL: the server wrote U+FFFD, as long, and the text is set back as a client render makes it.
-      if (node.data !== text.replaceAll("\0", "\uFFFD")) warnMismatch(node, `expected text "${text}", found "${node.data}"`);
+      // A page cannot hold a NUL (the server wrote U+FFFD, as long) or a carriage return (a parser reads a newline): the text is
+      // set back as a client render makes it.
+      if (node.data !== text.replace(/\r\n?/g, "\n").replaceAll("\0", "\uFFFD"))
+        warnMismatch(node, `expected text "${text}", found "${node.data}"`);
       node.data = text;
     }
     part.content = TEXT;

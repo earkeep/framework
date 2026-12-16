@@ -13,6 +13,7 @@ export interface RangeState {
   files: string[];
   markup: string;
   node: Node;
+  text: string;
 }
 
 export const initial = (): RangeState => ({
@@ -23,6 +24,7 @@ export const initial = (): RangeState => ({
   files: ["a", "b"],
   markup: "<b>y</b>z",
   node: document.createElement("i"),
+  text: "x",
 });
 
 export const templates = {
@@ -92,6 +94,18 @@ export const templates = {
       (f) => f,
       (f) => html`<i>${f}</i>`,
     ),
+  /** A text with a newline a page writes as CR LF, and as a lone CR. */
+  "ek-cr": (s: RangeState) => html`<p>${s.text}</p>`,
+  /** Unsafe markup in a table cell, and as the rows of a table body: a parser keeps them where they stand. */
+  "ek-cell": (s: RangeState) => html`<table><tbody><tr><td>${unsafeHTML(s.markup)}</td></tr></tbody></table>`,
+  "ek-rows": (s: RangeState) => html`<table><tbody>${unsafeHTML("<tr><td>" + s.name + "</td></tr>")}</tbody></table>`,
+  /** A repeat whose items are only text: each item is a range of its own with no element. */
+  "ek-bits": (s: RangeState) =>
+    html`<p>${repeat(
+      s.words,
+      (w) => w,
+      (w) => html`${w}`,
+    )}</p>`,
 } as const;
 
 export const tags = Object.keys(templates) as (keyof typeof templates)[];
@@ -100,4 +114,5 @@ export const tags = Object.keys(templates) as (keyof typeof templates)[];
 export const drawnFrom: Partial<Record<(typeof tags)[number], Partial<RangeState>>> = {
   "ek-collide": { files: ["k32728", "k261234"] },
   "ek-nul": { name: "a\0b" },
+  "ek-cr": { text: "x\r\ny" },
 };

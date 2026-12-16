@@ -207,6 +207,27 @@ function rangeOf(part: ChildLike): { container: Node; nodes: Node[]; start: Pos;
   return { container, nodes, start: posBefore(container, part.start), end: posBefore(container, part.end) };
 }
 
+/** Whether two texts side by side, a marker or an empty text between them or not, are a carriage return and a newline: a parser reads
+ * them as one newline, a unit fewer than the nodes hold. Looked for anywhere a host holds text, markup and ranges included. */
+function splitsCRLF(parent: Node): boolean {
+  let prev: Text | null = null;
+  for (const child of parent.childNodes) {
+    if (isMarker(child)) continue;
+    if (child instanceof Text) {
+      if (!child.data) continue;
+      if (prev?.data.endsWith("\r") && child.data.startsWith("\n")) return true;
+      prev = child;
+      continue;
+    }
+    prev = null;
+    if (!(child instanceof Element)) continue;
+    const shadow = shadowOf(child);
+    if ((child instanceof HTMLTemplateElement && splitsCRLF(child.content)) || (shadow && splitsCRLF(shadow)) || splitsCRLF(child))
+      return true;
+  }
+  return false;
+}
+
 function textPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   const node = part.textNode!;
   const container = node.parentNode!;
@@ -295,15 +316,21 @@ function rangeScript(container: Node, start: Pos, end: Pos, frame: Frame | null,
   return script;
 }
 
-/** Whether a parser gives `nodes` another shape in `container` than the one they have: markup that is not valid where it stands. */
-function rearranged(container: Element, nodes: Node[]): boolean {
+/** Whether a parser gives `nodes` another shape where they stand than the one they have: markup that is not valid in its container, or in
+ * an ancestor of it (a `<div>` closes the `<p>` it is in, however deep). It is parsed with the ancestors it stands in, as the page is. */
+function rearranged(container: Element, nodes: Node[], host: Node): boolean {
   const box = container.ownerDocument!.createElement("div");
   for (const node of nodes) box.appendChild(node.cloneNode(true));
-  const tag = container.localName;
-  const written = `<${tag}>${serializeChildren(box)}</${tag}>`;
-  // Parsed inside an element of its own kind, as the page's parser meets it: a `<div>` closes a `<p>` it stands in.
-  return serializeChildren(parseFragment(written, box)) !== written;
+  let written = serializeChildren(box);
+  let up: Node = container;
+  for (; up !== host && up instanceof Element; up = up.parentNode!) written = `<${up.localName}>${written}</${up.localName}>`;
+  // Where the ancestors end: the host, or the content of its shadow root, which a parser reads as a template's.
+  const context = up instanceof Element ? up : container.ownerDocument!.createElement("template");
+  return serializeChildren(parseFragment(written, context)) !== written;
 }
+
+/** A comment of unsafe markup that reads as one of the markers, which the browser could not tell from them. */
+const holdsMarker = (nodes: Node[]): boolean => nodes.some((n) => isMarker(n) || (n instanceof Element && holdsMarker([...n.childNodes])));
 
 function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   const { content } = part;
@@ -316,8 +343,10 @@ function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   nodes
     .filter((n): n is Element => n instanceof Element)
     .forEach((el, i) => ctx.checks.push({ path: [...path, start.g + i], tag: el.localName }));
-  if (content.kind === "html" && container instanceof Element && rearranged(container, nodes))
-    throw new Unsupported("unsafe markup that the page's parser would rearrange");
+  if (content.kind === "html" && container instanceof Element) {
+    if (rearranged(container, nodes, ctx.host)) throw new Unsupported("unsafe markup that the page's parser would rearrange");
+    if (holdsMarker(nodes)) throw new Unsupported("unsafe markup holds a comment that reads as a marker");
+  }
   const script = rangeScript(container, start, end, frame, ctx);
   if (content.kind === "html" || content.kind === "node") return { ...script, k: KIND.markup };
   if (content.kind === "template") {
@@ -457,6 +486,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
         }
         if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
         if (c < 0) throw new Unsupported("its tag is not in the tag table");
+        if (splitsCRLF(host)) throw new Unsupported("a text ends in a carriage return that a newline follows");
         const gave = gives.get(host);
         if (gave) throw new Unsupported(`its template gives content to <${gave.localName}>, which the browser draws again`);
         const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, ctx);

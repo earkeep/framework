@@ -160,6 +160,9 @@ function locate(frame: Frame, path: number[]): Container {
   return node;
 }
 
+/** The gaps of the containers being planned, each with the node and the units a position was last found at. */
+let cursors = new WeakMap<Container, Map<number, { n: Node | null; acc: number }>>();
+
 /**
  * The node a position is just before: the first node of the gap from `u` units on, a text split there when the position is
  * inside it, or the element that ends the gap (null for the end of the container). A comment of the template is one unit.
@@ -168,19 +171,24 @@ function locate(frame: Frame, path: number[]): Container {
 function anchorAt(x: Container, g: number, u: number): Node | null {
   const next = x.children[g] ?? null;
   if (g > x.children.length) throw new Error("a gap is not there");
-  let acc = 0;
-  for (let n = g ? x.children[g - 1].nextSibling : x.firstChild; n && n !== next; n = n.nextSibling) {
+  // Where the last position in this gap was found, so that positions in document order (a long list of items) walk it once.
+  const gaps = cursors.get(x) ?? cursors.set(x, new Map()).get(x)!;
+  const last = gaps.get(g);
+  const from = last && last.acc <= u ? last : { n: g ? x.children[g - 1].nextSibling : x.firstChild, acc: 0 };
+  let acc = from.acc;
+  const found = (n: Node | null) => (gaps.set(g, { n, acc: u }), n);
+  for (let n = from.n; n && n !== next; n = n.nextSibling) {
     if (n.nodeType === 3) {
       const length = (n as Text).data.length;
-      if (u < acc + length) return u === acc ? n : (n as Text).splitText(u - acc);
+      if (u < acc + length) return found(u === acc ? n : (n as Text).splitText(u - acc));
       acc += length;
     } else {
-      if (u === acc) return n;
+      if (u === acc) return found(n);
       acc++;
     }
   }
   if (u !== acc) throw new Error("a position is not there");
-  return next;
+  return found(next);
 }
 
 /** The markers of a text part: around the text its position and length cover, which is made when the value is empty. */
@@ -202,7 +210,6 @@ function planRange(part: ItemScript, x: Container, frame: Frame | null, plan: In
   const m = part.m ?? 0;
   const elements = compact ? Array.from({ length: m }, (_, j) => width(j)).reduce((a, b) => a + b, 0) : m;
   const from = anchorAt(x, g, f);
-  const to = anchorAt(x, g + elements, elements ? (part.l ?? 0) : f + (part.l ?? 0));
   plan.push({ x, before: from, nodes: [comment(START)] });
   if (compact) {
     let at = g;
@@ -215,6 +222,8 @@ function planRange(part: ItemScript, x: Container, frame: Frame | null, plan: In
   } else {
     planParts(part.q ?? [], { x, r: g, f }, plan);
   }
+  // After the parts inside, which are found first: an end past them is a step on, not a walk from the gap's start again.
+  const to = anchorAt(x, g + elements, elements ? (part.l ?? 0) : f + (part.l ?? 0));
   plan.push({ x, before: to, nodes: [comment(END)] });
 }
 
@@ -233,6 +242,7 @@ function planParts(parts: PartScript[], frame: Frame, plan: Insertion[]) {
 /** Markers for the parts of a host's record, in document order: every position is found before any marker is put in. */
 function markParts(parts: BoundPart[]) {
   const plan: Insertion[] = [];
+  cursors = new WeakMap();
   for (const part of parts) if (marks(part)) planPart(part, part.x, null, plan);
   for (const { x, before, nodes } of plan) for (const node of nodes) x.insertBefore(node, before);
 }

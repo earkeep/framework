@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { chrome, cleanup, closeChrome, startDev, viteConfig, writeProject } from "./helpers.ts";
 import earkeep from "../../src/vite/index.ts";
 import { resumeModule, resumeTables } from "../../src/resume/generate.ts";
+import { WIRE_FORMAT, fnv1a } from "../../src/resume/wire.ts";
 
 const files = {
   "index.html": `<!doctype html><html><head></head><body><x-shop-app></x-shop-app></body></html>`,
@@ -98,6 +99,8 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     ];
     expect(resumeTables(els, [1], []).tags).toEqual(["x-a", "x-b"]);
     expect(resumeTables(els, [1], []).v).not.toBe(resumeTables(els, [2], []).v);
+    // The wire format is part of what the id covers: a record of an older format is never read as the current one.
+    expect(resumeTables(els, [1], []).v).toBe(fnv1a(JSON.stringify([WIRE_FORMAT, ["x-a", "x-b"], ["1"], []])));
     const code = resumeModule("t", "i", els, null);
     expect(code.match(/"x-b":/g)).toHaveLength(1);
     expect(code.indexOf('"x-a"')).toBeLessThan(code.indexOf('"x-b"'));

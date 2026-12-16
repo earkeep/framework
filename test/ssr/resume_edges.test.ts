@@ -379,6 +379,48 @@ describe("what a range may hold (SSR-25)", () => {
     expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: unsafe markup that the page's parser would rearrange`]);
   });
 
+  it("unsafe markup in a table cell or a table body stays where the page parser keeps it (SSR-25)", async () => {
+    const cell = await edge(() => html`<table><tbody><tr><td>${unsafeHTML("<b>x</b>")}</td></tr></tbody></table>`);
+    expect(cell.result.errors).toEqual([]);
+    expect(cell.result.warnings).toEqual([]);
+    expect(cell.parts).toEqual([{ k: 7, a: [0, 0, 0, 0], r: 0, m: 1 }]);
+    const body = await edge(() => html`<table><tbody>${unsafeHTML("<tr><td>x</td></tr>")}</tbody></table>`);
+    expect(body.result.errors).toEqual([]);
+    expect(body.result.warnings).toEqual([]);
+    expect(body.parts).toEqual([{ k: 7, a: [0, 0], r: 0, m: 1 }]);
+  });
+
+  it("unsafe markup a parser rearranges through an ancestor is not resumable either (SSR-26)", async () => {
+    const r = await edge(() => html`<p><span>${unsafeHTML("<div>x</div>")}</span></p>`);
+    expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: unsafe markup that the page's parser would rearrange`]);
+  });
+
+  it("unsafe markup in a shadow root is parsed as a template's content, with the ancestors it has (SSR-25)", async () => {
+    const attach: Edge["attach"] = (el) => el.attachShadow({ mode: "open" });
+    const fine = await edge(() => html`<p>${unsafeHTML("<b>x</b>")}</p>`, { attach });
+    expect(fine.result.warnings).toEqual([]);
+    const moved = await edge(() => html`<p>${unsafeHTML("<div>x</div>")}</p>`, { attach });
+    expect(moved.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: unsafe markup that the page's parser would rearrange`]);
+  });
+
+  it("unsafe markup that holds a comment like a marker is not resumable (SSR-26)", async () => {
+    const r = await edge(() => html`<p>${unsafeHTML("a<!--[-->b")}</p>`);
+    expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: unsafe markup holds a comment that reads as a marker`]);
+  });
+
+  it("a carriage return that a parser joins to a newline in the next text is not resumable (SSR-26)", async () => {
+    const r = await edge(() => html`<p>${"a\r"}${"\nb"}</p>`);
+    expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: a text ends in a carriage return that a newline follows`]);
+    const between = await edge(() => html`<p>${"a\r"}${""}${"\nb"}</p>`);
+    expect(between.result.warnings).toHaveLength(1);
+    const edgeOfMarkup = await edge(() => html`<p>${"a\r"}${unsafeHTML("\nb")}</p>`);
+    expect(edgeOfMarkup.result.warnings).toHaveLength(1);
+    const lone = await edge(() => html`<p>${"a\r"}${"b"}</p>`);
+    expect(lone.result.warnings).toEqual([]);
+    const after = await edge(() => html`<p>${"a"}${"\r"}</p>`);
+    expect(after.result.warnings).toEqual([]);
+  });
+
   it("a NUL is written as U+FFFD, as long as it was (SSR-25)", async () => {
     const nul = await edge(() => html`<p>${"a\0b"}</p>`);
     expect(nul.result.errors).toEqual([]);

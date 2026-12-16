@@ -26,6 +26,9 @@ export const RESUME_DEV_URL = "/@earkeep/resume";
 /** Written at the root of a client build of a server-rendering app: `{ entry, tables }`. */
 export const RESUME_FILE = "earkeep-resume.json";
 
+/** The version of what a host's record says. A build id covers it, so a record of an older format is stale, and is drawn again. */
+export const WIRE_FORMAT = 2;
+
 /** The kinds of a part (`k`). */
 export const KIND = { text: 0, attribute: 1, property: 2, event: 3, repeat: 4, conditional: 5, list: 6, markup: 7 } as const;
 
