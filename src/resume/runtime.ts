@@ -15,7 +15,7 @@
  * original (`REPLAY`): no listener of the document or window runs for it, and an element's listener only if the original did not reach it (the record
  * of `noteRun`), so that what a stop at the window kept from an awake listener runs in the replay, in order. An event the bootstrap stopped that way
  * (`k` 2) also has the awake hosts' global listeners called. A global listener that a later event reaches while an earlier event waits for its host is
- * held (`onHold`) and called by the later event's turn. An event is called for after a task has passed, when its dispatch is over.
+ * held (`onHold`) and called by the later event's turn. Its `.prevent` is applied when the event reaches it, not held; an event a handler dispatches during these calls is not held behind the queue (`calling`). An event is called for after a task has passed, when its dispatch is over.
  *
  * A host that does not wait for an event says so with a `wake` attribute (SSR-34): `load` wakes it as the runtime loads
  * (the runtime is a module script then), `idle` when the browser is idle, `visible` when it first scrolls into view;
@@ -227,11 +227,13 @@ function as(
       },
     });
   }
+  calling++;
   try {
     call();
   } catch (error) {
     reportError(error, host);
   } finally {
+    calling--;
     for (const name of [...Object.keys(values), "composedPath", "stopPropagation", "stopImmediatePropagation"])
       delete (event as unknown as Record<string, unknown>)[name];
   }
@@ -288,6 +290,7 @@ async function redispatch(
   const markWindow = () => void (reached.window = true);
   document.addEventListener(event.type, markDocument);
   window.addEventListener(event.type, markWindow);
+  calling++;
   try {
     if (event.type !== "click") return (void target.dispatchEvent(again), reached);
     // The click's default action (a checkbox, a submit, a link) was done when the user clicked: the replay is for the handlers,
@@ -302,6 +305,7 @@ async function redispatch(
     kept?.restore();
     return reached;
   } finally {
+    calling--;
     document.removeEventListener(event.type, markDocument);
     window.removeEventListener(event.type, markWindow);
   }
@@ -351,7 +355,12 @@ const pending = new Set<Item>();
 /** The events being waited for, or being called: a second dispatch of the very event (a handler may, once its dispatch is over) does not wake its hosts again. */
 const active = new WeakSet<Event>();
 
+/** Whether a call for an event is running now (a global listener, or the dispatch again): an event a handler dispatches then happened in the middle of it, before
+ * every event queued after it, and the listeners it reaches are called there and then, as a client render does, not held behind those. */
+let calling = 0;
+
 onHold((host, event) => {
+  if (calling) return false;
   // An event being called for already (a handler dispatched it again) is not waited for again: its listener runs now.
   if (active.has(event) && !waiting.some((item) => item.event === event)) return false;
   if (![...pending].some((item) => item.event !== event && item.globals.includes(host as Element))) return false;

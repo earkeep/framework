@@ -8,7 +8,7 @@ import { reactive } from "../../../src/reactivity.ts";
 
 type Page = typeof globalThis & { __log: string[]; __state: typeof state };
 
-const state = reactive({ files: ["notes.md", "todo.md"], deaf: false });
+const state = reactive({ files: ["notes.md", "todo.md"], deaf: false, done: false });
 (globalThis as Page).__state = state;
 const log = (what: string) => ((globalThis as Page).__log ??= []).push(what);
 /** Logs what a listener of the document got, and keeps the event itself for the test to compare. */
@@ -225,6 +225,12 @@ const elements: Record<string, () => CustomElementConstructor> = {
         return html`<p @document:click.prevent=${() => log("prevent click")}>x</p>`;
       }
     },
+  "ek-preventself": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click.prevent.self=${() => log("prevent self")}>x</p>`;
+      }
+    },
   "ek-ord-a": () =>
     class extends UIElement {
       render() {
@@ -283,6 +289,48 @@ const elements: Record<string, () => CustomElementConstructor> = {
     class extends UIElement {
       render() {
         return html`<div @click=${() => log("plain")}><ek-stopleaf></ek-stopleaf></div>`;
+      }
+    },
+  // The leaf's handler is null once it has run, as a handler is that a template drops (`done ? null : …`).
+  "ek-onceleaf": () =>
+    class extends UIElement {
+      render() {
+        return html`<button @click.stop=${
+          state.done
+            ? null
+            : () => {
+                state.done = true;
+                log("leaf");
+              }
+        }>Leaf</button>`;
+      }
+    },
+  "ek-oncewrap": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @click=${() => log("plain")}><ek-onceleaf></ek-onceleaf></div>`;
+      }
+    },
+  "ek-slowkey": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:keydown=${() => log("slow key")}>s</p>`;
+      }
+    },
+  // A listener whose handler dispatches another event at the document, and a host that hears it among others.
+  "ek-nester": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${() => {
+          log("n click");
+          document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+        }}>n</p>`;
+      }
+    },
+  "ek-qhost": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${() => log("q click")} @document:keyup=${() => log("q keyup")} @document:keydown=${() => log("q keydown")}>q</p>`;
       }
     },
   "ek-wrap-shadow": () =>

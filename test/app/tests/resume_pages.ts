@@ -71,6 +71,12 @@ export const tables = defineTables({
     "ek-wrap-shadow",
     "ek-stopleaf",
     "ek-plainwrap",
+    "ek-onceleaf",
+    "ek-oncewrap",
+    "ek-slowkey",
+    "ek-nester",
+    "ek-qhost",
+    "ek-preventself",
   ],
 });
 
@@ -350,3 +356,18 @@ export const plainWrapOverStopLeaf = () =>
       { k: 3, a: [0, 0], n: 0 },
     ],
   })}</ek-stopleaf></div>${script({ v: 7, c: 60, s: fnv1a("div,ek-stopleaf"), p: [{ k: 3, a: [0], n: 0 }] })}</ek-plainwrap>`;
+/** A sleeping ancestor with a plain `@click` on its div, around an awake leaf whose `@click.stop` handler is gone (null) once it has run. */
+export const onceWrap = () =>
+  `<ek-oncewrap><div><ek-onceleaf wake="load"><button>Leaf</button>${script({
+    v: 7,
+    c: 61,
+    s: fnv1a("button"),
+    p: [{ k: 3, a: [0], n: 0 }],
+  })}</ek-onceleaf></div>${script({ v: 7, c: 62, s: fnv1a("div,ek-onceleaf"), p: [{ k: 3, a: [0], n: 0 }] })}</ek-oncewrap>`;
+/** A host with `@document:keydown`, which the tests make slow to load. */
+export const slowKey = () => global("ek-slowkey", 63, "<p>s</p>", "p", [{ n: 4 }]);
+/** A host whose `@document:click` handler dispatches a keydown at the document, and one with a click, a keyup and a keydown listener. */
+export const nester = () => global("ek-nester", 64, "<p>n</p>", "p", [{ n: 0 }]);
+export const qHost = () => global("ek-qhost", 65, "<p>q</p>", "p", [{ n: 0 }, { n: 5 }, { n: 4 }]);
+/** A host with `@document:click.prevent.self`. */
+export const preventSelf = () => global("ek-preventself", 66, "<p>x</p>", "p", [{ n: 0, e: 1 }]);

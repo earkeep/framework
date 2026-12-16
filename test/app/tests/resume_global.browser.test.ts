@@ -22,6 +22,11 @@ import {
   wrapOverAwake,
   wrapShadow,
   plainWrapOverStopLeaf,
+  onceWrap,
+  slowKey,
+  preventSelf,
+  nester,
+  qHost,
   dropdown,
   dropdownKeyup,
   EVENTS_OF_BUILD,
@@ -551,5 +556,90 @@ describe.skipIf(!inBrowser)("a host with a listener of the document or the windo
     await until(() => (win.__loaded ?? []).includes("ek-plainwrap"), "the ancestor woke");
     await wait(150);
     expect(win.__log).toEqual(["leaf"]);
+  });
+
+  it("a part the original reached, whose handler is gone by the replay, still applies its .stop to the dispatch again (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(onceWrap() + `<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    const leaf = page.doc.querySelector("ek-onceleaf")!;
+    await until(() => !page.registry.has(leaf) && !!win.__loaded?.includes("ek-onceleaf"), "the leaf woke on load");
+    await wait(50);
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__loaded ?? []).includes("ek-oncewrap"), "the ancestor woke");
+    await wait(150);
+    expect(win.__log).toEqual(["leaf"]);
+  });
+
+  it("a listener held behind an earlier event still applies its .prevent at once (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(shortcut() + slowKey());
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number> };
+    win.__delay = { "ek-slowkey": 250 };
+    const key = () => new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true, composed: true });
+    expect(page.doc.body.dispatchEvent(key())).toBe(false);
+    const shortcutHost = page.doc.querySelector("ek-shortcut")!;
+    await until(() => !page.registry.has(shortcutHost) && !!win.__loaded?.includes("ek-shortcut"), "the shortcut host woke");
+    // The slow host has yet to load: this one is held behind the first, and was prevented all the same.
+    expect(win.__loaded).not.toContain("ek-slowkey");
+    expect(page.doc.body.dispatchEvent(key())).toBe(false);
+    await until(() => (win.__log?.length ?? 0) >= 4, "every handler ran");
+    expect(win.__log!.filter((one) => one.startsWith("key"))).toEqual(["key k true", "key k true"]);
+    expect(win.__log!.filter((one) => one.startsWith("slow"))).toEqual(["slow key", "slow key"]);
+  });
+
+  it("a held listener with .prevent.self prevents an event dispatched at the document, and not one that came from an element below it (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(ordA() + preventSelf());
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number> };
+    win.__delay = { "ek-ord-a": 300 };
+    page.doc.body.dispatchEvent(click());
+    const host = page.doc.querySelector("ek-preventself")!;
+    await until(() => !page.registry.has(host) && !!win.__loaded?.includes("ek-preventself"), "the prevent host woke");
+    // The slow host has yet to load: this host is awake and the next events are held behind the first.
+    expect(win.__loaded).not.toContain("ek-ord-a");
+    const below = click();
+    page.doc.body.dispatchEvent(below);
+    expect(below.defaultPrevented).toBe(false);
+    const atDocument = click();
+    page.doc.dispatchEvent(atDocument);
+    expect(atDocument.defaultPrevented).toBe(true);
+    await until(() => (win.__log ?? []).filter((one) => one === "prevent self").length >= 1, "the held listener ran");
+    await wait(400);
+    expect(win.__loaded).toContain("ek-ord-a");
+  });
+
+  it("a held listener of a host that has left the page before its event's turn is not called, since its handler is torn down (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(ordA() + ordB());
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number> };
+    win.__delay = { "ek-ord-a": 300 };
+    const numbered = (n: number) => Object.assign(click(), { n });
+    page.doc.body.dispatchEvent(numbered(1));
+    await wait(100);
+    page.doc.body.dispatchEvent(numbered(2));
+    await wait(50);
+    page.doc.querySelector("ek-ord-b")!.remove();
+    await until(() => (win.__log?.length ?? 0) >= 2, "a ran");
+    await wait(200);
+    expect(win.__log).toEqual(["a1", "a2"]);
+  });
+
+  it("an event a handler dispatches during an earlier event's replay runs where the handler dispatched it, before the events queued after (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(nester() + qHost());
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number> };
+    win.__delay = { "ek-qhost": 300 };
+    page.doc.body.dispatchEvent(click());
+    await wait(50);
+    page.doc.body.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, composed: true }));
+    await until(() => (win.__log?.length ?? 0) >= 4, "every handler ran");
+    await wait(100);
+    expect(win.__log).toEqual(["n click", "q keydown", "q click", "q keyup"]);
   });
 });

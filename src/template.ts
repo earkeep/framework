@@ -756,8 +756,6 @@ class AttrPart implements Observer {
    * woke the host for, directly. */
   handle(e: Event, called = false) {
     const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
-    // A handler that went null leaves the listener inert: the modifiers do nothing either.
-    if (!h) return;
     // A replay for the element handlers of the hosts a wake woke: the listeners of the document or the window are called directly, and an element's that
     // the original reached ran for it (the record `noteRun` keeps), not any other, whatever kept the original from them.
     const original = replayOf(e);
@@ -769,8 +767,14 @@ class AttrPart implements Observer {
       if (this.kind !== "global" && stoppedAt(this, original)) e.stopPropagation();
       return;
     }
+    // A handler that went null leaves the listener inert: the modifiers do nothing either (a replay's stop for what the original reached is above).
+    if (!h) return;
     // A global listener the event reaches while a wake has yet to call the listeners of an event heard before it waits for that wake's turn.
-    if (this.kind === "global" && !called && !original && holds(this.options.host as object, e)) return;
+    // Its `.prevent` is not late, as it is not for a sleeping one: the event is still being dispatched.
+    if (this.kind === "global" && !called && !original && holds(this.options.host as object, e)) {
+      if (this.mods.includes("prevent") && !(this.mods.includes("self") && e.target !== e.currentTarget)) e.preventDefault();
+      return;
+    }
     noteRun(this, original ?? e);
     if (this.mods.includes("self") && e.target !== e.currentTarget) return;
     if (this.mods.includes("prevent")) e.preventDefault();
