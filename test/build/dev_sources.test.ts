@@ -1,6 +1,6 @@
 /** Which files the dev server scans as they come and change: the `include` glob and the `filter` option (docs/tooling.html#HMR-4). */
 import { describe, it, expect, afterAll } from "vitest";
-import { realpathSync, unlinkSync } from "node:fs";
+import { existsSync, realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, recordMessages, startDev, waitUntil, writeFile, writeProject, writeUntil, type Files } from "./helpers.ts";
 
@@ -144,11 +144,31 @@ export class ExtraBadge extends UIElement<{}> { render() { return html\`<b>extra
     try {
       expect((await registry(dev.url)).text).toContain("ExtraBadge");
       const messages = recordMessages(dev);
-      unlinkSync(join(root, "src/ExtraBadge.ts"));
-      await waitUntil(
-        async () => !(await registryHas(dev.url, "ExtraBadge")) && messages.count("full-reload") > 0,
-        "the registry to drop ExtraBadge and the page to be told to reload",
-      );
+      // The watcher may still be scanning the folder when the file goes (chokidar reports nothing for what it has not
+      // finished reading), so the deletion is repeated, with the file put back in between, until the unlink is seen:
+      // the registry drops the class and the page is told to reload after that deletion.
+      let last = 0;
+      let reloadsBeforeUnlink = Infinity;
+      let reloadsAtReadd = -1;
+      let readdAt = 0;
+      await waitUntil(async () => {
+        const has = await registryHas(dev.url, "ExtraBadge");
+        if (!has) return messages.count("full-reload") > reloadsBeforeUnlink;
+        if (Date.now() - last >= 500) {
+          last = Date.now();
+          if (existsSync(join(root, "src/ExtraBadge.ts"))) {
+            // A file put back has its own reload coming; delete again once it has arrived (or, if the watcher missed the add too, after a while).
+            if (messages.count("full-reload") <= reloadsAtReadd && Date.now() - readdAt < 5000) return false;
+            reloadsBeforeUnlink = messages.count("full-reload");
+            unlinkSync(join(root, "src/ExtraBadge.ts"));
+          } else {
+            reloadsAtReadd = messages.count("full-reload");
+            readdAt = Date.now();
+            writeFile(root, "src/ExtraBadge.ts", badge);
+          }
+        }
+        return false;
+      }, "the registry to drop ExtraBadge and the page to be told to reload");
     } finally {
       await dev.close();
     }

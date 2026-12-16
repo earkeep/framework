@@ -3,7 +3,7 @@ import { describe, it, expect, afterAll, vi } from "vitest";
 import { existsSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { AnnotationStore, formatAnnotation, parseAnnotation, type AnnotationInput } from "../../src/vite/annotations.ts";
-import { cleanup, recordMessages, startDev, waitUntil, writeFile, writeProject } from "./helpers.ts";
+import { cleanup, recordMessages, startDev, waitUntil, writeFile, writeProject, writeUntil } from "./helpers.ts";
 
 // Ids come from these bytes: zeros give "aaaaaa" twice (a collision), then 0xff gives "w00000".
 const bytes = [0, 0, 255];
@@ -101,8 +101,9 @@ describe("the dev server watching the folder (GAL-15)", () => {
       const messages = recordMessages(dev);
       const told = () => messages.count("custom", "earkeep:annotations");
       const file = join(root, ".earkeep", "aaaaaa.md");
-      writeFile(root, ".earkeep/aaaaaa.md", "a comment");
-      await waitUntil(() => told() >= 1, "the watcher to report the new file");
+      // The folder does not exist yet, so the watcher may still be setting itself up when the file lands, and then reports
+      // nothing for it: write again until it does.
+      await writeUntil(root, ".earkeep/aaaaaa.md", "a comment", () => told() >= 1, "the watcher to report the new file");
       const added = told();
       const unlinked = new Promise((resolve) => dev.watcher.once("unlink", resolve));
       rmSync(file);
