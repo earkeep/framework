@@ -55,9 +55,15 @@ function ready(host: Element): Promise<void> {
   return promise;
 }
 
+/** Whether the element's class gives it a closed shadow root. */
+function hasClosedRoot(el: Element): boolean {
+  const shadow = (customElements.get(el.localName) as { shadow?: boolean | ShadowRootInit } | undefined)?.shadow;
+  return typeof shadow === "object" && shadow.mode === "closed";
+}
+
 async function replay(event: Event, path: EventTarget[]) {
   // An event inside a closed shadow root reaches the document with the host as its target: where it really was cannot be told, and a replay at the host would be another event.
-  const hidden = path[0] instanceof Element && !!((registry().get(path[0]) as HostRecord | 0 | undefined) || undefined)?.o;
+  const closedBefore = path[0] instanceof Element && !!((registry().get(path[0]) as HostRecord | 0 | undefined) || undefined)?.o;
   // The sleeping hosts the event wakes: one of the build's own events wakes only those that bind it (the bootstrap's test).
   const hosts = path.filter(
     (node): node is Element => node instanceof Element && registry().has(node) && listens(registry().get(node)!, event.type),
@@ -72,6 +78,8 @@ async function replay(event: Event, path: EventTarget[]) {
   await Promise.all(hosts.filter((host) => host.isConnected).map(ready));
   // Each host is out of the registry now (it took over its drawing, or was given up on), so the bootstrap does not hear the replay.
   const target = path[0];
+  // A stale closed host has no `o` in its record, but its element is loaded by now and says what it is.
+  const hidden = closedBefore || (target instanceof Element && hosts.includes(target) && hasClosedRoot(target));
   if (!(target instanceof Node) || !target.isConnected || hidden) return;
   // An event of the same type and with the same properties, which is not the event itself: that one is over.
   const again = new (event.constructor as new (type: string, init: Event) => Event)(event.type, event);

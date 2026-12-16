@@ -403,6 +403,13 @@ describe("what a range may hold (SSR-25)", () => {
     expect(r.result.warnings).toEqual([`<ek-edge-${count}> is not resumable: unsafe markup that the page's parser would rearrange`]);
   });
 
+  it("unsafe markup directly in a shadow root is checked too, (SSR-25)", async () => {
+    const attach: Edge["attach"] = (el) => el.attachShadow({ mode: "open" });
+    const root = await edge(() => html`${unsafeHTML("<b>x</b>")}`, { attach });
+    expect(root.result.errors).toEqual([]);
+    expect(root.result.warnings).toEqual([]);
+  });
+
   it("unsafe markup in a shadow root is parsed as a template's content, with the ancestors it has (SSR-25)", async () => {
     const attach: Edge["attach"] = (el) => el.attachShadow({ mode: "open" });
     const fine = await edge(() => html`<p>${unsafeHTML("<b>x</b>")}</p>`, { attach });

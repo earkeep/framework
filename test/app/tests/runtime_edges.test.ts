@@ -157,6 +157,31 @@ describe("elements", () => {
     expect(b.shadowRoot).toBeNull();
   });
 
+  it("warns when attachInternals() was used already: the server's closed root is lost to the element", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const internals = define(
+        uiClass(UIElement, { shadow: { mode: "closed" } }, (el) => {
+          // A second call throws in a browser, once the element has called it.
+          el.attachInternals = () => {
+            throw new Error("already attached");
+          };
+        }),
+        { kind: "ui", props: {} },
+      );
+      const el = document.createElement(internals);
+      el.setAttribute("wake", "load");
+      await reported(() => document.body.append(el));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("attachInternals"));
+      // A host no server drew (no wake attribute) has no root to lose: nothing to warn of.
+      warn.mockClear();
+      await reported(() => document.body.append(document.createElement(internals)));
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("exposes a closed shadow root to the server renderer", async () => {
     const name = define(uiClass(UIElement, { shadow: { mode: "closed" } }), { kind: "ui", props: {} });
     document.documentElement.setAttribute("data-earkeep-render", "server");

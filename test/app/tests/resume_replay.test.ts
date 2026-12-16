@@ -138,6 +138,47 @@ describe("a replayed event (SSR-28)", () => {
     expect(registry().has(host)).toBe(false);
   });
 
+  const closedClass = () =>
+    class extends UIElement {
+      static shadow: ShadowRootInit = { mode: "closed" };
+      render() {
+        return html`<i>drawn</i>`;
+      }
+    };
+
+  it("does not replay an event at a closed host, stale or not: where it was inside the root cannot be told (SSR-26)", async () => {
+    const tag = `ek-replay-${n++}`;
+    let host!: Element;
+    // The module of the host defines its element, which adopts (here: gives up on) the server's drawing.
+    configureResume({
+      tables,
+      load: async () => {
+        customElements.define(tag, closedClass());
+        resumeAwake(host);
+      },
+    });
+    host = sleeping(tag).host;
+    const seen: string[] = [];
+    host.addEventListener("click", () => seen.push("replayed"));
+    // The host is stale (record 0): the record has no `o`, the element's class says it is closed.
+    await wake(click(), [host]);
+    expect(seen).toEqual([]);
+  });
+
+  it("replays at an awake closed element when the host that woke is another one", async () => {
+    const tag = `ek-replay-${n++}`;
+    customElements.define(tag, closedClass());
+    let outer!: Element;
+    configureResume({ tables, load: async () => resumeAwake(outer) });
+    outer = sleeping(`ek-replay-${n++}`).host;
+    const leaf = document.createElement(tag);
+    outer.append(leaf);
+    const seen: string[] = [];
+    leaf.addEventListener("click", () => seen.push("leaf"));
+    await wake(click(), [leaf, outer]);
+    expect(seen).toEqual(["leaf"]);
+  });
+
   it("does not load an element that is defined: it renders on its own", async () => {
     const tag = `ek-replay-${n++}`;
     define(tag);

@@ -401,7 +401,7 @@ function rangeScript(container: Node, start: Pos, end: Pos, frame: Frame | null,
 
 /** Whether a parser gives `nodes` another shape where they stand than the one they have: markup that is not valid in its container, or in
  * an ancestor of it (a `<div>` closes the `<p>` it is in, however deep). It is parsed with the ancestors it stands in, as the page is. */
-function rearranged(container: Element, nodes: Node[], host: Node): boolean {
+function rearranged(container: Element | ShadowRoot, nodes: Node[], host: Node): boolean {
   const box = container.ownerDocument!.createElement("div");
   for (const node of nodes) box.appendChild(node.cloneNode(true));
   let written = serializeChildren(box);
@@ -423,8 +423,9 @@ function childPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   nodes
     .filter((n): n is Element => n instanceof Element)
     .forEach((el, i) => ctx.checks.push({ path: [...path, start.g + i], tag: el.localName }));
-  if (content.kind === "html" && container instanceof Element) {
-    if (rearranged(container, nodes, ctx.host)) throw new Unsupported("unsafe markup that the page's parser would rearrange");
+  if (content.kind === "html") {
+    if (rearranged(container as Element | ShadowRoot, nodes, ctx.host))
+      throw new Unsupported("unsafe markup that the page's parser would rearrange");
     if (holdsMarker(nodes)) throw new Unsupported("unsafe markup holds a comment that reads as a marker");
   }
   const script = rangeScript(container, start, end, frame, ctx);

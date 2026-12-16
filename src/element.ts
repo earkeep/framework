@@ -429,6 +429,10 @@ abstract class BaseElement<E extends EventMap = any> extends HTMLElement {
           root = this.attachInternals().shadowRoot;
         } catch {
           root = null;
+          if (DEV && this.hasAttribute("wake"))
+            console.warn(
+              `<${this.localName}> called attachInternals() itself before it rendered, so it cannot reach the closed shadow root a server may have drawn: the root is drawn again (SSR-26). Leave attachInternals() to the framework in an element with a closed root, or use an open root.`,
+            );
         }
       }
       if (root) {
