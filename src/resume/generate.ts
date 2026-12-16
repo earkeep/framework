@@ -11,12 +11,13 @@ export interface ResumeElement {
   services: string[];
 }
 
-/** The tables for a set of elements: tags in alphabetical order (so the order never depends on file scanning), and a build id
- * that is the same wherever the same components are built and changes when a tag or a component's shape does. `shape` holds
- * what else makes a host's script stale (class, kind, view model, props). */
-export function resumeTables(elements: ResumeElement[], shape: unknown): BuildTables {
+/** The tables for a set of elements: tags in alphabetical order, and a build id that is the same wherever the same components are built
+ * (whatever order the files were found in) and changes when a tag, a component's `shapes` entry (class, kind, view model, props) or the
+ * text of a module that defines an element (`sources`) does. */
+export function resumeTables(elements: ResumeElement[], shapes: unknown[], sources: string[]): BuildTables {
   const tags = [...new Set(elements.map((e) => e.tag))].sort();
-  return { v: fnv1a(JSON.stringify([tags, shape])), tags };
+  const sorted = (items: unknown[]) => items.map((x) => JSON.stringify(x)).sort();
+  return { v: fnv1a(JSON.stringify([tags, sorted(shapes), sorted(sources)])), tags };
 }
 
 /** The module the server imports for its half of the tables (`virtual:earkeep/resume-tables`). */
@@ -45,21 +46,26 @@ export function resumeModule(
       const services = e.services.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
       return `  ${JSON.stringify(e.tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load},`;
     });
+  const R = root ? JSON.stringify(root) : "";
   return [
-    `import { __ekRegistry } from ${JSON.stringify(internal)};`,
     `import { configureResume, wake } from "@earkeep/framework/resume";`,
     `import { tables } from ${JSON.stringify(tablesId)};`,
     `const loaders = {\n${loaders.join("\n")}\n};`,
-    // Elements define themselves once the registry is ready; it holds none here, each is defined by its own module.
-    `__ekRegistry({ components: [] });`,
-    `configureResume({ tables, load: (tag) => loaders[tag]?.() });`,
-    // The root is loaded unless the server drew it: a page whose root the app's own code appends, or whose HTML holds it empty.
+    // The framework's core is not part of this entry: it loads, and its registry becomes ready (so that modules define their
+    // elements as they run), with the first element a wake or the root asks for.
+    `let core;`,
+    `const ready = () => (core ??= import(${JSON.stringify(internal)}).then((m) => m.__ekRegistry({ components: [] })));`,
+    `const load = (tag) => loaders[tag] && ready().then(() => loaders[tag]());`,
+    `configureResume({ tables, load });`,
+    // The root is loaded unless the server drew it: one the app's own code appends, or that the page's HTML holds undrawn. Drawn is
+    // what resuming says: the bootstrap's registry has the host, or (without the bootstrap) its script is still there.
     ...(root
       ? [
-          `const root = document.querySelector(${JSON.stringify(root)});`,
-          `if (!root || (!root.shadowRoot && !root.children.length && !root.textContent.trim())) loaders[${JSON.stringify(root)}]();`,
+          `const root = document.querySelector(${R});`,
+          `if (!root || !(globalThis[Symbol.for("earkeep.resume")]?.has(root) || root.querySelector(':scope > script[type="application/earkeep+json"]'))) load(${R});`,
         ]
-      : []),
+      : // Without a root there is nothing to tell a server drawn page from another: the page's own modules define their elements.
+        [`ready();`]),
     // After resuming is configured: defining an element renders it, and a render before that would not adopt the server's drawing.
     ...(registry ? [`import(${JSON.stringify(registry)});`] : []),
     `export { wake };`,

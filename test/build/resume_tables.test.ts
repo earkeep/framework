@@ -2,7 +2,8 @@ import { describe, it, expect, afterAll } from "vitest";
 import { build } from "vite";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, startDev, viteConfig, writeProject } from "./helpers.ts";
+import { chrome, cleanup, closeChrome, startDev, viteConfig, writeProject } from "./helpers.ts";
+import earkeep from "../../src/vite/index.ts";
 import { resumeModule, resumeTables } from "../../src/resume/generate.ts";
 
 const files = {
@@ -25,7 +26,10 @@ export class PriceBadge extends UIElement<{ amount: string }> {
 }`,
 };
 
-afterAll(cleanup);
+afterAll(async () => {
+  await closeChrome();
+  cleanup();
+});
 
 async function dev(extra: Record<string, string> = {}, options = {}) {
   const server = await startDev(writeProject({ ...files, ...extra }), options);
@@ -65,11 +69,13 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     const server = await dev();
     try {
       const code = (await server.transformRequest("/@earkeep/resume"))!.code;
-      expect(code).toMatch(/configureResume\(\{ tables, load: \(tag\) => loaders\[tag\]\?\.\(\) \}\)/);
+      expect(code).toContain("configureResume({ tables, load });");
       expect(code).toContain("earkeep:resume-tables");
       expect(code).toMatch(/"x-price-badge": \(\) => import\("[^"]*PriceBadge\.ts"\)/);
       expect(code).toMatch(/"x-shop-app": \(\) => Promise\.all\(\[import\("[^"]*ShopApp\.ts"\), import\("[^"]*ShopAppViewModel\.ts"\)/);
-      expect(code).toContain("__ekRegistry({ components: [] })");
+      // The core is reached only through a dynamic import, once an element is asked for.
+      expect(code).not.toMatch(/^import [^\n]*internal/m);
+      expect(code).toMatch(/import\("[^"]*internal[^"]*"\)\.then\(\(m\) => m\.__ekRegistry\(\{ components: \[\] \}\)\)/);
       expect(code).toMatch(/export \{[^}]*wake/);
       // A root the server did not draw is loaded.
       expect(code).toContain(`document.querySelector("x-shop-app")`);
@@ -90,8 +96,8 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
       { tag: "x-a", file: "/a.ts", services: [] },
       { tag: "x-b", file: "/b2.ts", services: [] },
     ];
-    expect(resumeTables(els, 1).tags).toEqual(["x-a", "x-b"]);
-    expect(resumeTables(els, 1).v).not.toBe(resumeTables(els, 2).v);
+    expect(resumeTables(els, [1], []).tags).toEqual(["x-a", "x-b"]);
+    expect(resumeTables(els, [1], []).v).not.toBe(resumeTables(els, [2], []).v);
     const code = resumeModule("t", "i", els, null);
     expect(code.match(/"x-b":/g)).toHaveLength(1);
     expect(code.indexOf('"x-a"')).toBeLessThan(code.indexOf('"x-b"'));
@@ -115,14 +121,14 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
     const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
     expect(info.tables.tags).toEqual(["x-price-badge", "x-shop-app"]);
-    const chunk = outputs.find((o) => o.fileName === info.entry) as { code: string; isEntry: boolean; dynamicImports: string[] };
+    const chunk = outputs.find((o) => o.fileName === info.entry.slice(1)) as { code: string; isEntry: boolean; dynamicImports: string[] };
     expect(chunk.isEntry).toBe(true);
     // The browser's tables are the ones the file holds.
     // (the bundler may write the number in hex)
     const built = outputs.flatMap((o) => ("code" in o ? [...o.code.matchAll(/"v": (0x[0-9a-f]+|\d+),/g)].map((m) => Number(m[1])) : []));
     expect(built).toEqual([info.tables.v]);
     expect(chunk.code).toContain("wake");
-    expect(chunk.dynamicImports.length).toBe(3);
+    expect(chunk.dynamicImports.length).toBe(4); // the three element modules and the core
   });
 
   it("BLD-21: without server rendering the build writes no resume file", async () => {
@@ -159,6 +165,8 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     try {
       const code = (await server.transformRequest("/@earkeep/resume"))!.code;
       expect(code).not.toContain("document.querySelector");
+      // Its own modules still need the core ready to define their elements.
+      expect(code).toContain("\nready();");
     } finally {
       await server.close();
     }
@@ -200,5 +208,85 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     } finally {
       await server.close();
     }
+  });
+
+  it("BLD-20: the entry chunk holds none of the framework's core", async () => {
+    const root = writeProject(files);
+    const result = await build({ ...viteConfig(root), mode: "production", build: { write: false, minify: false } });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+    const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
+    const entry = outputs.find((o) => o.fileName === info.entry.replace(/^\//, "")) as { code: string; imports: string[] };
+    expect(entry.code).not.toContain("class UIElement");
+    expect(entry.code).not.toContain("registerOverlay");
+    expect(entry.code.length).toBeLessThan(40_000);
+    expect(entry.imports).toEqual([]);
+  });
+
+  it("BLD-21: earkeep-resume.json names the entry as a page loads it, with the base applied", async () => {
+    const root = writeProject(files);
+    const result = await build({ ...viteConfig(root), base: "/app/", mode: "production", build: { write: false, minify: false } });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+    const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
+    expect(info.entry).toMatch(/^\/app\/assets\/resume-.*\.js$/);
+  });
+
+  it("BLD-19: the build id does not depend on the order components are found in", () => {
+    const els = [{ tag: "x-a", file: "/a.ts", services: [] }];
+    expect(resumeTables(els, [["A"], ["B"]], ["s1", "s2"]).v).toBe(resumeTables(els, [["B"], ["A"]], ["s2", "s1"]).v);
+  });
+
+  it("BLD-20: a client-only page whose root holds text or a noscript still gets its root", async () => {
+    for (const inner of ["Loading...", "<noscript>enable scripts</noscript>"]) {
+      const root = writeProject({
+        ...files,
+        "index.html": files["index.html"].replace("<x-shop-app></x-shop-app>", `<x-shop-app>${inner}</x-shop-app>`),
+      });
+      const server = await startDev(root);
+      try {
+        const page = await (await chrome()).newPage();
+        await page.goto(server.url);
+        await page.waitForSelector("x-shop-app p");
+        expect(await page.textContent("x-shop-app p")).toBe("Ada");
+        await page.close();
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
+  it("BLD-19: on a hot update the tables are dropped after the edit has been read, not before", async () => {
+    const root = writeProject(files);
+    const events: string[] = [];
+    const plugin = earkeep() as unknown as {
+      configResolved(c: object): void;
+      load(this: object, id: string): string | null;
+      handleHotUpdate(ctx: object): Promise<unknown>;
+    };
+    plugin.configResolved({ root, mode: "development", command: "serve", isProduction: false, server: { port: 5173 } });
+    plugin.load.call(
+      {
+        error: (m: string) => {
+          throw new Error(m);
+        },
+        warn: () => {},
+      },
+      "\0earkeep:registry",
+    );
+    const file = join(root, "src/ShopApp.ts");
+    await plugin.handleHotUpdate({
+      file,
+      read: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        events.push("read");
+        return files["src/ShopApp.ts"];
+      },
+      modules: [],
+      server: {
+        moduleGraph: { getModuleById: () => ({}), invalidateModule: () => events.push("invalidate"), invalidateAll: () => {} },
+        ws: { send: () => {} },
+      },
+    });
+    expect(events.indexOf("read")).toBeLessThan(events.indexOf("invalidate"));
+    expect(events).toContain("invalidate");
   });
 });

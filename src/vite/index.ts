@@ -388,7 +388,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         // The runtime entry's file and the tables, for the renderer to read beside the bundle (the browser's build only).
         const resume = Object.values(bundle).find((c) => c.type === "chunk" && c.isEntry && c.facadeModuleId === RESOLVED_RESUME);
         if (resume) {
-          const source = JSON.stringify({ entry: resume.fileName, tables: resumeTablesOf(get().analysis()) });
+          const source = JSON.stringify({ entry: config.base + resume.fileName, tables: resumeTablesOf(get().analysis()) });
           this.emitFile({ type: "asset", fileName: RESUME_FILE, source });
         }
         const html = bundle["index.html"];
@@ -441,9 +441,6 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       // An edit can bring a file into the sources or take it out, which changes the wiring.
       const wasMoved = moved.delete(file);
       if (!/\.tsx?$/.test(file) || !(wasMoved || project.includes(file))) return;
-      // The build id hashes the text of the modules that define elements.
-      const tables = ctx.server.moduleGraph.getModuleById(RESOLVED_RESUME_TABLES);
-      if (tables) ctx.server.moduleGraph.invalidateModule(tables);
       if (graphRoute) ctx.server.ws.send({ type: "custom", event: GRAPH_EVENT });
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
@@ -452,6 +449,9 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       const after = classShapes(file, await ctx.read());
       const structural = wasMoved || next !== signature || (before !== undefined && before !== after);
       signature = next;
+      // The build id hashes the text of the modules that define elements: a new one is read for the next request.
+      const tables = graph.getModuleById(RESOLVED_RESUME_TABLES);
+      if (tables) graph.invalidateModule(tables);
       if (structural) {
         // Wiring, constructors or fields changed: instances would need to be built again. What this plugin
         // wrote into every other module depends on the wiring too (which classes register themselves, what a
@@ -502,8 +502,12 @@ function resumeElements(a: Analysis): ResumeElement[] {
 function resumeTablesOf(a: Analysis): BuildTables {
   // A host's script holds paths into the template that drew it, so the text of every module that defines an element is part
   // of the id: a template edited anywhere makes the hosts of the old build stale, which the browser then draws again.
-  const sources = [...new Set(a.components.map((c) => c.cls.file))].sort().map((f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
-  return resumeTables(resumeElements(a), [a.components.map((c) => [c.cls.name, c.kind, c.tag, c.vmToken, c.props]), sources]);
+  const sources = [...new Set(a.components.map((c) => c.cls.file))].map((f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
+  return resumeTables(
+    resumeElements(a),
+    a.components.map((c) => [c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
+    sources,
+  );
 }
 
 function registryModule(a: Analysis, lazy: LazyPlan | null = null): string {
