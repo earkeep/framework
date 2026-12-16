@@ -76,7 +76,7 @@ export interface Output {
 
 /** The code of the build. */
 export async function built(root: string, plugins?: unknown[]): Promise<string> {
-  const options = { external: ["MainPanelViewModel"], include: "src/**/*.{ts,tsx}" };
+  const options = { external: ["MainPanelViewModel"], include: "src/**/*.{ts,tsx}", serverRender: false };
   const result = await build({
     ...viteConfig(root, options, plugins ? { plugins: [...(plugins as never[]), earkeep(options)] } : {}),
     mode: "production",

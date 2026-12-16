@@ -14,6 +14,7 @@ import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import type { StoryRef } from "./graph_stories.ts";
 import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, graphStories, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
+import { resumeModule, resumeTables, resumeTablesModule, type ResumeElement, type ResumeTables } from "../resume/generate.ts";
 import { Project } from "./analyze.ts";
 import type { Analysis, Checks, ClassInfo, ComponentInfo, DepSpec } from "./types.ts";
 import {
@@ -100,6 +101,15 @@ export interface EarkeepOptions {
 
 const REGISTRY = "virtual:earkeep/registry";
 const STORIES = "virtual:earkeep/stories";
+/** The browser's runtime entry of a resumable page: its tables, a loader for each element, and `wake`. */
+const RESUME = "virtual:earkeep/resume";
+const RESUME_URL = "/@earkeep/resume";
+/** Written beside a server-rendering app's bundle: `{ entry, tables }`, the runtime entry's file (under the build's base) and the tables. */
+const RESUME_FILE = "earkeep-resume.json";
+const RESOLVED_RESUME = "\0earkeep:resume";
+/** The server's half of the same tables: `{ v, tags }`. */
+const RESUME_TABLES = "virtual:earkeep/resume-tables";
+const RESOLVED_RESUME_TABLES = "\0earkeep:resume-tables";
 const REGISTRY_URL = "/@earkeep/registry";
 const RESOLVED_REGISTRY = "\0earkeep:registry";
 const RESOLVED_STORIES = "\0earkeep:stories";
@@ -225,6 +235,9 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     buildStart() {
       writeDeclarations();
+      // The renderer names the runtime entry in the pages it writes: its own chunk, in the manifest under the module's id.
+      if (serverRender && config.command === "build" && !config.build.ssr && !config.build.lib)
+        this.emitFile({ type: "chunk", id: RESUME, name: "resume" });
     },
 
     configureServer(server) {
@@ -287,6 +300,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
 
     resolveId(id) {
       if (id === REGISTRY || id === REGISTRY_URL) return RESOLVED_REGISTRY;
+      if (id === RESUME || id === RESUME_URL) return RESOLVED_RESUME;
+      if (id === RESUME_TABLES) return RESOLVED_RESUME_TABLES;
       if (id === STORIES) return RESOLVED_STORIES;
       if (id === GALLERY) return RESOLVED_GALLERY;
       if (id === GRAPH_MODULE) return RESOLVED_GRAPH_MODULE;
@@ -296,13 +311,23 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     },
 
     load(id) {
-      if (id === RESOLVED_REGISTRY) {
+      // The entry of the page: the problems the analysis found stop the build here.
+      const entry = () => {
         const a = get().analysis();
         signature = wiringSignature(a);
         if (a.errors.length)
           this.error(`Earkeep found ${a.errors.length} problem${a.errors.length > 1 ? "s" : ""}:\n\n${a.errors.join("\n\n")}`);
         for (const warning of a.warnings) this.warn(warning);
+        return a;
+      };
+      if (id === RESOLVED_REGISTRY) {
+        const a = entry();
         return registryModule(a, options.lazyElements !== false ? lazyPlan(a) : null);
+      }
+      if (id === RESOLVED_RESUME_TABLES) return resumeTablesModule(resumeTablesOf(entry()));
+      if (id === RESOLVED_RESUME) {
+        const a = entry();
+        return resumeModule(RESUME_TABLES, INTERNAL, resumeElements(a), a.root?.tag ?? null);
       }
       if (id === RESOLVED_MANIFEST) return manifestModule(get().analysis(), (f) => get().fileKey(f));
       if (id === RESOLVED_ELEMENTS) {
@@ -332,7 +357,8 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     transformIndexHtml: {
       order: "pre",
       handler() {
-        return [{ tag: "script", attrs: { type: "module", src: REGISTRY_URL }, injectTo: "head" }];
+        // A server-rendered app wakes elements instead of defining them all up front (nothing loads before a wake).
+        return [{ tag: "script", attrs: { type: "module", src: serverRender ? RESUME_URL : REGISTRY_URL }, injectTo: "head" }];
       },
     },
 
@@ -351,6 +377,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
               `The server renderer is in a browser bundle (${leaked.map((id) => relative(FRAMEWORK_SRC, id)).join(", ")}). ` +
                 "Something imports @earkeep/framework/ssr from code the browser loads; only the server's entry may (docs/ssr.html#SSR-21).",
             );
+        }
+        // The runtime entry's file and the tables, for the renderer to read beside the bundle (the browser's build only).
+        const resume = Object.values(bundle).find((c) => c.type === "chunk" && c.isEntry && c.facadeModuleId === RESOLVED_RESUME);
+        if (resume) {
+          const source = JSON.stringify({ entry: resume.fileName, tables: resumeTablesOf(get().analysis()) });
+          this.emitFile({ type: "asset", fileName: RESUME_FILE, source });
         }
         const html = bundle["index.html"];
         const root = project?.analysis().root;
@@ -449,6 +481,19 @@ function lazyPlan(a: Analysis): LazyPlan {
   };
   lazyPlans.set(a, plan);
   return plan;
+}
+
+/** Every element the browser may load on a wake, with the modules its overlay brings. */
+function resumeElements(a: Analysis): ResumeElement[] {
+  const lazy = lazyPlan(a);
+  return a.components.map((c) => ({ tag: c.tag, file: c.cls.file, services: lazy.services.get(c)! }));
+}
+
+function resumeTablesOf(a: Analysis): ResumeTables {
+  return resumeTables(
+    resumeElements(a),
+    a.components.map((c) => [c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
+  );
 }
 
 function registryModule(a: Analysis, lazy: LazyPlan | null = null): string {

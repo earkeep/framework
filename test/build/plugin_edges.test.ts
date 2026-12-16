@@ -161,7 +161,7 @@ import type { HelloAppViewModel as ViewModel } from "./HelloApp";
 const Anon = class {};
 export class HelloAppViewModel implements ViewModel { text = String(new Anon()); }`,
       },
-      { lazyElements: false },
+      { lazyElements: false, serverRender: false },
     );
     expect(code).toMatch(/components: \[[^\]]*HelloApp/);
   });

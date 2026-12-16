@@ -102,15 +102,18 @@ describe("what the page preloads for its root", () => {
 
 describe("the manifest", () => {
   it("lists every service, view and services file as data, with the keys a test names them by", async () => {
-    const { code } = await buildProject({
-      "src/pill.ts": `
+    const { code } = await buildProject(
+      {
+        "src/pill.ts": `
 import { UIElement, html } from "@earkeep/framework";
 export class Pill extends UIElement<{ label: string }> {
   render({ label }: { label: string }) { return html\`<i>\${label}</i>\`; }
 }`,
-      "src/probe.ts": `import manifest from "virtual:earkeep/manifest"; console.log(JSON.stringify(manifest));`,
-      "index.html": `<!doctype html><html><body><x-app></x-app><script type="module" src="/src/probe.ts"></script></body></html>`,
-    });
+        "src/probe.ts": `import manifest from "virtual:earkeep/manifest"; console.log(JSON.stringify(manifest));`,
+        "index.html": `<!doctype html><html><body><x-app></x-app><script type="module" src="/src/probe.ts"></script></body></html>`,
+      },
+      { ...options, serverRender: false },
+    );
     const json = /console\.log\(JSON\.stringify\((\{.*\})\)\)/s.exec(code)?.[1] ?? /JSON\.stringify\((\{.*?\})\)\)/s.exec(code)?.[1];
     expect(json).toBeDefined();
     const manifest = JSON.parse(JSON.stringify(eval(`(${json})`)));

@@ -51,6 +51,7 @@ export async function buildProject(
     resolve: {
       alias: [
         { find: /^@earkeep\/framework$/, replacement: `${framework}index.ts` },
+        { find: /^@earkeep\/framework\/resume$/, replacement: `${framework}resume/runtime.ts` },
         { find: /^@earkeep\/framework\/(.*)$/, replacement: `${framework}$1.ts` },
       ],
     },

@@ -61,7 +61,11 @@ afterAll(async () => {
 describe("lazy elements", () => {
   it("put an element shown later, its ViewModel and their models in a chunk of their own", async () => {
     const root = writeProject(files);
-    const result = await build({ ...viteConfig(root, { lazyElements: true }), mode: "production", build: { write: false, minify: false } });
+    const result = await build({
+      ...viteConfig(root, { lazyElements: true, serverRender: false }),
+      mode: "production",
+      build: { write: false, minify: false },
+    });
     const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
     const chunks = outputs.filter((o) => o.type === "chunk");
     const entry = chunks.find((c) => c.isEntry)!;

@@ -415,7 +415,7 @@ export function composeStories(module: StoriesModule): Record&lt;string, () =&gt
   filter?: (file: string, code: string) =&gt; boolean;
   stories?: string;                 <span class="c">// glob, default "src/**/*.stories.{ts,tsx}"</span>
   tagPrefix?: string;               <span class="c">// prepended to every tag, default "x"</span>
-  <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration out of the build. */</span>
+  <span class="c">/** Whether pages are ever rendered on the server, default true. false leaves hydration and the resume runtime (virtual:earkeep/resume, tooling.html#resume-entry) out of the build. */</span>
   serverRender?: boolean;
   <span class="c">/** Load each element's module when a template first holds it, default true. false loads every element up front. */</span>
   lazyElements?: boolean;
