@@ -116,6 +116,14 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
+  "ek-closed": () =>
+    class extends UIElement {
+      static shadow: ShadowRootInit = { mode: "closed" };
+      render() {
+        return html`<h3 @click=${() => log("closed")}>${state.files[0]}</h3><ek-hello></ek-hello><div><section></section></div>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

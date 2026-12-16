@@ -26,6 +26,12 @@ export interface HostRecord extends HostScript {
   p: BoundPart[];
 }
 
+/** What runs when a host with a closed shadow root has taken over its drawing: the hosts inside the root, which no bootstrap saw, are read and woken. */
+let adopted: ((root: ShadowRoot) => void) | null = null;
+export function onAdopted(run: (root: ShadowRoot) => void): void {
+  adopted = run;
+}
+
 export interface ResumeConfig {
   /** The build's tables: the build id and the tags a host's script may name. */
   tables: BuildTables;
@@ -61,14 +67,14 @@ function tagsOf(node: Element): string[] {
 }
 
 /** The node a path leads to from `base`: an index is an element child, -1 the shadow root. Undefined when it leads nowhere. */
-function walk(base: Element, path: number[]): Element | ShadowRoot | undefined {
+function walk(base: Element | ShadowRoot, path: number[]): Element | ShadowRoot | undefined {
   let node: Element | ShadowRoot | undefined = base;
   for (const step of path) node = step < 0 ? ((node as Element | undefined)?.shadowRoot ?? undefined) : node?.children[step];
   return node;
 }
 
 /** The parts of a script with their nodes found from `base`. Throws when a path leads nowhere. */
-function bind(base: Element, parts: PartScript[]): BoundPart[] {
+function bind(base: Element | ShadowRoot, parts: PartScript[]): BoundPart[] {
   return parts.map((part) => {
     const x = walk(base, part.a);
     if (!x) throw new Error("a path leads nowhere");
@@ -269,7 +275,8 @@ export function resumeContainer(container: Element | ShadowRoot): void {
   if (record !== 0 && record.u) return;
   try {
     if (record === 0 || record.v !== config.tables.v || config.tables.tags[record.c] !== host.localName) throw new Error("stale");
-    markParts(record.p);
+    // A closed root's parts are read against the root the element holds: the bootstrap could not open it.
+    markParts(record.o ? bind(container, record.o) : record.p);
     container.insertBefore(comment(START), container.firstChild);
     container.append(comment(END));
   } catch {
@@ -333,7 +340,9 @@ export function resumeLeaving(nodes: Node[]): void {
 export function resumeAwake(container: Element | ShadowRoot): void {
   const host = hostOf(container);
   if (host) unflag(host);
+  const record = host && registry().get(host);
   if (host && registry().delete(host)) awake.get(host)?.();
+  if (record && record.o) adopted?.(container as ShadowRoot);
 }
 
 /** The host a root belongs to: the element itself, or a shadow root's; a fragment has none. */

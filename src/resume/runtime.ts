@@ -12,7 +12,7 @@
  * `interaction`, or no attribute, is the event wake above. `wakeSleepers` does it, for the hosts in the document's own tree.
  */
 import { reportError } from "../errors.ts";
-import { abandon, awake, listens, registry, resumeConfig } from "./client.ts";
+import { abandon, awake, listens, onAdopted, recordOf, registry, resumeConfig, type HostRecord } from "./client.ts";
 
 export { configureResume } from "./client.ts";
 export { defineTables } from "./wire.ts";
@@ -56,6 +56,8 @@ function ready(host: Element): Promise<void> {
 }
 
 async function replay(event: Event, path: EventTarget[]) {
+  // An event inside a closed shadow root reaches the document with the host as its target: where it really was cannot be told, and a replay at the host would be another event.
+  const hidden = path[0] instanceof Element && !!((registry().get(path[0]) as HostRecord | 0 | undefined) || undefined)?.o;
   // The sleeping hosts the event wakes: one of the build's own events wakes only those that bind it (the bootstrap's test).
   const hosts = path.filter(
     (node): node is Element => node instanceof Element && registry().has(node) && listens(registry().get(node)!, event.type),
@@ -70,7 +72,7 @@ async function replay(event: Event, path: EventTarget[]) {
   await Promise.all(hosts.filter((host) => host.isConnected).map(ready));
   // Each host is out of the registry now (it took over its drawing, or was given up on), so the bootstrap does not hear the replay.
   const target = path[0];
-  if (!(target instanceof Node) || !target.isConnected) return;
+  if (!(target instanceof Node) || !target.isConnected || hidden) return;
   // An event of the same type and with the same properties, which is not the event itself: that one is over.
   const again = new (event.constructor as new (type: string, init: Event) => Event)(event.type, event);
   if (event.type !== "click") return void target.dispatchEvent(again);
@@ -136,6 +138,18 @@ function* withWake(root: ParentNode): Generator<Element> {
     if (el.shadowRoot) yield* withWake(el.shadowRoot);
   }
 }
+
+/** The hosts in a closed shadow root that a server drew (the bootstrap cannot open it, so its element reads them): their records are read, and the ones that wake by themselves are woken. */
+onAdopted((root) => {
+  const scripts = (parent: ParentNode): void => {
+    for (const el of parent.querySelectorAll("*")) {
+      if (el.localName === "script" && el.getAttribute("type") === "application/earkeep+json") recordOf(el.parentElement!);
+      if (el.shadowRoot) scripts(el.shadowRoot);
+    }
+  };
+  scripts(root);
+  wakeSleepers(root);
+});
 
 /** Starts the waking of every sleeping host under `root` that is to wake by itself (once for each host). */
 export function wakeSleepers(root: ParentNode = document) {

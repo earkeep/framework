@@ -20,9 +20,11 @@ function shadowOf(el: Element): { children: Element[]; firstChild: Node | null }
 const kids = (parent: { children: Element[] }) =>
   kidsOf(parent).filter((e) => !(e instanceof HTMLTemplateElement && e.hasAttribute("shadowrootmode")));
 
+const closedRoot = (el: Element): boolean => (el.firstChild as Element | null)?.getAttribute?.("shadowrootmode") === "closed";
+
 const shadowView = (el: Element): ShadowView | null => {
   const root = shadowOf(el);
-  return root ? { styles: 0, kids: kidsOf(root) } : null;
+  return root && !closedRoot(el) ? { styles: 0, kids: kidsOf(root) } : null;
 };
 
 /** The elements that carry a script as their last child, a shadow root's first, then the light children. */
@@ -37,8 +39,8 @@ function* scripted(parent: Parent): Generator<Element> {
 }
 
 /** The bootstrap's walk: a step is an index into the elements without resume scripts, -1 the shadow root. */
-function walk(host: Element, path: number[]): Parent | undefined {
-  let n: Parent | undefined = host;
+function walk(start: Parent, path: number[]): Parent | undefined {
+  let n: Parent | undefined = start;
   for (const step of path) n = n && (step === -1 ? (shadowOf(n as Element) ?? undefined) : kids(n)[step]);
   return n;
 }
@@ -58,8 +60,13 @@ function unitsOf(parent: Parent, g: number): (string | null)[] {
 
 /** Walk the paths of the script; the problem, if any. */
 function problemOf(host: Element, checks: Check[]): string | null {
+  // The paths of a closed root run from the root (its content), the rest from the host.
+  const from: Parent = closedRoot(host) ? shadowOf(host)! : host;
+  // The element of a closed root removes the styles the server wrote before it binds its parts.
+  if (from !== host)
+    for (const style of [...from.children]) if (style.localName === "style" && style.hasAttribute("data-earkeep-style")) style.remove();
   for (const { path, tag, text } of checks) {
-    const node = walk(host, path);
+    const node = walk(from, path);
     if (!node) return `the path [${path}] leaves the tree`;
     if (tag !== undefined && !(node instanceof Element && node.localName === tag)) return `the path [${path}] does not land on a <${tag}>`;
     if (text && text.value !== "") {

@@ -5,7 +5,7 @@
  *
  * The writer reads the parts the render made (the roots each container holds, `partRoots`) while the markers still
  * stand, turns them into paths and ranges, then removes the markers and appends the scripts. A host it cannot describe
- * (a tag the build does not list, a closed shadow root, a part directly in a table) gets a script that says so, and the
+ * (a tag the build does not list) gets a script that says so, and the
  * page renders it client-side: the stale host of SSR-26.
  */
 import { parseFragment, serializeChildren } from "./dom/html.ts";
@@ -203,7 +203,8 @@ function tablesIn(parent: Node) {
 
 /** The position just before `node` in `parent`, or at the end of it: after the `<style>` of a shadow root's adopted sheets, as the bootstrap counts. */
 function posBefore(parent: Node, node: Node | null): Pos {
-  let g = parent instanceof ShadowRoot ? parent.adoptedStyleSheets.length : 0;
+  // A closed root's element removes the styles before it binds its parts, so they are not counted there.
+  let g = parent instanceof ShadowRoot && parent.mode !== "closed" ? parent.adoptedStyleSheets.length : 0;
   let u = 0;
   let inGap = true;
   for (let n = node ? node.previousSibling : parent.lastChild; n; n = n.previousSibling) {
@@ -486,6 +487,13 @@ function describeRoot(root: ChildLike, ctx: Ctx): PartScript[] {
   return [...parts, ...ctx.flags];
 }
 
+/** Whether `el` is inside a closed shadow root: its record is read by the element that owns the root, so it wakes on load, not by an event. */
+function inClosedRoot(el: Element): boolean {
+  for (let n: Node | null = el; n; n = n instanceof ShadowRoot ? n.host : n.parentNode)
+    if (n instanceof ShadowRoot && n.mode === "closed") return true;
+  return false;
+}
+
 /** The hosts of a tree in document order: a shadow root's before the light children, a host before the hosts inside it. */
 function* hostsIn(parent: Node): Generator<Element> {
   for (const child of parent.childNodes) {
@@ -513,7 +521,8 @@ function removeMarkers(parent: Node) {
 
 const shadowView = (el: Element): ShadowView | null => {
   const root = shadowOf(el);
-  return root ? { styles: root.adoptedStyleSheets.length, kids: kidsOf(root) } : null;
+  // A closed root is no part of what the bootstrap can read: the signature is of the light children alone.
+  return root && root.mode !== "closed" ? { styles: root.adoptedStyleSheets.length, kids: kidsOf(root) } : null;
 };
 
 /** What a light-DOM host was given before it first drew (the nodes its parent's template or the page put in it, in order), if it was given something. */
@@ -547,7 +556,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const { tables } = options;
   // The hosts in document order: the ones described, and the ones that are not, which the browser draws again.
   type Found =
-    | { host: Element; c: number; p: PartScript[]; t: number[]; checks: Check[]; wakeLoad: boolean }
+    | { host: Element; c: number; p: PartScript[]; o?: PartScript[]; t: number[]; checks: Check[]; wakeLoad: boolean }
     | { host: Element; c: number; given?: true };
   let found: Found[] = [];
   const reasons = new Map<Element, string>();
@@ -559,7 +568,10 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
-      const ctx: Ctx = { tables, host, checks: [], nested: 0, flags: [], types: new Set() };
+      // A closed shadow root: the paths run from the root, which the bootstrap does not open (they go under `o`).
+      const root = shadowOf(host);
+      const closed = root?.mode === "closed";
+      const ctx: Ctx = { tables, host: closed ? root! : host, checks: [], nested: 0, flags: [], types: new Set() };
       let c = -1;
       try {
         c = tables.indexOf("tags", host.localName) ?? -1;
@@ -567,13 +579,22 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
           found.push({ host, c, given: true });
           continue;
         }
-        if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
         if (c < 0) throw new Unsupported("its tag is not in the tag table");
         if (splitsCRLF(host)) throw new Unsupported("a text ends in a carriage return that a newline follows");
         const gave = gives.get(host);
         if (gave) throw new Unsupported(`its template gives content to <${gave.localName}>, which the browser draws again`);
         const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, ctx);
-        found.push({ host, c, p, t: [...ctx.types].sort((a, b) => a - b), checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
+        // Only what marks the drawing is read from a closed root's parts.
+        const marks = (part: PartScript) => part.k === KIND.text || part.k >= KIND.repeat;
+        found.push({
+          host,
+          c,
+          p: closed ? [] : p,
+          ...(closed ? { o: p.filter(marks) } : {}),
+          t: closed ? [] : [...ctx.types].sort((a, b) => a - b),
+          checks: ctx.checks,
+          wakeLoad: closed || inClosedRoot(host) || ctx.wakeLoad === true,
+        });
       } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
         reasons.set(host, `<${host.localName}> is not resumable: ${error.message}`);
@@ -616,7 +637,14 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     if (holdsAsleep && !WAKES.has(host.getAttribute("wake")!)) host.setAttribute("wake", "load");
     if ("p" in one) {
       // The key order of the wire format: v, c, s, p, t.
-      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), p: one.p, ...(one.t.length ? { t: one.t } : {}) });
+      script(host, {
+        v: tables.v,
+        c,
+        s: fnv1a(signatureText(host, shadowView)),
+        p: one.p,
+        ...(one.o ? { o: one.o } : {}),
+        ...(one.t.length ? { t: one.t } : {}),
+      });
     } else if (one.given) {
       // What is left is what the host was given, as a fresh element has it: its element keeps it and draws its own beside it (SSR-26).
       script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), u: 1, p: [] });

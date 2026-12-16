@@ -1,4 +1,5 @@
 /** The resume writer beyond the doc's examples: text addressing, ranges, hosts it cannot describe, the development check and the wire rules. */
+import { CSSStyleSheet as ServerSheet } from "../../src/ssr/dom/css.ts";
 import { describe, it, expect } from "vitest";
 import { createRef, html, render, repeat, unsafeHTML } from "../../src/template.ts";
 import { spread } from "../../src/spread.ts";
@@ -20,6 +21,8 @@ interface Edge {
   resume?: ResumedOptions;
   attach?: Parameters<typeof define>[2];
   markup?: (tag: string) => string;
+  /** Tags of the build besides the host's own. */
+  extra?: string[];
 }
 
 let count = 0;
@@ -31,7 +34,7 @@ const drawnAgain = (_: number, unlisted = false) => ({ v: 1, c: unlisted ? -1 : 
 async function edge(template: (el: HTMLElement) => unknown, o: Edge = {}) {
   const tag = `ek-edge-${++count}`;
   define(tag, template, o.attach);
-  const tables = defineTables({ v: 1, tags: o.tags ?? [tag], events: o.events, blocking: o.blocking });
+  const tables = defineTables({ v: 1, tags: o.tags ?? [tag, ...(o.extra ?? [])], events: o.events, blocking: o.blocking });
   const result = await resumed(o.markup?.(tag) ?? `<${tag}></${tag}>`, { tables, ...o.resume });
   const scripts = [...result.html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
   return { result, scripts, parts: scripts[0]?.p, html: body(result.html) };
@@ -691,8 +694,6 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   };
 
   it("a tag the build does not list", () => stale(() => html`<p>x</p>`, "its tag is not in the tag table", { tags: [] }));
-  it("a closed shadow root", () =>
-    stale(() => html`<p>x</p>`, "its shadow root is closed", { attach: (el) => el.attachShadow({ mode: "closed" }) }));
 });
 
 describe("rows written directly in a table (BLD-16)", () => {
@@ -764,6 +765,58 @@ describe("rows written directly in a table (BLD-16)", () => {
     expect(r.html).not.toContain("<tbody>");
     expect(r.parts).toHaveLength(1);
     expect(r.parts[0]).not.toHaveProperty("b");
+  });
+});
+
+describe("a closed shadow root (SSR-26)", () => {
+  const closed = (el: HTMLElement) => el.attachShadow({ mode: "closed" });
+
+  it("holds its parts under o, from the root, and wakes on load, with the hosts inside it; the signature is of the light children", async () => {
+    define("ek-closed-inner", () => html`<b>${"y"}</b>`);
+    const r = await edge(() => html`<p>${"x"}</p><ek-closed-inner></ek-closed-inner>`, {
+      attach: closed,
+      extra: ["ek-closed-inner"],
+      markup: (tag) => `<${tag}><i>light</i></${tag}>`,
+    });
+    expect(r.result.errors).toEqual([]);
+    expect(r.result.warnings).toEqual([]);
+    const [inner, outer] = r.scripts;
+    expect(outer).toMatchObject({ s: fnv1a("i"), p: [], o: [{ k: 0, a: [0], g: 0, f: 0 }] });
+    expect(wireProblem(outer)).toBeNull();
+    // The hosts inside the root are read by the element that owns it: they wake on load too.
+    expect(inner).toMatchObject({ p: [{ k: 0, a: [0], g: 0, f: 0 }] });
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load"><template shadowrootmode="closed">/);
+    expect(r.html).toContain('<ek-closed-inner wake="load">');
+  });
+
+  it("counts no style of its own in a path: the element removes them before it binds its parts", async () => {
+    const sheeted = (el: HTMLElement) => {
+      const root = el.attachShadow({ mode: "closed" });
+      const sheet = new ServerSheet();
+      sheet.replaceSync("p{margin:0}");
+      root.adoptedStyleSheets = [sheet] as never;
+      return root;
+    };
+    const r = await edge(() => html`<p>${"x"}</p>`, { attach: sheeted });
+    expect(r.html).toContain("<style");
+    expect(r.result.errors).toEqual([]);
+    expect(r.scripts[0].o).toEqual([{ k: 0, a: [0], g: 0, f: 0 }]);
+  });
+
+  it("keeps only the parts that mark the drawing, and none of the host's events", async () => {
+    const r = await edge(
+      () =>
+        html`<button @click=${() => {}}>${"x"}</button>${repeat(
+          ["a"],
+          (k) => k,
+          (k) => html`<i>${k}</i>`,
+        )}`,
+      { attach: closed },
+    );
+    expect(r.result.errors).toEqual([]);
+    expect(r.scripts[0].p).toEqual([]);
+    expect(r.scripts[0].o.map((part: { k: number }) => part.k)).toEqual([0, 4]);
+    expect(r.scripts[0]).not.toHaveProperty("t");
   });
 });
 

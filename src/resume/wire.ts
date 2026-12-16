@@ -119,12 +119,14 @@ export interface HostScript {
   /** The host is not described: its children are what it was given, and its element draws beside them (SSR-26). */
   u?: number;
   p: PartScript[];
+  /** A closed shadow root's parts, from the root itself (no step into it), for the host's own element, which gets the root through its internals: the bootstrap cannot open the root, so `p` is empty (SSR-26). */
+  o?: PartScript[];
   /** The indexes beyond the ten of the events the host binds anywhere in its drawing, ranges included: an event of the build's own
    * wakes only a host that lists it (the ten wake every host on their path). */
   t?: number[];
 }
 
-const KEYS = new Set("vcsupkanglefrmwyqitb");
+const KEYS = new Set("vcsupkanglefrmwyqitbo");
 
 /** Whether `value` is a host script's JSON: only the key alphabet, and no value that is not an integer, an array or an object. */
 export function wireProblem(value: unknown, at = "script"): string | null {

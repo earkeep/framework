@@ -42,6 +42,7 @@ export const tables = defineTables({
     "ek-self-slot",
     "ek-slot-self",
     "ek-rows",
+    "ek-closed",
   ],
 });
 
@@ -113,6 +114,17 @@ export const rows = () =>
     s: fnv1a("table,tbody,tr,td,tr,td"),
     p: [{ k: 4, a: [0, 0], b: 1, r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [0, 0], g: 0, f: 0 }] }],
   })}</ek-rows>`;
+/** A closed shadow root: its parts are in `o`, the host wakes on load, and the signature covers its light children only (none here). */
+export const closed = (entry: string) =>
+  `<ek-closed wake="load"><template shadowrootmode="closed"><h3 data-server>notes.md</h3><ek-hello wake="load"><p>Ada</p>${script({ v: 7, c: 0, s: 4111221743, p: [{ k: 0, a: [0], g: 0, f: 0 }] })}</ek-hello><div><section><template shadowrootmode="open"><i></i></template></section></div></template>${script(
+    {
+      v: 7,
+      c: 32,
+      s: fnv1a(""),
+      p: [],
+      o: [{ k: 0, a: [0], g: 0, f: 0 }],
+    },
+  )}</ek-closed><script type="module" src="${entry}"></script>`;
 export const summary = () =>
   `<ek-summary><h2>Hello Ada, you have 2 files</h2>${script({
     v: 7,

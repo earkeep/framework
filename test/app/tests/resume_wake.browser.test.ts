@@ -15,6 +15,7 @@ import {
   selfSlot,
   slotSelf,
   rows,
+  closed,
   selfPrevent,
   shadowChange,
   stopper,
@@ -321,6 +322,35 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     expect(now.map((tr) => tr.textContent)).toEqual(["todo.md", "new.md"]);
     expect(now[0]).toBe(todo);
     expect(win.__log ?? []).toContain("row notes.md");
+    win.__state.files = ["notes.md", "todo.md"];
+  });
+
+  it("a closed shadow root is adopted through the element's own internals, keeps the server's nodes and updates (SSR-26)", async () => {
+    const page = await parsing({ entry });
+    const win = page.win as Page & { HTMLElement: typeof HTMLElement; __roots?: ShadowRoot[] };
+    // Nothing outside the element reaches a closed root; the page's own window records what the element is given.
+    const attach = win.HTMLElement.prototype.attachInternals;
+    win.__roots = [];
+    win.HTMLElement.prototype.attachInternals = function (this: HTMLElement) {
+      const internals = attach.call(this);
+      if (internals.shadowRoot) win.__roots!.push(internals.shadowRoot);
+      return internals;
+    };
+    await page.write(closed(entry));
+    await page.close();
+    const host = page.doc.querySelector("ek-closed")!;
+    expect(host.shadowRoot).toBeNull();
+    // The host wakes on load: no event is needed, and the bootstrap holds no listener for what is inside.
+    await until(() => page.registry.has(host) === false && win.__roots!.length > 0, "adopted");
+    const h3 = win.__roots![0].querySelector("h3")!;
+    expect(h3.hasAttribute("data-server")).toBe(true);
+    // A host inside the root is read by the element that owns it, and wakes on load, as the host around it.
+    await until(() => win.__loaded?.includes("ek-hello") ?? false, "the host inside the closed root woke");
+    h3.click();
+    expect(win.__log).toEqual(["closed"]);
+    win.__state.files = ["todo.md"];
+    await wait();
+    expect(h3.textContent).toBe("todo.md");
     win.__state.files = ["notes.md", "todo.md"];
   });
 
