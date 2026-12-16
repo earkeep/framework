@@ -376,7 +376,12 @@ function globalPart(part: AttrLike, ctx: Ctx): void {
     ctx.wakeLoad = true;
     return;
   }
-  const script: GlobalScript = { n, ...(where === "window" ? { w: 1 } : {}), ...(prevent ? { e: 1 } : {}) };
+  const script: GlobalScript = {
+    n,
+    ...(where === "window" ? { w: 1 } : {}),
+    ...(prevent ? { e: 1 } : {}),
+    ...(part.mods.includes("capture") ? { c: 1 } : {}),
+  };
   // The same listener in each item of a repeat is one entry.
   if (!ctx.globals.some((one) => JSON.stringify(one) === JSON.stringify(script))) ctx.globals.push(script);
 }

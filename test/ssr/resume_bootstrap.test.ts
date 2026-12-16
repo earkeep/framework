@@ -26,10 +26,11 @@ describe("the bootstrap", () => {
 
   it("SSR-30: it listens passively for the build's own events no template binds with .prevent, and not passively for the ten and the rest", () => {
     const listeners: [string, boolean][] = [];
-    const bubbling: string[] = [];
-    const listen = (type: string, _: unknown, options?: { capture: number; passive: boolean }) => {
-      // The window's own bubble listener (no options) is what confirms an event reached it: the stop of an awake listener is seen there.
-      if (!options) return void bubbling.push(type);
+    const bubbling: [string, boolean][] = [];
+    const listen = (type: string, _: unknown, options: { capture?: number; passive: boolean }) => {
+      // The bubble listener (on the window, and on the document for an event dispatched at it) is what confirms an event reached it: the stop of an
+      // awake listener is seen there. It is passive as the capture one is, or it could not prevent.
+      if (!options.capture) return void bubbling.push([type, options.passive]);
       expect(options.capture).toBe(1);
       listeners.push([type, options.passive]);
     };
@@ -40,6 +41,7 @@ describe("the bootstrap", () => {
     }
     const run = (source: string) => {
       listeners.length = 0;
+      bubbling.length = 0;
       new Function("document", "MutationObserver", "self", source)(document, Observer, { addEventListener: listen });
       return Object.fromEntries(listeners);
     };
@@ -51,8 +53,11 @@ describe("the bootstrap", () => {
     run(bootstrap(ENTRY, ["dblclick"], []));
     expect(listeners.filter(([type]) => type === "dblclick")).toHaveLength(2);
     expect(listeners.filter(([type]) => type === "click")).toHaveLength(2);
-    expect(bubbling).toContain("dblclick");
-    expect(bubbling).toContain("click");
+    expect(bubbling.filter(([type]) => type === "dblclick")).toHaveLength(2);
+    expect(bubbling.filter(([type]) => type === "click")).toEqual([
+      ["click", false],
+      ["click", false],
+    ]);
     expect(bootstrap(ENTRY, ["wheel", "pick"], ["pick"])).toContain('B="pick".split(" ")');
     expect(defineTables({ v: 1, tags: [], events: ["a", "b"] }).blocking).toEqual(["a", "b"]);
     expect(defineTables({ v: 1, tags: [], events: ["a", "b"], blocking: ["b"] }).blocking).toEqual(["b"]);

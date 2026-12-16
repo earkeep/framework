@@ -206,6 +206,114 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
+  // Listeners that are not the bubble phase of a bubbling event: a capture listener, a prevent in the bubble phase, a pair for the order of events.
+  "ek-capdoc": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:scroll.capture=${() => log("cap scroll")}>x</p>`;
+      }
+    },
+  "ek-capclick": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click.capture.prevent=${() => log("cap click")}>x</p>`;
+      }
+    },
+  "ek-preventclick": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click.prevent=${() => log("prevent click")}>x</p>`;
+      }
+    },
+  "ek-ord-a": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${(e: Event) => log(`a${(e as Event & { n?: number }).n}`)}>a</p>`;
+      }
+    },
+  "ek-ord-b": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${(e: Event) => log(`b${(e as Event & { n?: number }).n}`)}>b</p>`;
+      }
+    },
+  // A host inside a host, both with a listener of the document: a client render attaches the outer one first.
+  "ek-nest-out": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @document:click=${() => log("outer")}><ek-nest-in></ek-nest-in></div>`;
+      }
+    },
+  "ek-nest-shadow": () =>
+    class extends UIElement {
+      static shadow = true;
+      render() {
+        return html`<div @document:click=${() => log("outer")}><ek-nest-in></ek-nest-in></div>`;
+      }
+    },
+  "ek-nest-in": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${() => log("inner")}>x</p>`;
+      }
+    },
+  // An awake ancestor that stops the click, around a host that sleeps.
+  "ek-wrap": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @click.stop=${() => log("wrap")}><ek-leaf></ek-leaf></div>`;
+      }
+    },
+  "ek-leaf": () =>
+    class extends UIElement {
+      render() {
+        return html`<button @click=${() => log("leaf")}>Leaf</button>`;
+      }
+    },
+  // A handler that dispatches the very event it was given at another node.
+  "ek-redispatch": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${(e: Event) => {
+          document.getElementById("t")!.dispatchEvent(e);
+        }}>x</p>`;
+      }
+    },
+  // A key trap: stops the event, and every other listener of it, in the window's capture phase.
+  "ek-trap": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @window:keyup.capture=${(e: Event) => {
+          e.stopImmediatePropagation();
+          log("trap");
+        }}>x</p>`;
+      }
+    },
+  "ek-stopdoc": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${(e: Event) => {
+          e.stopPropagation();
+          log("stopdoc");
+        }}>x</p>`;
+      }
+    },
+  "ek-imm": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:keyup=${(e: Event) => {
+          e.stopImmediatePropagation();
+          log("imm");
+        }}>x</p>`;
+      }
+    },
+  "ek-two": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:keydown=${() => log("doc key")} @window:keydown.prevent=${() => log("win key")}>x</p>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

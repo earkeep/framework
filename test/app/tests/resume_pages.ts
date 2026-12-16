@@ -53,6 +53,21 @@ export const tables = defineTables({
     "ek-scroll-doc",
     "ek-scroll-win",
     "ek-menu",
+    "ek-capdoc",
+    "ek-capclick",
+    "ek-preventclick",
+    "ek-ord-a",
+    "ek-ord-b",
+    "ek-nest-out",
+    "ek-nest-in",
+    "ek-wrap",
+    "ek-leaf",
+    "ek-redispatch",
+    "ek-nest-shadow",
+    "ek-trap",
+    "ek-stopdoc",
+    "ek-imm",
+    "ek-two",
   ],
 });
 
@@ -281,3 +296,36 @@ export const scrollWin = () => global("ek-scroll-win", 41, "<p>x</p>", "p", [{ n
 /** A host whose element never takes over its drawing: the wake gives up on it and it has no listener to call. */
 export const inertGlobal = () => global("ek-inert", 9, "<p>x</p>", "p", [{ n: 0 }]);
 export const menu = () => global("ek-menu", 42, "<div>Menu</div>", "div", [{ n: 0 }], [{ k: 3, a: [0], n: 0 }]);
+
+/** A capture listener of the document (`c`), one with a `.prevent` in the capture phase, and one with it in the bubble phase. */
+export const capdoc = () => global("ek-capdoc", 43, "<p>x</p>", "p", [{ n: 16, c: 1 }]);
+export const capclick = () => global("ek-capclick", 44, "<p>x</p>", "p", [{ n: 0, c: 1, e: 1 }]);
+export const preventclick = () => global("ek-preventclick", 45, "<p>x</p>", "p", [{ n: 0, e: 1 }]);
+export const ordA = () => global("ek-ord-a", 46, "<p>a</p>", "p", [{ n: 0 }]);
+export const ordB = () => global("ek-ord-b", 47, "<p>b</p>", "p", [{ n: 0 }]);
+/** An outer host with a listener of the document, around an inner one that has one too: in the light DOM, and in a shadow root. */
+const inner = () => global("ek-nest-in", 49, "<p>x</p>", "p", [{ n: 0 }]);
+export const nestedLight = () => global("ek-nest-out", 48, `<div>${inner()}</div>`, "div,ek-nest-in", [{ n: 0 }]);
+export const nestedShadow = () =>
+  `<ek-nest-shadow><template shadowrootmode="open"><div>${inner()}</div></template>${script({
+    v: 7,
+    c: 53,
+    s: fnv1a("div,ek-nest-in"),
+    p: [],
+    d: [{ n: 0 }],
+  })}</ek-nest-shadow>`;
+/** An awake-to-be ancestor with a `.stop` on its div, around a leaf host with a click handler. */
+export const wrap = () =>
+  `<ek-wrap><div><ek-leaf><button>Leaf</button>${script({ v: 7, c: 51, s: fnv1a("button"), p: [{ k: 3, a: [0], n: 0 }] })}</ek-leaf></div>${script(
+    {
+      v: 7,
+      c: 50,
+      s: fnv1a("div,ek-leaf"),
+      p: [{ k: 3, a: [0], n: 0, e: 2 }],
+    },
+  )}</ek-wrap>`;
+export const redispatching = () => global("ek-redispatch", 52, "<p>x</p>", "p", [{ n: 0 }]);
+export const trap = () => global("ek-trap", 54, "<p>x</p>", "p", [{ n: 5, w: 1, c: 1 }]);
+export const stopdoc = () => global("ek-stopdoc", 55, "<p>x</p>", "p", [{ n: 0 }]);
+export const imm = () => global("ek-imm", 56, "<p>x</p>", "p", [{ n: 5 }]);
+export const two = () => global("ek-two", 57, "<p>x</p>", "p", [{ n: 4 }, { n: 4, w: 1, e: 1 }]);

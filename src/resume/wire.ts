@@ -136,6 +136,8 @@ export interface GlobalScript {
   w?: number;
   /** What the bootstrap does before any code loads: 1 prevents the default of the visitor's own event. */
   e?: number;
+  /** 1 when the listener is a capture one (`.capture`): it hears an event that does not bubble, and decides at capture whether it runs and prevents. */
+  c?: number;
 }
 
 const KEYS = new Set("vcsupkanglefrmwyqitbod");

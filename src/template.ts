@@ -523,6 +523,8 @@ class AttrPart implements Observer {
   private routed = false;
   /** Takes the part out of its host's list of global listeners (what a wake of a resumed page calls directly). */
   private announced: (() => void) | null = null;
+  /** When the handler was first set: an event that was dispatched before it was not heard by it, and a replay is for the listeners that were not there. */
+  private attached = 0;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
   readonly el: Element;
@@ -653,6 +655,7 @@ class AttrPart implements Observer {
       }
       case "event":
         this.handler = value;
+        if (value && !this.attached) this.attached = performance.now();
         if (this.options.delegate && DELEGATED.has(this.key) && !this.ownListener) {
           if (!this.listener && value) {
             this.listener = dispatchDelegated;
@@ -746,8 +749,15 @@ class AttrPart implements Observer {
     const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
     // A handler that went null leaves the listener inert: the modifiers do nothing either.
     if (!h) return;
-    // A replay for the element handlers of the hosts a wake woke: a listener of the document or the window heard the original, or is called directly.
-    if (this.kind === "global" && (e as { [REPLAY]?: true })[REPLAY]) return;
+    // A replay for the element handlers of the hosts a wake woke, marked with when the original was dispatched: a listener of the document or the
+    // window heard the original, or is called directly, and an element's that was there then heard it too.
+    const original = (e as { [REPLAY]?: number })[REPLAY];
+    if (original !== undefined && (this.kind === "global" || this.attached < original)) {
+      // Its handler heard the original, but the stop of its modifier is the dispatch again's too, which is not to reach what the original did not.
+      if (this.kind !== "global" && this.mods.includes("stop") && !(this.mods.includes("self") && e.target !== e.currentTarget))
+        e.stopPropagation();
+      return;
+    }
     if (this.mods.includes("self") && e.target !== e.currentTarget) return;
     if (this.mods.includes("prevent")) e.preventDefault();
     if (this.mods.includes("stop")) e.stopPropagation();

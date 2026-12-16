@@ -6,6 +6,19 @@
 import { describe, it, expect, afterEach } from "vitest";
 import {
   both,
+  capclick,
+  capdoc,
+  nestedLight,
+  nestedShadow,
+  ordA,
+  ordB,
+  preventclick,
+  redispatching,
+  trap,
+  stopdoc,
+  imm,
+  two,
+  wrap,
   dropdown,
   dropdownKeyup,
   EVENTS_OF_BUILD,
@@ -269,5 +282,168 @@ describe.skipIf(!inBrowser)("a host with a listener of the document or the windo
     page.doc.body.dispatchEvent(click());
     await until(() => (win.__log?.length ?? 0) >= 3, "the menu's handler ran");
     expect(win.__log!.at(-1)).toBe("outside click true body phase=3 inside=false");
+  });
+
+  it("a non-bubbling event reaches the capture listeners of the document and the window, and the bubble ones only when it is dispatched at them", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(`<div id="t"></div>` + scrollDoc() + scrollWin() + capdoc());
+    await page.close();
+    const win = page.win as Page;
+    // A scroll of a <div> does not bubble: the document's capture listener hears it, no bubble listener does (and those hosts are not woken).
+    page.doc.getElementById("t")!.dispatchEvent(new Event("scroll"));
+    await until(() => (win.__log?.length ?? 0) >= 1, "the capture listener ran");
+    await wait(150);
+    expect(win.__log).toEqual(["cap scroll"]);
+    expect(win.__loaded).toEqual(["ek-capdoc"]);
+    // Dispatched at the document, it is at its target: the document's bubble listener hears it, the window's does not.
+    page.doc.dispatchEvent(new Event("scroll"));
+    await until(() => win.__log!.includes("doc scroll"), "the document's listener ran");
+    await wait(150);
+    expect(win.__log!.filter((one) => one !== "cap scroll")).toEqual(["doc scroll"]);
+    expect(win.__loaded).not.toContain("ek-scroll-win");
+  });
+
+  it("an event an awake listener stopped in the bubble phase still ran the capture listeners, and applies no .prevent of a bubble listener it never reached", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(`<button id="b">x</button>` + capclick() + preventclick());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.addEventListener("click", (e) => e.stopPropagation());
+    // The capture listener's own .prevent is applied at once; the bubble listener is not reached, so it is neither woken nor applied.
+    expect(page.doc.getElementById("b")!.dispatchEvent(click())).toBe(false);
+    await until(() => (win.__log?.length ?? 0) >= 1, "the capture listener ran");
+    await wait(150);
+    expect(win.__log).toEqual(["cap click"]);
+    expect(win.__loaded).toEqual(["ek-capclick"]);
+    const only = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await only.write(`<button id="b">x</button>` + preventclick());
+    await only.close();
+    only.doc.body.addEventListener("click", (e) => e.stopPropagation());
+    expect(only.doc.getElementById("b")!.dispatchEvent(click())).toBe(true);
+    await wait(200);
+    expect((only.win as Page).__loaded).toBeUndefined();
+  });
+
+  it("a .stop of a sleeping element keeps the bubble listeners of the document from running and from preventing, but not the capture ones, which run first", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(stopper() + capclick() + preventclick());
+    await page.close();
+    const win = page.win as Page;
+    expect(page.doc.querySelector("button")!.dispatchEvent(click())).toBe(false);
+    await until(() => (win.__log?.length ?? 0) >= 2, "the handlers ran");
+    await wait(150);
+    expect(win.__log).toEqual(["cap click", "stop"]);
+    expect(win.__loaded).not.toContain("ek-preventclick");
+    const bubble = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await bubble.write(stopper() + preventclick());
+    await bubble.close();
+    expect(bubble.doc.querySelector("button")!.dispatchEvent(click())).toBe(true);
+    await wait(200);
+    expect((bubble.win as Page).__log).toEqual(["stop"]);
+  });
+
+  it("a later event does not overtake an earlier one for the same handler, when the host before it in the queue is slow", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(ordA() + ordB());
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number> };
+    win.__delay = { "ek-ord-a": 300 };
+    const numbered = (n: number) => Object.assign(click(), { n });
+    page.doc.body.dispatchEvent(numbered(1));
+    await wait(150);
+    page.doc.body.dispatchEvent(numbered(2));
+    await until(() => (win.__log?.length ?? 0) >= 4, "every handler ran");
+    expect(win.__log!.filter((one) => one.startsWith("a"))).toEqual(["a1", "a2"]);
+    expect(win.__log!.filter((one) => one.startsWith("b"))).toEqual(["b1", "b2"]);
+  });
+
+  it("hosts inside hosts are called outer first, as a client render attaches them, in the light DOM and in a shadow root", async () => {
+    for (const markup of [nestedLight(), nestedShadow()]) {
+      const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+      await page.write(markup);
+      await page.close();
+      const win = page.win as Page;
+      page.doc.body.dispatchEvent(click());
+      await until(() => (win.__log?.length ?? 0) >= 2, "both ran");
+      await wait(100);
+      expect(win.__log).toEqual(["outer", "inner"]);
+    }
+  });
+
+  it("an awake ancestor's listener, which heard the click itself, is not run again by the replay for a host that slept", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(wrap());
+    await page.close();
+    const win = page.win as Page;
+    // The first click is on the ancestor's own div: it wakes it, and its .stop is held at once.
+    let reached = 0;
+    page.win.addEventListener("click", () => reached++);
+    page.doc.querySelector("div")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the ancestor's handler ran");
+    // Now the ancestor is awake and stops the click on its way up; the leaf host slept through it.
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 3, "the leaf's handler ran");
+    await wait(150);
+    expect(win.__log).toEqual(["wrap", "wrap", "leaf"]);
+    // The ancestor's .stop is the replay's too: nothing above the document heard either click, the original or the dispatch again.
+    expect(reached).toBe(0);
+  });
+
+  it("a handler that dispatches the very event it was given leaves its nested listeners the event as it really is", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(`<div id="t"></div>` + redispatching());
+    await page.close();
+    const win = page.win as Page & { __nested?: string[] };
+    win.__nested = [];
+    page.doc.body.addEventListener("click", (e) => {
+      const target = e.target as Element;
+      win.__nested!.push(
+        `${target.id} ${e.currentTarget === page.doc.body} ${e.eventPhase} ${e.composedPath().includes(page.doc.getElementById("t")!)}`,
+      );
+      // A stop in the nested dispatch is a real one: it keeps the event from the window in that dispatch.
+      if (target.id === "t") e.stopPropagation();
+    });
+    page.win.addEventListener("click", () => win.__nested!.push("window"));
+    page.doc.body.dispatchEvent(click());
+    await until(() => win.__nested!.length >= 3, "the nested dispatch ran");
+    await wait(100);
+    // The first is the visitor's own click, at the body; the second is the handler's, at the div, as it really went.
+    expect(win.__nested).toEqual([" true 2 false", "window", "t true 3 true"]);
+  });
+
+  it("a stopImmediatePropagation in a global listener ends the event for the other hosts' listeners too (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(trap() + second());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, composed: true }));
+    await until(() => (win.__log?.length ?? 0) >= 1, "the trap ran");
+    await wait(150);
+    expect(win.__log).toEqual(["trap"]);
+  });
+
+  it("a stop in a listener ends the targets after its own, not the other hosts' listeners on the same target; an immediate stop ends them (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(stopdoc() + second());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 2, "both ran");
+    expect(win.__log).toEqual(["stopdoc", "second click"]);
+    const immediate = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await immediate.write(imm() + second());
+    await immediate.close();
+    immediate.doc.body.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, composed: true }));
+    await until(() => ((immediate.win as Page).__log?.length ?? 0) >= 1, "the first ran");
+    await wait(150);
+    expect((immediate.win as Page).__log).toEqual(["imm"]);
+  });
+
+  it("every matching listener of a host applies its .prevent, not only the first (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(two());
+    await page.close();
+    const key = new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true, composed: true });
+    expect(page.doc.body.dispatchEvent(key)).toBe(false);
   });
 });

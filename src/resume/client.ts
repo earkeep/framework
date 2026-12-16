@@ -39,8 +39,9 @@ export interface GlobalListener {
 /** The global listeners each host has attached now, in the order they were attached. */
 export const globalListeners = new WeakMap<object, Set<GlobalListener>>();
 
-/** Marks an event the runtime dispatched again at its target for the element handlers of the hosts it woke: the global listeners of the page
- * leave it be, since the original event reached the awake ones and the woken ones are called directly. */
+/** Marks an event the runtime dispatched again at its target for the element handlers of the hosts it woke, with the time the bootstrap heard the
+ * original (the clock of `performance.now()`): the global listeners of the page leave it be, since the original reached the awake ones and the woken
+ * ones are called directly, and so do the listeners of an element that were attached before that time, which heard the original. */
 export const REPLAY = Symbol.for("earkeep.replay");
 
 /** What runs when a host with a closed shadow root has taken over its drawing: the hosts inside the root, which no bootstrap saw, are read and woken. */

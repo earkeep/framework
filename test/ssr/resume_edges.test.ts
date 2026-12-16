@@ -600,18 +600,18 @@ describe("bindings", () => {
     expect(mixed.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keyup") }]);
   });
 
-  it("a global .prevent is e 1 and sleeps when the build lists the event as blocking; .self, .capture and .passive alone sleep too (BLD-18)", async () => {
+  it("a global .prevent is e 1 and sleeps when the build lists the event as blocking; .self, .capture and .passive alone sleep too, a capture one says so with c (BLD-18)", async () => {
     const wheel = await edge(() => html`<p @window:wheel.prevent=${() => {}}>x</p>`, { events: ["wheel"] });
     asleep(wheel);
     expect(wheel.scripts[0].d).toEqual([{ n: EVENTS.length, w: 1, e: 1 }]);
     const key = await edge(() => html`<p @document:keydown.prevent.capture=${() => {}}>x</p>`);
     asleep(key);
-    expect(key.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keydown"), e: 1 }]);
+    expect(key.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keydown"), e: 1, c: 1 }]);
     const others = await edge(
       () => html`<p @document:click.self=${() => {}} @document:keyup.capture=${() => {}} @window:keydown.passive=${() => {}}>x</p>`,
     );
     asleep(others);
-    expect(others.scripts[0].d).toEqual([{ n: click }, { n: EVENTS.indexOf("keyup") }, { n: EVENTS.indexOf("keydown"), w: 1 }]);
+    expect(others.scripts[0].d).toEqual([{ n: click }, { n: EVENTS.indexOf("keyup"), c: 1 }, { n: EVENTS.indexOf("keydown"), w: 1 }]);
   });
 
   it("every modifier of an event the bootstrap hears keeps the host asleep, and .prevent is the only one the script says (BLD-18)", async () => {

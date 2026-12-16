@@ -10,7 +10,9 @@
  * A host's `@document:` and `@window:` listeners are not on the event's path, and a dispatch again would run every other listener of the page
  * a second time: the hosts the bootstrap says slept through such an event (`globals`) are woken too, and each has only the listeners of the
  * event called, directly, with the original event: the capture ones before the element handlers, the others after them, the window's last, as a client render
- * runs them. The dispatch again is marked, so that no listener of the document or window runs for it (`REPLAY`).
+ * runs them, and a bubble one only if the event got there on the way up (`event.r`, which the bootstrap sets). The dispatch again is marked with when the
+ * bootstrap heard the original (`REPLAY`): no listener of the document or window runs for it, and no listener of an element that was there by then.
+ * An event is called for after a task has passed, when its dispatch is over; one with no element to dispatch at is called for each host as it renders.
  *
  * A host that does not wait for an event says so with a `wake` attribute (SSR-34): `load` wakes it as the runtime loads
  * (the runtime is a module script then), `idle` when the browser is idle, `visible` when it first scrolls into view;
@@ -89,57 +91,139 @@ interface Item {
   dropped?: true;
 }
 
+/** Where the event was stopped, for the calls of one event: the step it was in (0 the window's capture, 1 the document's, 2 the elements, 3 the document's
+ * bubble, 4 the window's), since the others of that step still run, and whether it was an immediate stop, which ends the rest of the calls. The event's own stop
+ * is over with its dispatch. */
+interface Stop {
+  at: number;
+  immediate: boolean;
+}
+
+const ELEMENTS = 2;
+/** Where the event got to on its way up, as the bootstrap's listeners of the bubble phase saw it (`r`: 1 the document, 2 the window). An event the bootstrap
+ * never heard (a page without it) has no such record, and is taken to have got everywhere. */
+const arrival = (event: Event) => {
+  const { k, r = 0 } = event as { k?: number; r?: number };
+  return k === undefined ? { document: true, window: true } : { document: !!(r & 1), window: !!(r & 2) };
+};
+
+/** The hosts in the order a client render attaches their listeners: shadow-including tree order, an outer host before the ones inside it (a host's shadow
+ * tree before its light children). Only two or more are put in order, and only the hosts that are connected, which are all in the document's tree. */
+function inTreeOrder(hosts: Element[]): Element[] {
+  if (hosts.length < 2) return hosts;
+  const rank = new Map<Node, number>();
+  const visit = (node: Node) => {
+    rank.set(node, rank.size);
+    if (node instanceof Element && node.shadowRoot) visit(node.shadowRoot);
+    node.childNodes.forEach(visit);
+  };
+  visit(document);
+  return [...hosts].sort((a, b) => rank.get(a)! - rank.get(b)!);
+}
+
 async function replay({ event, path, globals, element }: Item) {
-  const wanted = globals.filter((host) => host.isConnected);
-  const settled = await settle(event, element ? path : [], wanted);
-  callGlobals(event, path, wanted, "capture");
-  // A capture listener that stopped the event kept it from the elements, as in a client render.
-  const reached = element && !event.cancelBubble ? await redispatch(event, path, settled) : { document: !element, window: !element };
-  callGlobals(event, path, wanted, "bubble", reached);
+  const wanted = inTreeOrder(globals.filter((host) => host.isConnected));
+  const arrived = arrival(event);
+  const state: Stop = { at: Infinity, immediate: false };
+  if (!element) {
+    // Nothing for the elements to do: each host is called as soon as it has rendered, so that an event of its own that comes after cannot overtake this one
+    // (it is the host's own listener then) because another host is slow.
+    await Promise.all(
+      wanted.map(async (host) => {
+        await ready(host);
+        callGlobals(event, path, [host], "capture", state);
+        callGlobals(event, path, [host], "bubble", state, arrived);
+      }),
+    );
+    return;
+  }
+  const settled = await settle(event, path, wanted);
+  callGlobals(event, path, wanted, "capture", state);
+  // A capture listener that stopped the event kept it from the elements, as in a client render. What the original did not reach (an awake element's
+  // stop, a non-bubbling event) is not reached by the listeners of the bubble phase either.
+  const none = { document: false, window: false };
+  const via = state.at < ELEMENTS ? none : await redispatch(event, path, settled);
+  callGlobals(event, path, wanted, "bubble", state, {
+    document: arrived.document && via.document,
+    window: arrived.window && via.window,
+  });
 }
 
 /** Calls the listeners of `hosts` for `event` that are on the document or the window and in `phase`, in the order a client render runs them: the window's
  * capture first and its bubble last. Each is called with the original event, which reads as it did in its dispatch (`as`). A listener that stops the
- * event ends it for the next target, and for the elements when it was a capture. */
+ * event ends it for the next target, and for the elements when it was a capture. A listener of the bubble phase is called when the event reached its target
+ * on the way up (`reached`). */
 function callGlobals(
   event: Event,
   path: EventTarget[],
   hosts: Element[],
   phase: "capture" | "bubble",
+  state: Stop,
   reached: { document: boolean; window: boolean } = { document: true, window: true },
 ) {
   const order = phase === "capture" ? (["window", "document"] as const) : (["document", "window"] as const);
-  for (const where of order) {
+  order.forEach((where, i) => {
     const current = where === "window" ? window : document;
-    // The dispatch again may have been stopped on its way up (an element's handler, or a `.stop`): what it did not reach is not called.
-    if (!path.includes(current) || event.cancelBubble || (phase === "bubble" && !reached[where])) continue;
+    const step = phase === "capture" ? i : ELEMENTS + 1 + i;
+    // What the dispatch again did not reach, or a stop at an earlier step on the way, is not called.
+    if (!path.includes(current) || state.at < step || (phase === "bubble" && !reached[where])) return;
     for (const host of hosts) {
       for (const listener of [...(globalListeners.get(host) ?? [])]) {
+        if (state.immediate) return;
         if (listener.where === where && listener.type === event.type && listener.capture === (phase === "capture"))
-          as(event, path, current, phase, () => listener.call(event), host);
+          as(event, path, current, phase, () => listener.call(event), host, state, step);
       }
     }
-  }
+  });
 }
 
 /** Runs `call` with the event reading as it did while it was dispatched: `target`, `currentTarget`, `eventPhase` and `composedPath()` are cleared
  * once a dispatch is over (`target` and the path stay until the event ends only where no shadow tree is involved). They are put as they were
- * for the call alone, on the event itself, and taken off again. */
-function as(event: Event, path: EventTarget[], current: EventTarget, phase: "capture" | "bubble", call: () => void, host: Element) {
+ * for the call alone, on the event itself, and taken off again. A handler that dispatches the event again (it may, the dispatch being over) finds it
+ * as it really goes in that dispatch. */
+function as(
+  event: Event,
+  path: EventTarget[],
+  current: EventTarget,
+  phase: "capture" | "bubble",
+  call: () => void,
+  host: Element,
+  state: Stop,
+  step: number,
+) {
   const target = path.find((node) => !(node instanceof Node) || !(node.getRootNode() instanceof ShadowRoot))!;
   const values: Record<string, unknown> = {
     target,
     currentTarget: current,
     eventPhase: phase === "capture" ? 1 : target === current ? 2 : 3,
-    composedPath: () => [...path],
   };
-  for (const [name, value] of Object.entries(values)) Object.defineProperty(event, name, { configurable: true, value });
+  // A phase of 0 is an event that is not being dispatched: any other is a dispatch of this very event, whose own values are the ones to read.
+  const real = (name: string) => Reflect.get(Event.prototype, name, event);
+  const dispatching = () => real("eventPhase") !== 0;
+  for (const [name, value] of Object.entries(values))
+    Object.defineProperty(event, name, { configurable: true, get: () => (dispatching() ? real(name) : value) });
+  Object.defineProperty(event, "composedPath", {
+    configurable: true,
+    value: () => (dispatching() ? Event.prototype.composedPath.call(event) : [...path]),
+  });
+  // The dispatch is over, so a stop is the call's own (`state`); in a dispatch of this very event it is that dispatch's too.
+  for (const name of ["stopPropagation", "stopImmediatePropagation"] as const) {
+    Object.defineProperty(event, name, {
+      configurable: true,
+      value: () => {
+        state.at = Math.min(state.at, step);
+        state.immediate ||= name === "stopImmediatePropagation";
+        Event.prototype[name].call(event);
+      },
+    });
+  }
   try {
     call();
   } catch (error) {
     reportError(error, host);
   } finally {
-    for (const name of Object.keys(values)) delete (event as unknown as Record<string, unknown>)[name];
+    for (const name of [...Object.keys(values), "composedPath", "stopPropagation", "stopImmediatePropagation"])
+      delete (event as unknown as Record<string, unknown>)[name];
   }
 }
 
@@ -184,7 +268,10 @@ async function redispatch(
   if (!(target instanceof Node) || !target.isConnected || hidden) return reached;
   // An event of the same type and with the same properties, which is not the event itself: that one is over.
   const again = new (event.constructor as new (type: string, init: Event) => Event)(event.type, event);
-  (again as { [REPLAY]?: true })[REPLAY] = true;
+  // Marked with when the bootstrap heard the original (the clock of the page's own listeners): an element's listener that was there then heard it, and does not take the replay for another.
+  (again as { [REPLAY]?: number })[REPLAY] = (event as { k?: number }).k ?? event.timeStamp;
+  // The bootstrap hears the dispatch again as it hears any event, and must not take it for another (`k` stops its capture listener, `v` its bubble one).
+  Object.assign(again, { k: (event as { k?: number }).k ?? 1, v: 1 });
   reached.document = reached.window = false;
   // A stop in the template's own walk at the document (a `.stop`, a handler's) keeps the document's listeners of the template from it, as it does in a client render.
   const markDocument = () => void (reached.document = !again.cancelBubble);
@@ -222,6 +309,21 @@ function control(target: Node) {
   };
 }
 
+/** Resolves once the event's dispatch is over. A visitor's own event runs the microtasks between its listeners, so a wake may be asked for while the bootstrap's
+ * listener of the bubble phase has yet to hear the event: a task is waited for (a message, which a page's timers do not stand in for) until it has. */
+async function dispatched(event: Event): Promise<void> {
+  while (Reflect.get(Event.prototype, "eventPhase", event) !== 0) {
+    await new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        resolve();
+      };
+      channel.port2.postMessage(0);
+    });
+  }
+}
+
 let turn: Promise<void> = Promise.resolve();
 
 /** The events that come in bursts: one that waits for its turn with nothing but global listeners to call is left out when the next one, of its type,
@@ -235,10 +337,17 @@ let waiting: Item[] = [];
 /**
  * Called by the bootstrap with an event that reached sleeping hosts, and the path it took (empty once it has been dispatched). `globals`
  * are the hosts with a listener on the document or the window that the event reached, and `element` is whether a host on the path
- * slept (it is when left out: the event is dispatched again at its target).
+ * slept (it is when left out: the event is dispatched again at its target). The bootstrap may call it more than once for an event, once its capture
+ * phase and again on its way up: what comes while the event waits for its turn joins it, and its turn is not before the dispatch is over.
  */
 export function wake(event: Event, path: EventTarget[], globals: Element[] = [], element = true): Promise<void> {
-  const item: Item = { event, path, globals, element };
+  const joined = waiting.find((one) => one.event === event);
+  if (joined) {
+    for (const host of globals) if (!joined.globals.includes(host)) joined.globals.push(host);
+    joined.element ||= element;
+    return turn;
+  }
+  const item: Item = { event, path, globals: [...globals], element };
   // Only the event just before it in the queue is left out: one with something else between keeps its place in the order.
   const queued = waiting.at(-1);
   if (queued && !element && !queued.element && CONTINUOUS.has(event.type) && queued.event.type === event.type) {
@@ -247,7 +356,9 @@ export function wake(event: Event, path: EventTarget[], globals: Element[] = [],
   }
   waiting.push(item);
   return (turn = turn
-    .then(() => {
+    .then(async () => {
+      // What the bootstrap saw of the event on its way up is all there is to know once its dispatch is over.
+      await dispatched(event);
       waiting = waiting.filter((one) => one !== item);
       return item.dropped ? undefined : replay(item);
     })

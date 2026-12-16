@@ -16,6 +16,7 @@ import {
   resumeFailed,
   resumeLeaving,
 } from "../../../src/resume/client.ts";
+import { REPLAY } from "../../../src/resume/client.ts";
 import { wake, wakeSleepers } from "../../../src/resume/runtime.ts";
 import { tables } from "./resume_pages.ts";
 import { settle } from "./helpers.ts";
@@ -450,5 +451,101 @@ describe("a replayed event (SSR-28)", () => {
     await wake(bad, [button, host]);
     await wake(click(), [button, host]);
     expect(heard).toBe(1);
+  });
+
+  it("waits for the dispatch it was asked for in to be over, and joins a second call for the same event (SSR-26)", async () => {
+    const tag = `ek-replay-${n++}`;
+    let host!: Element;
+    const load = vi.fn(async () => resumeAwake(host));
+    configureResume({ tables, load });
+    const made = sleeping(tag);
+    host = made.host;
+    const button = made.button;
+    const seen: string[] = [];
+    const event = click();
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    // The bootstrap's listener at capture asks for a wake, and its listener on the way up asks again for the same event: the visitor's own event runs
+    // the microtasks between them.
+    document.addEventListener(
+      "click",
+      () => {
+        first = wake(event, [button, host], [], true);
+        seen.push("asked");
+      },
+      { once: true },
+    );
+    window.addEventListener(
+      "click",
+      () => {
+        second = wake(event, [button, host], [host], false);
+        seen.push("asked again");
+      },
+      { once: true },
+    );
+    button.dispatchEvent(event);
+    await Promise.resolve();
+    await first;
+    await second;
+    expect(seen).toEqual(["asked", "asked again"]);
+    // One wake, for the one event.
+    expect(load).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren();
+  });
+
+  it("is not called for before the event's dispatch is over, even where the DOM does not report a phase of its own (SSR-26)", async () => {
+    configureResume({ tables });
+    const { host, button } = sleeping(`ek-replay-${n++}`);
+    let heard = 0;
+    button.addEventListener("click", () => heard++);
+    let phases = [2, 3];
+    const phase = vi.spyOn(Event.prototype, "eventPhase", "get").mockImplementation(() => phases.shift() ?? 0);
+    try {
+      await wake(Object.assign(click(), { k: 1, r: 3 }), [button, host]);
+    } finally {
+      phase.mockRestore();
+    }
+    expect(phases).toEqual([]);
+    expect(heard).toBeGreaterThan(0);
+  });
+
+  it("calls a woken host with no listener of the document or the window for the event, and the others (SSR-26)", async () => {
+    let host!: Element;
+    configureResume({ tables, load: async () => resumeAwake(host) });
+    const made = sleeping(`ek-replay-${n++}`);
+    host = made.host;
+    await wake(click(), [made.button, document, window], [host], false);
+    expect(registry().has(host)).toBe(false);
+  });
+
+  it("keeps the dispatch again from going past the .stop of a listener that heard the original, and not past a .stop.self that was for another target (SSR-26)", async () => {
+    const tag = `ek-replay-${n++}`;
+    customElements.define(
+      tag,
+      class extends UIElement {
+        render() {
+          return html`<div @click.stop=${() => {}}><b></b></div><i @click.stop.self=${() => {}}><u></u></i>`;
+        }
+      },
+    );
+    const host = document.createElement(tag);
+    document.body.append(host);
+    await settle();
+    let reached = 0;
+    window.addEventListener("click", () => reached++);
+    // A dispatch again for an original that these listeners heard: it was heard after they were attached.
+    const again = (target: Element) => {
+      const event = click();
+      (event as unknown as Record<symbol, number>)[REPLAY] = performance.now() + 1000;
+      target.dispatchEvent(event);
+    };
+    again(host.querySelector("b")!);
+    expect(reached).toBe(0);
+    // The .stop.self of the <i> is not for a click on what is inside it: it goes on; at the <i> itself it stops.
+    again(host.querySelector("u")!);
+    expect(reached).toBe(1);
+    again(host.querySelector("i")!);
+    expect(reached).toBe(1);
+    document.body.replaceChildren();
   });
 });
