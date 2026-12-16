@@ -54,6 +54,16 @@ export function splitModifiers(name: string, sep = "."): { name: string; mods: M
   return { name: bare, mods };
 }
 
+/** The event a listener key of a spread names (`@click.prevent`), without its `@`, and its modifiers: the template's own (TPL-27),
+ * checked as it checks them; an event name with a dot that is none is as it was. */
+export function listenerOf(key: string): { name: string; mods: readonly Modifier[] } {
+  if (new RegExp(`\\.(${MODIFIERS.join("|")})(\\.|$)`).test(key)) {
+    const split = splitModifiers(key);
+    return { name: split.name.slice(1), mods: split.mods };
+  }
+  return { name: key.slice(1), mods: [] };
+}
+
 // Scanner states. Plain numbers, so the file runs with Node's type stripping.
 const S = { Text: 0, Comment: 1, TagName: 2, Tag: 3, AfterEq: 4, Quoted: 5, Unquoted: 6, RawText: 7 } as const;
 

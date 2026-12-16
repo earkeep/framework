@@ -514,11 +514,20 @@ class AttrPart implements Observer {
   private routed = false;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
-  private el: Element;
+  readonly el: Element;
   private statics: string[];
   private options: RenderOptions;
 
-  constructor(el: Element, name: string, statics: string[], options: RenderOptions) {
+  constructor(
+    el: Element,
+    name: string,
+    statics: string[],
+    options: RenderOptions,
+    /** When a server's element is adopted: the same element in the template, as a spread's "before". */
+    private pristine?: Element,
+    /** The names the bindings before it in the same tag set. */
+    private earlier: ReadonlySet<string> = new Set(),
+  ) {
     this.el = el;
     this.statics = statics;
     this.options = options;
@@ -546,6 +555,11 @@ class AttrPart implements Observer {
       }
     } else if (name === "ref") ((this.kind = "ref"), (this.key = name));
     else ((this.kind = "attr"), (this.key = name));
+  }
+
+  /** The attribute or property a binding sets, which a spread after it in the tag may find already set. */
+  get attributeName(): string | null {
+    return this.kind === "attr" || this.kind === "bool" || this.kind === "prop" ? this.key : null;
   }
 
   /** Set from values[offset], or values[offset..offset+count) for an interpolated attribute. */
@@ -604,12 +618,13 @@ class AttrPart implements Observer {
       }
       case "spread":
         // The names the key lists, after "...", are bindings later in the tag, which win.
-        (this.spreading ??= new SpreadState(
-          this.el,
-          new Set(this.key.slice(SPREAD.length).split(" ")),
-          this.options.host,
-          (type, handler) => route(this.options, this.el, type, handler),
-        )).set(value);
+        if (!this.spreading) {
+          this.spreading = new SpreadState(this.el, new Set(this.key.slice(SPREAD.length).split(" ")), this.options.host, (type, handler) =>
+            route(this.options, this.el, type, handler),
+          );
+          if (this.pristine) this.spreading.adopt(this.pristine, this.earlier);
+        }
+        this.spreading.set(value);
         return;
       case "bool": {
         const on = !!value;
@@ -848,7 +863,7 @@ class TemplateInstance {
   }
 
   /** Create parts for `list`, the live DOM nodes the template was rendered to, in walk order. */
-  bind(list: Node[]) {
+  bind(list: Node[], statics: Node[]) {
     for (const spec of this.prepared.specs) {
       const node = list[spec.index];
       if (spec.type === "child") {
@@ -856,7 +871,11 @@ class TemplateInstance {
         // The walker visits a part's end marker right after its start marker.
         else this.parts.push(new ChildPart(node as Comment, list[spec.index + 1] as Comment, this.options));
       } else {
-        this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options));
+        // The element as the template wrote it is what a spread puts back when a key leaves: what the server wrote is no "before".
+        const earlier = new Set<string>();
+        for (const part of this.parts)
+          if (part instanceof AttrPart && part.el === node && part.attributeName) earlier.add(part.attributeName);
+        this.parts.push(new AttrPart(node as Element, spec.name, spec.statics, this.options, statics[spec.index] as Element, earlier));
       }
     }
   }
@@ -1396,8 +1415,8 @@ function hydrate(part: ChildPart, value: unknown): boolean {
   if (value instanceof TemplateResult) {
     const p = prepare(value.strings);
     const instance = new TemplateInstance(p, part.options);
-    const live = adopt(p.template.content, nodes);
-    instance.bind(live);
+    const { live, statics } = adopt(p.template.content, nodes);
+    instance.bind(live, statics);
     for (const child of instance.parts) if (child instanceof ChildPart) child.hydrating = true;
     instance.update(value.values, lazyOf(value));
     part.content = { kind: "template", instance };
@@ -1543,8 +1562,10 @@ function childGroups(nodes: Node[]): [Comment, Comment][] {
  * Match the template's nodes against live nodes, in the order the template's walker visits them.
  * Child parts in the live DOM contain rendered content, which is skipped over.
  */
-function adopt(template: DocumentFragment, live: Node[]): Node[] {
+function adopt(template: DocumentFragment, live: Node[]): { live: Node[]; statics: Node[] } {
   const out: Node[] = [];
+  // The template's own node for each one in `out` (a spread part needs its element as the template wrote it).
+  const statics: Node[] = [];
   const matchChildren = (tplNodes: Node[], liveNodes: Node[]) => {
     let li = 0;
     for (let ti = 0; ti < tplNodes.length; ti++) {
@@ -1555,6 +1576,7 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
         if (!l || l.nodeType !== 8) throw new Mismatch(`expected a marker, found ${l ? describe(l) : "nothing"}`);
         if (data === START) {
           out.push(l);
+          statics.push(t);
           // find the matching end marker in the live nodes
           let depth = 0;
           let j = li;
@@ -1567,11 +1589,13 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
           }
           if (j >= liveNodes.length) throw new Mismatch("unbalanced markers");
           out.push(liveNodes[j]);
+          statics.push(tplNodes[ti + 1]);
           ti++; // the template's end marker
           li = j + 1;
           continue;
         }
         out.push(l);
+        statics.push(t);
         li++;
         continue;
       }
@@ -1589,6 +1613,7 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
         throw new Mismatch(`expected ${describe(t)}, found ${describe(l)}`);
       }
       out.push(l);
+      statics.push(t);
       // A host the template gives content to, drawn by the server around it: that content is its children again.
       // One that has drawn already (defined first) is left as it is: the mismatch then draws the caller afresh.
       if (t.childNodes.length && (l as Element).localName.includes("-") && !roots.has(l)) putBack(l as Element);
@@ -1599,7 +1624,7 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
   };
   matchChildren([...template.childNodes], live);
 
-  return out;
+  return { live: out, statics };
 }
 
 // Refs, once their elements are where the set puts them: a callback ref can

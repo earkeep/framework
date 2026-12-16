@@ -1,4 +1,4 @@
-import { ViewElement, container, html, repeat } from "@earkeep/framework";
+import { ViewElement, container, html, repeat, spread } from "@earkeep/framework";
 import type { ItemsAppViewModel as Impl } from "./items_app_view_model";
 import type { ItemsModel } from "./items_model";
 
@@ -24,7 +24,7 @@ export class ItemsApp extends ViewElement<ItemsAppViewModel> {
     const cls = ["path", { loading: vm.loading }];
     const style = { fontSize: "12px" };
     return html`<h1>Items of ${vm.user}</h1>
-      <p class=${cls} style=${style} data-user=${vm.user}>${vm.loading ? "" : vm.path}</p>
+      <p class=${cls} style=${style} ${spread({ "data-user": vm.user })}>${vm.loading ? "" : vm.path}</p>
       ${
         vm.loading
           ? html`<p>Loading…</p>`

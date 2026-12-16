@@ -71,5 +71,5 @@ export function givenOf(host: object): unknown[] | undefined {
 export { EVENTS, KIND, RESUME_DEV_URL, RESUME_FILE, RESUME_TABLES_ID, defineTables, fnv1a, wireProblem } from "./resume/wire.ts";
 export { bootstrap } from "./resume/bootstrap.ts";
 export type { BuildTables, HostScript, PartScript, ResumeTables } from "./resume/wire.ts";
-export { END, START } from "./scan.ts";
+export { END, START, listenerOf } from "./scan.ts";
 export { DEV } from "./flags.ts";

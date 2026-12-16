@@ -250,9 +250,13 @@ export function abandon(host: Element): void {
   abandoned.add(host);
 }
 
-/** Called when `host`'s setup failed: it leaves the registry, and what waits for it goes on. */
+/** Called when `host`'s setup failed: it leaves the registry, and what waits for it goes on. It is given up on, not forgotten:
+ * the server did draw it, so the host that holds it still sees a drawing there (server_slots.ts). */
 export function resumeFailed(host: Element): void {
-  if (config && registry().delete(host)) awake.get(host)?.();
+  if (config && registry().has(host)) {
+    abandon(host);
+    awake.get(host)?.();
+  }
 }
 
 /** Called as a mismatch clears what a server drew: the hosts in `nodes` will not render, so they are given up on and what waits for them goes on. */

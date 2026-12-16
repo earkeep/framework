@@ -120,7 +120,10 @@ describe("a replayed event (SSR-28)", () => {
     resumeFailed(host);
     await waiting;
     expect(registry().has(host)).toBe(false);
+    // It still counts as drawn by the server: a host around it must not claim its slots' content again (SL-11).
+    expect(recordOf(host)).toBe(0);
     resumeFailed(button);
+    expect(recordOf(button)).toBeUndefined();
   });
 
   it("replays a click on a checkbox as the visitor left it, and the handler sees that", async () => {

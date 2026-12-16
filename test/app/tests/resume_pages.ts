@@ -23,6 +23,12 @@ export const tables = defineTables({
     "ek-broken",
     "ek-check",
     "ek-skip",
+    "ek-ref",
+    "ek-spread",
+    "ek-choices",
+    "ek-global",
+    "ek-stop",
+    "ek-titled",
   ],
 });
 

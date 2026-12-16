@@ -10,7 +10,7 @@
 
 import { attributeText, isMapped } from "./attrs.ts";
 import { flushNow } from "./scheduler.ts";
-import { MODIFIERS, splitModifiers, type Modifier } from "./scan.ts";
+import { listenerOf, type Modifier } from "./scan.ts";
 
 /** What a spread may hold. */
 export type SpreadProps = Readonly<Record<string, unknown>>;
@@ -77,6 +77,12 @@ export class SpreadState {
   /** By property name: what it was before a key first wrote it. */
   private properties = new Map<string, PropBefore>();
 
+  /** The element as the template wrote it, when the element is a server's: its attributes, not the server's, are what a key
+   * finds to put back (the server wrote the spread's own into the element). */
+  private pristine: Element | null = null;
+  /** Names that bindings before the spread in the same tag set: the template's element has no text for them, the live one has theirs. */
+  private earlier: ReadonlySet<string> = new Set();
+
   constructor(
     private el: Element,
     /** Names a binding later in the same tag sets: they win over this spread, whenever it runs. */
@@ -85,6 +91,17 @@ export class SpreadState {
     /** Adds a handler to the delegated listener of a type, as a template's own listener on a tag is; null for a type that has none. */
     private route: (type: string, handler: { handle(event: Event): void }) => (() => void) | null,
   ) {}
+
+  /** Take `pristine`, the element in the template, as what attributes were before any key wrote them. */
+  adopt(pristine: Element, earlier: ReadonlySet<string>) {
+    this.pristine = pristine;
+    this.earlier = earlier;
+  }
+
+  /** An attribute's text before a key wrote it (null: it had none). */
+  private before(name: string): string | null {
+    return (this.pristine && !this.earlier.has(name) ? this.pristine : this.el).getAttribute(name);
+  }
 
   set(value: unknown) {
     const record = snapshot(value);
@@ -117,18 +134,11 @@ export class SpreadState {
   /** What an entry does, or null when it does nothing (a later binding has the name, a value that is no handler, an
    * attribute with no text). */
   private classify(key: string, value: unknown): Planned | null {
-    let name = bare(key);
-    let mods: readonly Modifier[] = [];
-    if (key[0] === "@" && new RegExp(`\\.(${MODIFIERS.join("|")})(\\.|$)`).test(key)) {
-      // The template's own modifiers (TPL-27), checked as it checks them; an event name with a dot that is none is as it was.
-      const split = splitModifiers(key);
-      if (/^@(document|window):/.test(key)) {
-        throw new Error(
-          `${key}: a spread's listener is on its element; bind a listener of the ${split.name.slice(1, key.indexOf(":"))} on the tag.`,
-        );
-      }
-      name = split.name.slice(1);
-      mods = split.mods;
+    const { name, mods } = key[0] === "@" ? listenerOf(key) : { name: bare(key), mods: [] as readonly Modifier[] };
+    if (mods.length && /^@(document|window):/.test(key)) {
+      throw new Error(
+        `${key}: a spread's listener is on its element; bind a listener of the ${key.slice(1, key.indexOf(":"))} on the tag.`,
+      );
     }
     const entry = (kind: Kind, text = ""): Planned => ({ key, name, kind, value, text, mods });
     if (key[0] === "@") {
@@ -218,21 +228,21 @@ export class SpreadState {
     return {
       present: name in this.el,
       value: (this.el as unknown as Record<string, unknown>)[name],
-      attribute: this.el.getAttribute(name),
+      attribute: this.before(name),
     };
   }
 
   private bool(key: string, name: string, value: unknown) {
     const on = !!value;
     const have = this.applied.get(key);
-    if (!this.attributes.has(name)) this.attributes.set(name, this.el.getAttribute(name));
+    if (!this.attributes.has(name)) this.attributes.set(name, this.before(name));
     if (have?.last !== on) this.el.toggleAttribute(name, on);
     this.applied.set(key, { kind: "bool", last: on });
   }
 
   private attr(key: string, text: string) {
     const have = this.applied.get(key);
-    if (!this.attributes.has(key)) this.attributes.set(key, this.el.getAttribute(key));
+    if (!this.attributes.has(key)) this.attributes.set(key, this.before(key));
     if (have?.last !== text) this.el.setAttribute(key, text);
     this.applied.set(key, { kind: "attr", last: text });
   }

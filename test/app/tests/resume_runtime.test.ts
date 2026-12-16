@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from "vitest";
 import { UIElement } from "../../../src/element.ts";
 import { html, repeat } from "../../../src/template.ts";
+import { spread } from "../../../src/spread.ts";
 import { reactive } from "../../../src/reactivity.ts";
 import { configureResume, registry } from "../../../src/resume/client.ts";
 import { fnv1a } from "../../../src/resume/wire.ts";
@@ -81,6 +82,41 @@ class EkTable extends UIElement {
   }
 }
 
+/** What the attribute-position bindings read: a ref the host fills, the record of a spread, a select's choices, a log of what ran. */
+const bindings = reactive({
+  attrs: { "data-a": "1", title: "from spread", "@click": () => void bindings.log.push("click") } as Record<string, unknown>,
+  picked: ["b"],
+  title: "first",
+  log: [] as string[],
+});
+let held: Element | null = null;
+
+class EkRef extends UIElement {
+  render() {
+    return html`<p ref=${(el: Element | null) => (held = el)}>${state.name}</p>`;
+  }
+}
+class EkSpread extends UIElement {
+  render() {
+    return html`<p class="base" title="static" ${spread(bindings.attrs)}>x</p>`;
+  }
+}
+class EkTitled extends UIElement {
+  render() {
+    return html`<b class=${"k"}>${state.name}</b><p title=${bindings.title} @click=${() => {}} ${spread(bindings.attrs)}>x</p>`;
+  }
+}
+class EkChoices extends UIElement {
+  render() {
+    return html`<select multiple .selectedValues=${bindings.picked}><option value="a">A</option><option value="b">B</option></select>`;
+  }
+}
+class EkGlobal extends UIElement {
+  render() {
+    return html`<p @document:keydown=${() => void bindings.log.push("key")}>${state.name}</p>`;
+  }
+}
+
 beforeAll(() => {
   configureResume({ tables });
   for (const [tag, ctor] of Object.entries({
@@ -93,6 +129,11 @@ beforeAll(() => {
     "ek-card": EkCard,
     "ek-table": EkTable,
     "ek-note": EkNote,
+    "ek-ref": EkRef,
+    "ek-spread": EkSpread,
+    "ek-choices": EkChoices,
+    "ek-titled": EkTitled,
+    "ek-global": EkGlobal,
   })) {
     if (!customElements.get(tag)) customElements.define(tag, ctor);
   }
@@ -105,6 +146,11 @@ beforeEach(() => {
 
 afterEach(() => {
   warn.mockRestore();
+  held = null;
+  bindings.log = [];
+  bindings.picked = ["b"];
+  bindings.title = "first";
+  bindings.attrs = { "data-a": "1", title: "from spread", "@click": () => void bindings.log.push("click") };
   Object.assign(state, {
     hi: "Hi",
     title: "Notes",
@@ -501,5 +547,97 @@ describe("what is not a server's drawing", () => {
     const fragment = document.createDocumentFragment();
     render(html`<b>x</b>`, fragment, { host: null });
     expect(fragment.querySelector("b")!.textContent).toBe("x");
+  });
+});
+
+describe("bindings in attribute position (BLD-18)", () => {
+  const page = (tag: string, c: number, inner: string, p: object[], signature: string, attrs = "") =>
+    `<${tag}${attrs}>${inner}${script({ v: 7, c, s: fnv1a(signature), p })}</${tag}>`;
+
+  it("a ref points at the server's node once the host wakes", async () => {
+    const box = served(page("ek-ref", 13, "<p>Ada</p>", [{ k: 0, a: [0], g: 0, f: 0 }], "p"));
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(held).toBe(p);
+    expect(box.querySelector("p")).toBe(p);
+    state.name = "Linus";
+    await settle();
+    expect(shown(p)).toBe("Linus");
+  });
+
+  it("a spread keeps the server's attributes and takes a listener, and what it drops is gone, not put back as the server wrote it (TPL-24)", async () => {
+    const box = served(page("ek-spread", 14, '<p class="base" title="from spread" data-a="1">x</p>', [{ k: 3, a: [0], n: 0 }], "p"));
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    expect(p.getAttribute("data-a")).toBe("1");
+    p.click();
+    expect(bindings.log).toEqual(["click"]);
+    // A key leaves the record: the attribute it added is removed, and the static one it overrode is the template's again.
+    bindings.attrs = { title: "again" };
+    await settle();
+    expect(p.hasAttribute("data-a")).toBe(false);
+    expect(p.getAttribute("title")).toBe("again");
+    expect(p.getAttribute("class")).toBe("base");
+    bindings.attrs = {};
+    await settle();
+    expect(p.getAttribute("title")).toBe("static");
+    p.click();
+    expect(bindings.log).toEqual(["click"]);
+  });
+
+  it("a spread puts back what a binding before it in the tag set, as a client render does (TPL-24)", async () => {
+    bindings.attrs = { title: "from spread" };
+    const box = served(
+      page(
+        "ek-titled",
+        18,
+        '<b class="k">Ada</b><p title="from spread">x</p>',
+        [
+          { k: 0, a: [0], g: 0, f: 0 },
+          { k: 3, a: [1], n: 0 },
+        ],
+        "b,p",
+      ),
+    );
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    bindings.attrs = {};
+    await settle();
+    expect(p.getAttribute("title")).toBe("first");
+  });
+
+  it("selectedValues keeps the select and its options, and follows the model", async () => {
+    const box = served(
+      page(
+        "ek-choices",
+        15,
+        '<select multiple><option value="a">A</option><option value="b" selected>B</option></select>',
+        [{ k: 2, a: [0] }],
+        "select,option,option",
+      ),
+    );
+    const select = box.querySelector("select")!;
+    const options = [...select.options];
+    await resume(box);
+    expect(box.querySelector("select")).toBe(select);
+    expect([...select.options]).toEqual(options);
+    expect(options.map((o) => o.selected)).toEqual([false, true]);
+    bindings.picked = ["a", "b"];
+    await settle();
+    expect(options.map((o) => o.selected)).toEqual([true, true]);
+    bindings.picked = [];
+    await settle();
+    expect(options.map((o) => o.selected)).toEqual([false, false]);
+  });
+
+  it("a listener of the document is adopted in place, and hears the document once the host is up", async () => {
+    const box = served(page("ek-global", 16, "<p>Ada</p>", [{ k: 0, a: [0], g: 0, f: 0 }], "p", ' wake="load"'));
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(bindings.log).toEqual(["key"]);
   });
 });

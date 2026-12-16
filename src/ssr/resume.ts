@@ -16,6 +16,7 @@ import {
   START,
   fnv1a,
   givenOf,
+  listenerOf,
   partRoots,
   bootstrap,
   type HostScript,
@@ -82,9 +83,11 @@ export function signatureText(
 
 interface AttrLike {
   el: Element;
-  kind: string;
+  kind: "attr" | "prop" | "bool" | "event" | "global" | "ref" | "spread" | "choices";
   key: string;
   mods: readonly string[];
+  /** A spread's hold on its element, once it has a value: its listeners by key as written (`@click.prevent`). */
+  spreading: { listeners: ReadonlyMap<string, unknown> } | null;
 }
 
 interface InstanceLike {
@@ -114,6 +117,10 @@ interface Ctx {
   /** The `.prevent` events of parts inside a repeat or a conditional, each by its path from the host: the bootstrap flags
    * their nodes as it does a part of the host itself (BLD-18). */
   flags: PartScript[];
+  /** The events (by index) some part prevents before the code loads, and some other part stops: the bootstrap prevents on any
+   * flagged node of the path and cannot tell that a client render would have stopped the event below it (BLD-18). */
+  prevents: Set<number>;
+  stops: Set<number>;
 }
 
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
@@ -193,24 +200,61 @@ function textPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): Part
   return script;
 }
 
-function attrPart(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): PartScript | null {
+/** Events that stop at a shadow root (the spec's `composed: false`): the bootstrap's window listener never hears them from inside one. */
+const UNCOMPOSED = new Set(["change", "submit"]);
+
+const inShadowRoot = (el: Element): boolean => {
+  let node: Node = el;
+  while (node.parentNode) node = node.parentNode;
+  return node instanceof ShadowRoot;
+};
+
+/** The part of an event the bootstrap hears, or none when the host cannot sleep through it: a type it does not listen for,
+ * and one that never leaves the shadow root the element is in (BLD-18). Every modifier is kept: the replay runs the handlers. */
+function eventPart(type: string, mods: readonly string[], el: Element, a: number[], base: number[], ctx: Ctx): PartScript | null {
+  const n = (EVENTS as readonly string[]).indexOf(type);
+  if (n < 0 || (UNCOMPOSED.has(type) && inShadowRoot(el))) {
+    ctx.wakeLoad = true;
+    return null;
+  }
+  const prevent = mods.includes("prevent");
+  // The bootstrap prevents on a flagged node however far the event came from, which `.self` would not allow.
+  if (prevent && mods.includes("self")) {
+    ctx.wakeLoad = true;
+    return null;
+  }
+  (prevent ? ctx.prevents : mods.includes("stop") ? ctx.stops : new Set()).add(n);
+  // The default of an event is prevented before any code loads for the node of a part the script lists: a part inside a repeat
+  // or a conditional is listed again, by its path from the host, among the host's own (BLD-18).
+  if (ctx.nested && prevent) ctx.flags.push({ k: KIND.event, a: [...base, ...a], n, e: 1 });
+  return prevent ? { k: KIND.event, a, n, e: 1 } : { k: KIND.event, a, n };
+}
+
+/** The parts of one attribute-position binding. Only events and properties are on the wire: the browser finds every other
+ * binding by the template's own walk (a ref, a spread's attributes, a choice), which is why they leave nothing in the script. */
+function attrParts(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): PartScript[] {
   const a = pathFrom(part.el, base);
   ctx.checks.push({ path: [...prefix, ...a], tag: part.el.localName });
-  if (part.kind === "event") {
-    const n = (EVENTS as readonly string[]).indexOf(part.key);
-    // The default of an event is prevented before any code loads for the node of a part the script lists: a part inside a repeat
-    // or a conditional is listed again, by its path from the host, among the host's own (BLD-18).
-    if (ctx.nested && n >= 0 && part.mods.length && part.mods.every((mod) => mod === "prevent"))
-      ctx.flags.push({ k: KIND.event, a: [...prefix, ...a], n, e: 1 });
-    // An event the bootstrap cannot hear before the host's code loads: the host does not sleep, it wakes on load (BLD-18).
-    if (n < 0 || part.mods.some((mod) => mod !== "prevent")) {
+  switch (part.kind) {
+    case "event":
+      return [eventPart(part.key, part.mods, part.el, a, prefix, ctx)].filter((one) => one !== null);
+    case "spread":
+      // The listeners of the record the render ended with are events like a template's own.
+      return [...part.spreading!.listeners.keys()]
+        .map((key) => {
+          const { name, mods } = listenerOf(key);
+          return eventPart(name, mods, part.el, a, prefix, ctx);
+        })
+        .filter((one) => one !== null);
+    case "global":
+      // A document or window listener never has the host on its path, so no event can wake the host: it wakes on load.
       ctx.wakeLoad = true;
-      return null;
-    }
-    return part.mods.length ? { k: KIND.event, a, n, e: 1 } : { k: KIND.event, a, n };
+      return [];
+    case "ref":
+      return [];
+    default:
+      return [{ k: part.kind === "attr" || part.kind === "bool" ? KIND.attribute : KIND.property, a }];
   }
-  if (part.kind !== "attr" && part.kind !== "bool" && part.kind !== "prop") throw new Unsupported(`a ${part.kind} binding`);
-  return { k: part.kind === "prop" ? KIND.property : KIND.attribute, a };
 }
 
 /** The tags of `elements` must be where the paths say, in the check. */
@@ -267,9 +311,7 @@ function childPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): Par
 }
 
 function describeInstance(instance: InstanceLike, base: Node, prefix: number[], ctx: Ctx): PartScript[] {
-  return instance.parts
-    .map((part) => ("el" in part ? attrPart(part, base, prefix, ctx) : childPart(part, base, prefix, ctx)))
-    .filter((part): part is PartScript => part !== null);
+  return instance.parts.flatMap((part) => ("el" in part ? attrParts(part, base, prefix, ctx) : [childPart(part, base, prefix, ctx)]));
 }
 
 /** The parts of what a host drew: its template's parts from the host, or the one part when it drew a text or a list. */
@@ -281,6 +323,8 @@ function describeRoot(root: ChildLike, host: Element, ctx: Ctx): PartScript[] {
       : content.kind === "empty"
         ? []
         : [childPart(root, host, [], ctx)];
+  // A listener that stops an event the host also prevents elsewhere: the order of a client render cannot be told before the code loads.
+  if ([...ctx.stops].some((n) => ctx.prevents.has(n))) ctx.wakeLoad = true;
   return [...parts, ...ctx.flags];
 }
 
@@ -353,7 +397,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
-      const ctx: Ctx = { tables, checks: [], nested: 0, flags: [] };
+      const ctx: Ctx = { tables, checks: [], nested: 0, flags: [], prevents: new Set(), stops: new Set() };
       let c = -1;
       try {
         c = tables.indexOf("tags", host.localName) ?? -1;
@@ -423,12 +467,9 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const head = options.entry === undefined ? null : doc_.head;
   // A host that wakes by itself (load, idle, visible) needs the runtime without an event: a module script loads it, and it
   // wakes them (SSR-34).
-  // The page's own script, or a chunk it imports (a built page lists those as modulepreload links beside its script).
-  const scripts = doc_.querySelectorAll('script[type="module"][src]');
-  const loaded =
-    scripts.some((el) => el.getAttribute("src") === options.entry) ||
-    (scripts.length > 0 &&
-      doc_.querySelectorAll('link[rel="modulepreload"][href]').some((el) => el.getAttribute("href") === options.entry));
+  // The page's own script for the entry, if it has one. (A preload of it runs nothing, and nothing here says that another module
+  // script imports it: its second load, by URL, is the module the page has already.)
+  const loaded = doc_.querySelectorAll('script[type="module"][src]').some((el) => el.getAttribute("src") === options.entry);
   if (head && !loaded && found.some(({ host }) => WAKES.has(host.getAttribute("wake")!))) {
     const el = doc_.createElement("script");
     el.setAttribute("type", "module");

@@ -1,6 +1,7 @@
 /** The resume writer beyond the doc's examples: text addressing, ranges, hosts it cannot describe, the development check and the wire rules. */
 import { describe, it, expect } from "vitest";
 import { createRef, html, render, repeat, unsafeHTML } from "../../src/template.ts";
+import { spread } from "../../src/spread.ts";
 import { LightSlots } from "../../src/slots.ts";
 import { customElements } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
@@ -201,6 +202,132 @@ describe("bindings", () => {
       { k: 3, a: [0], n: EVENTS.indexOf("keyup"), e: 1 },
     ]);
   });
+
+  /** A host that stays asleep and is described: a real script, and no wake attribute. */
+  const asleep = (r: Awaited<ReturnType<typeof edge>>) => {
+    expect(r.result.errors).toEqual([]);
+    expect(r.result.warnings).toEqual([]);
+    expect(r.html).toMatch(/^<ek-edge-\d+>/);
+    expect(r.scripts[0].s).not.toBe(-1);
+  };
+  const awakeOnLoad = (r: Awaited<ReturnType<typeof edge>>) => {
+    expect(r.result.errors).toEqual([]);
+    expect(r.result.warnings).toEqual([]);
+    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
+    expect(r.scripts[0].s).not.toBe(-1);
+  };
+  const click = EVENTS.indexOf("click");
+
+  it("a ref is described with no part of its own: the browser finds it by the template (BLD-18)", async () => {
+    const r = await edge(() => html`<p ref=${createRef()}>x</p>`);
+    asleep(r);
+    expect(r.parts).toEqual([]);
+  });
+
+  it("a spread is described with a part for each listener of its record, and none for the rest (BLD-18)", async () => {
+    const r = await edge(
+      () => html`<p ${spread({ "data-x": "1", ".title": "t", "?hidden": false, "@click": () => {}, "@keydown.prevent": () => {} })}>x</p>`,
+    );
+    asleep(r);
+    expect(r.parts).toEqual([
+      { k: 3, a: [0], n: click },
+      { k: 3, a: [0], n: EVENTS.indexOf("keydown"), e: 1 },
+    ]);
+    const none = await edge(() => html`<p ${spread({ "data-x": "1" })}>x</p>`);
+    asleep(none);
+    expect(none.parts).toEqual([]);
+  });
+
+  it("a spread's listener of a type the bootstrap does not hear wakes the host on load (BLD-18)", async () => {
+    const r = await edge(() => html`<p ${spread({ "@dblclick": () => {} })}>x</p>`);
+    awakeOnLoad(r);
+    expect(r.parts).toEqual([]);
+  });
+
+  it("a spread's .prevent inside a repeat is listed by its path, for each item (BLD-18)", async () => {
+    const r = await edge(
+      () =>
+        html`<ul>${repeat(
+          ["a", "b"],
+          (k) => k,
+          (k) => html`<li ${spread({ "@click.prevent": () => {} })}>${k}</li>`,
+        )}</ul>`,
+    );
+    asleep(r);
+    expect(r.parts[0].q).toEqual([
+      { k: 3, a: [], n: click, e: 1 },
+      { k: 0, a: [], g: 0, f: 0 },
+    ]);
+    expect(r.parts.slice(1)).toEqual([
+      { k: 3, a: [0, 0], n: click, e: 1 },
+      { k: 3, a: [0, 1], n: click, e: 1 },
+    ]);
+  });
+
+  it("selectedValues of a multiple select is a property part (BLD-18)", async () => {
+    const r = await edge(
+      () => html`<select multiple .selectedValues=${["b"]}><option value="a">a</option><option value="b">b</option></select>`,
+    );
+    asleep(r);
+    expect(r.parts).toEqual([{ k: 2, a: [0] }]);
+    expect(r.html).toContain('<option value="b" selected');
+  });
+
+  it("a listener of the document or the window keeps the host adopted and awake from load (BLD-18)", async () => {
+    const doc = await edge(() => html`<p @document:keydown=${() => {}}>${"x"}</p>`);
+    awakeOnLoad(doc);
+    expect(doc.parts).toEqual([{ k: 0, a: [0], g: 0, f: 0 }]);
+    awakeOnLoad(await edge(() => html`<p @window:resize=${() => {}}>x</p>`));
+  });
+
+  it("every modifier of an event the bootstrap hears keeps the host asleep, and .prevent is the only one the script says (BLD-18)", async () => {
+    const part = { k: 3, a: [0], n: click };
+    const cases: [string, () => unknown, object][] = [
+      ["stop", () => html`<p @click.stop=${() => {}}>x</p>`, part],
+      ["self", () => html`<p @click.self=${() => {}}>x</p>`, part],
+      ["capture", () => html`<p @click.capture=${() => {}}>x</p>`, part],
+      ["passive", () => html`<p @click.passive=${() => {}}>x</p>`, part],
+      ["prevent and stop", () => html`<p @click.prevent.stop=${() => {}}>x</p>`, { ...part, e: 1 }],
+    ];
+    for (const [, template, expected] of cases) {
+      const r = await edge(template);
+      asleep(r);
+      expect(r.parts).toEqual([expected]);
+    }
+  });
+
+  it("a .prevent the bootstrap could not honour keeps the host awake from load: with .self, or with a .stop below it (BLD-18)", async () => {
+    awakeOnLoad(await edge(() => html`<div @click.self.prevent=${() => {}}><a href="#x">x</a></div>`));
+    awakeOnLoad(await edge(() => html`<div @click.prevent=${() => {}}><a href="#x" @click.stop=${() => {}}>x</a></div>`));
+    // A stop of another event, or on the node that prevents, is no matter.
+    asleep(await edge(() => html`<div @click.prevent=${() => {}}><a href="#x" @keydown.stop=${() => {}}>x</a></div>`));
+  });
+
+  it("a .prevent on a wheel or a touch is no part: the bootstrap does not hear them, so the host wakes on load (BLD-18)", async () => {
+    for (const template of [
+      () => html`<p @wheel.prevent=${() => {}}>x</p>`,
+      () => html`<p @touchstart.prevent=${() => {}}>x</p>`,
+      () => html`<p @touchmove.prevent=${() => {}}>x</p>`,
+    ]) {
+      const r = await edge(template);
+      awakeOnLoad(r);
+      expect(r.parts).toEqual([]);
+    }
+  });
+
+  it("a change or a submit inside a shadow root wakes the host on load: those events stop at the root (BLD-18)", async () => {
+    const shadow = (el: HTMLElement) => el.attachShadow({ mode: "open" });
+    for (const template of [() => html`<input @change=${() => {}}>`, () => html`<form @submit.prevent=${() => {}}></form>`]) {
+      const r = await edge(template, { attach: shadow });
+      expect(r.result.warnings).toEqual([]);
+      expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
+      expect(r.scripts[0].p).toEqual([]);
+    }
+    // An event that is composed, and a light-DOM host, are heard by the bootstrap as before.
+    const composed = await edge(() => html`<button @click=${() => {}}>x</button>`, { attach: shadow });
+    expect(composed.html).toMatch(/^<ek-edge-\d+>/);
+    asleep(await edge(() => html`<input @change=${() => {}}>`));
+  });
 });
 
 describe("hosts the writer cannot describe get no script and a warning, and the page stays clean", () => {
@@ -215,8 +342,6 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   };
 
   it("a tag the build does not list", () => stale(() => html`<p>x</p>`, "its tag is not in the tag table", { tags: [] }));
-  it("a ref", () => stale(() => html`<p ref=${createRef()}>x</p>`, "a ref binding"));
-  it("a listener of the document", () => stale(() => html`<p @document:keydown=${() => {}}>x</p>`, "a global binding"));
   it("a list", () => stale(() => html`<p>${[html`<b>1</b>`, html`<b>2</b>`]}</p>`, "list content"));
   it("unsafe markup", () => stale(() => html`<p>${unsafeHTML("<b>x</b>")}</p>`, "html content"));
   it("a node", () => stale(() => html`<p>${document.createElement("b")}</p>`, "node content"));
@@ -314,20 +439,21 @@ describe("a prevented default inside a repeat or a conditional (BLD-18)", () => 
     expect(r.parts[0].q).toBeDefined();
   });
 
-  it("is listed for a conditional's branch, and a modifier besides .prevent leaves it out (the host wakes on load)", async () => {
+  const click = EVENTS.indexOf("click");
+  it("is listed for a conditional's branch, whatever other modifier it has (the host stays asleep)", async () => {
     const r = await edge(() => html`<p>${html`<a href="#x" @submit.prevent=${() => {}}>x</a>`}</p>`);
     expect(r.result.warnings).toEqual([]);
     expect(r.parts.filter((part: { e?: number }) => part.e)).toEqual([{ k: 3, a: [0, 0], n: EVENTS.indexOf("submit"), e: 1 }]);
-    const once = await edge(() => html`<p>${html`<a href="#x" @click.prevent.stop=${() => {}}>x</a>`}</p>`);
-    expect(once.parts.filter((part: { e?: number }) => part.e)).toEqual([]);
-    expect(once.html).toMatch(/^<ek-edge-\d+ wake="load">/);
+    const stop = await edge(() => html`<p>${html`<a href="#x" @click.prevent.stop=${() => {}}>x</a>`}</p>`);
+    expect(stop.parts.filter((part: { e?: number }) => part.e)).toEqual([{ k: 3, a: [0, 0], n: click, e: 1 }]);
+    expect(stop.html).toMatch(/^<ek-edge-\d+>/);
   });
 });
 
 describe("a host the writer cannot describe, given children by its parent (SSR-26)", () => {
   let n = 0;
-  /** A light-DOM host that takes its children as its content, as an element does, and draws its own template (and a skipped
-   * part, a ref, so that it is not described). */
+  /** A light-DOM host that takes its children as its content, as an element does, and draws its own template. The tests leave
+   * its tag out of the build's tables, so that it is not described. */
   function wrap(template: () => unknown, named?: string) {
     const tag = named ?? `ek-wrap-${++n}`;
     customElements.define(
@@ -344,46 +470,46 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
   const tablesFor = (...tags: string[]) => defineTables({ v: 1, tags });
 
   it("is sent as only what it was given, and its record says so, with a signature of what is left", async () => {
-    const tag = wrap(() => html`<p ref=${createRef()}>its own</p>`);
-    const r = await resumed(`<${tag}><span id="given">given</span> text</${tag}>`, { tables: tablesFor(tag) });
+    const tag = wrap(() => html`<p>its own</p>`);
+    const r = await resumed(`<${tag}><span id="given">given</span> text</${tag}>`, { tables: tablesFor() });
     expect(r.errors).toEqual([]);
     expect(body(r.html)).toBe(
       `<${tag} wake="load"><span id="given">given</span> text<script type="application/earkeep+json">${JSON.stringify({
         v: 1,
-        c: 0,
+        c: -1,
         s: fnv1a("span"),
         u: 1,
         p: [],
       })}</script></${tag}>`,
     );
-    expect(r.warnings).toEqual([`<${tag}> is not resumable: a ref binding`]);
+    expect(r.warnings).toEqual([`<${tag}> is not resumable: its tag is not in the tag table`]);
   });
 
   it("is drawn again with its parent, however deep in the parent's template it is", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wrapped");
+    wrap(() => html`<p>its own</p>`, "ek-wrapped");
     define("ek-around", () => html`<section><ek-wrapped><b>${"given"}</b></ek-wrapped></section>`);
-    const r = await resumed("<ek-around></ek-around>", { tables: tablesFor("ek-around", "ek-wrapped") });
+    const r = await resumed("<ek-around></ek-around>", { tables: tablesFor("ek-around") });
     expect(r.errors).toEqual([]);
     expect(r.warnings).toContain("<ek-around> is not resumable: its template gives content to <ek-wrapped>, which the browser draws again");
     expect(scriptsOf(r.html)).toEqual([
-      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: -1, s: -1, p: [] },
       { v: 1, c: 0, s: -1, p: [] },
     ]);
   });
 
   it("goes up only to the host that drew the content: a host above that, which drew the parent, stays described", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wr");
+    wrap(() => html`<p>its own</p>`, "ek-wr");
     define("ek-mid", () => html`<ek-wr><b>${"x"}</b></ek-wr>`);
     define(
       "ek-out",
       () => html`<ek-mid></ek-mid>`,
       (el) => el.attachShadow({ mode: "open" }),
     );
-    const r = await resumed("<ek-out></ek-out>", { tables: tablesFor("ek-out", "ek-mid", "ek-wr") });
+    const r = await resumed("<ek-out></ek-out>", { tables: tablesFor("ek-out", "ek-mid") });
     expect(r.errors).toEqual([]);
     expect(r.warnings).toEqual([
       "<ek-mid> is not resumable: its template gives content to <ek-wr>, which the browser draws again",
-      "<ek-wr> is not resumable: a ref binding",
+      "<ek-wr> is not resumable: its tag is not in the tag table",
     ]);
     const out = scriptsOf(r.html).find((one) => one.c === 0);
     expect(out.s).not.toBe(-1);
@@ -391,19 +517,19 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
   });
 
   it("is drawn again with the shadow host whose template drew it, when it sits directly in the shadow root", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-sw");
+    wrap(() => html`<p>its own</p>`, "ek-sw");
     define(
       "ek-sh",
       () => html`<ek-sw><b>${"x"}</b></ek-sw>`,
       (el) => el.attachShadow({ mode: "open" }),
     );
-    const r = await resumed("<ek-sh></ek-sh>", { tables: tablesFor("ek-sh", "ek-sw") });
+    const r = await resumed("<ek-sh></ek-sh>", { tables: tablesFor("ek-sh") });
     expect(r.errors).toEqual([]);
     expect(r.warnings).toContain("<ek-sh> is not resumable: its template gives content to <ek-sw>, which the browser draws again");
   });
 
   it("is put back when it sits in the shadow root of an element that drew nothing of ours", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-vw");
+    wrap(() => html`<p>its own</p>`, "ek-vw");
     customElements.define(
       "x-vanilla",
       class extends HTMLElement {
@@ -415,9 +541,9 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
         }
       },
     );
-    const r = await resumed("<x-vanilla></x-vanilla>", { tables: tablesFor("ek-vw") });
+    const r = await resumed("<x-vanilla></x-vanilla>", { tables: tablesFor() });
     expect(r.errors).toEqual([]);
-    expect(scriptsOf(r.html)).toEqual([{ v: 1, c: 0, s: fnv1a("i"), u: 1, p: [] }]);
+    expect(scriptsOf(r.html)).toEqual([{ v: 1, c: -1, s: fnv1a("i"), u: 1, p: [] }]);
   });
 
   it("is given by the page, not by the host whose slot it was moved into", async () => {
@@ -431,18 +557,18 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
         }
       },
     );
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-pw");
-    const r = await resumed("<ek-lay><ek-pw><i>g</i></ek-pw></ek-lay>", { tables: tablesFor("ek-lay", "ek-pw") });
+    wrap(() => html`<p>its own</p>`, "ek-pw");
+    const r = await resumed("<ek-lay><ek-pw><i>g</i></ek-pw></ek-lay>", { tables: tablesFor("ek-lay") });
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toEqual(["<ek-pw> is not resumable: a ref binding"]);
+    expect(r.warnings).toEqual(["<ek-pw> is not resumable: its tag is not in the tag table"]);
     const scripts = scriptsOf(r.html);
-    expect(scripts.find((one) => one.c === 1)).toMatchObject({ u: 1 });
+    expect(scripts.find((one) => one.c === -1)).toMatchObject({ u: 1 });
     expect(scripts.find((one) => one.c === 0)!.u).toBeUndefined();
     expect(scripts.find((one) => one.c === 0)!.s).not.toBe(-1);
   });
 
   it("is put back when the element that drew it is no host of ours (a plain shadow root, light children drawn)", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-i1");
+    wrap(() => html`<p>its own</p>`, "ek-i1");
     customElements.define(
       "x-mixed",
       class extends HTMLElement {
@@ -452,19 +578,19 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
         }
       },
     );
-    const r = await resumed("<x-mixed></x-mixed>", { tables: tablesFor("ek-i1") });
+    const r = await resumed("<x-mixed></x-mixed>", { tables: tablesFor() });
     expect(r.errors).toEqual([]);
-    expect(scriptsOf(r.html)).toEqual([{ v: 1, c: 0, s: fnv1a("b"), u: 1, p: [] }]);
+    expect(scriptsOf(r.html)).toEqual([{ v: 1, c: -1, s: fnv1a("b"), u: 1, p: [] }]);
   });
 
   it("keeps a host's own drawing when only the page gave content to a host inside what it was given", async () => {
     wrap(() => html`<p>own ${"x"}</p>`, "ek-ok3");
-    wrap(() => html`<p ref=${createRef()}>inner</p>`, "ek-in3");
-    const r = await resumed("<ek-ok3><ek-in3><i>g</i></ek-in3></ek-ok3>", { tables: tablesFor("ek-ok3", "ek-in3") });
+    wrap(() => html`<p>inner</p>`, "ek-in3");
+    const r = await resumed("<ek-ok3><ek-in3><i>g</i></ek-in3></ek-ok3>", { tables: tablesFor("ek-ok3") });
     expect(r.errors).toEqual([]);
-    expect(r.warnings).toEqual(["<ek-in3> is not resumable: a ref binding"]);
+    expect(r.warnings).toEqual(["<ek-in3> is not resumable: its tag is not in the tag table"]);
     const scripts = scriptsOf(r.html);
-    expect(scripts.find((one) => one.c === 1)).toMatchObject({ u: 1, p: [] });
+    expect(scripts.find((one) => one.c === -1)).toMatchObject({ u: 1, p: [] });
     const outer = scripts.find((one) => one.c === 0);
     expect(outer.u).toBeUndefined();
     expect(outer.s).not.toBe(-1);
@@ -485,7 +611,7 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     [...html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
   it("is cleared as before when its parent drew in what it was given after it connected (a repeat)", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wl");
+    wrap(() => html`<p>its own</p>`, "ek-wl");
     around("ek-pl", (el) => {
       const draw = (items: string[]) =>
         render(
@@ -500,53 +626,53 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
       draw([]);
       draw(["a", "b"]);
     });
-    const r = await resumed("<ek-pl></ek-pl>", { tables: tablesFor("ek-pl", "ek-wl") });
+    const r = await resumed("<ek-pl></ek-pl>", { tables: tablesFor("ek-pl") });
     expect(r.errors).toEqual([]);
     // Both are drawn again in the browser, the parent as the one that drew the content: nothing of it is left to wipe unseen.
     expect(scriptsOf(r.html)).toEqual([
-      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: -1, s: -1, p: [] },
       { v: 1, c: 0, s: -1, p: [] },
     ]);
     expect(r.warnings).toContain("<ek-pl> is not resumable: its template gives content to <ek-wl>, which the browser draws again");
   });
 
   it("is cleared as before when its parent switched a branch in what it was given after it connected", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wb");
+    wrap(() => html`<p>its own</p>`, "ek-wb");
     around("ek-pb", (el) => {
       const draw = (late: boolean) =>
         render(html`<ek-wb>${late ? html`<b>late</b>` : html`<i>early</i>`}</ek-wb>`, el as never, { host: el });
       draw(false);
       draw(true);
     });
-    const r = await resumed("<ek-pb></ek-pb>", { tables: tablesFor("ek-pb", "ek-wb") }, {});
+    const r = await resumed("<ek-pb></ek-pb>", { tables: tablesFor("ek-pb") }, {});
     expect(r.errors).toEqual([]);
     expect(scriptsOf(r.html)).toEqual([
-      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: -1, s: -1, p: [] },
       { v: 1, c: 0, s: -1, p: [] },
     ]);
     expect(r.warnings).toContain("<ek-pb> is not resumable: its template gives content to <ek-wb>, which the browser draws again");
   });
 
   it("leaves a parent whose part is a direct child of such a host to be drawn again, since the host's own drawing moves what it counts", async () => {
-    wrap(() => html`<p ref=${createRef()}>its own</p>`, "ek-wa");
+    wrap(() => html`<p>its own</p>`, "ek-wa");
     define("ek-pa", () => html`<ek-wa>Hi ${"Ada"}</ek-wa>`);
-    const r = await resumed("<ek-pa></ek-pa>", { tables: tablesFor("ek-pa", "ek-wa") });
+    const r = await resumed("<ek-pa></ek-pa>", { tables: tablesFor("ek-pa") });
     expect(r.errors).toEqual([]);
     expect(r.warnings).toContain("<ek-pa> is not resumable: its template gives content to <ek-wa>, which the browser draws again");
     expect(scriptsOf(r.html)).toEqual([
-      { v: 1, c: 1, s: -1, p: [] },
+      { v: 1, c: -1, s: -1, p: [] },
       { v: 1, c: 0, s: -1, p: [] },
     ]);
   });
 
   it("puts back a host given by the page inside another that is put back, whose own drawing is gone by then", async () => {
-    wrap(() => html`<p ref=${createRef()}>outer</p>`, "ek-pb1");
-    wrap(() => html`<p ref=${createRef()}>inner</p>`, "ek-pb2");
-    const r = await resumed("<ek-pb1><ek-pb2><i>g</i></ek-pb2></ek-pb1>", { tables: tablesFor("ek-pb1", "ek-pb2") });
+    wrap(() => html`<p>outer</p>`, "ek-pb1");
+    wrap(() => html`<p>inner</p>`, "ek-pb2");
+    const r = await resumed("<ek-pb1><ek-pb2><i>g</i></ek-pb2></ek-pb1>", { tables: tablesFor() });
     expect(r.errors).toEqual([]);
     expect(scriptsOf(r.html)).toEqual([
-      { v: 1, c: 1, s: fnv1a("i"), u: 1, p: [] },
-      { v: 1, c: 0, s: fnv1a("ek-pb2"), u: 1, p: [] },
+      { v: 1, c: -1, s: fnv1a("i"), u: 1, p: [] },
+      { v: 1, c: -1, s: fnv1a("ek-pb2"), u: 1, p: [] },
     ]);
     expect(body(r.html)).not.toContain("outer");
   });
@@ -560,8 +686,8 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
   });
 
   it("is left as it is when it was given nothing but blanks (the stale record wipes only its own drawing)", async () => {
-    const tag = wrap(() => html`<p ref=${createRef()}>its own</p>`);
-    const r = await resumed(`<${tag}> </${tag}>`, { tables: tablesFor(tag) });
+    const tag = wrap(() => html`<p>its own</p>`);
+    const r = await resumed(`<${tag}> </${tag}>`, { tables: tablesFor() });
     expect(r.errors).toEqual([]);
     expect(body(r.html)).toContain("<p>its own</p>");
     expect(body(r.html)).toContain('"s":-1');
@@ -683,12 +809,6 @@ describe("a host that cannot sleep (BLD-18)", () => {
     expect(r.result.html).toMatch(/<script type="module" src="\/runtime\.js"><\/script><\/body>/);
   });
 
-  it("is also a host with a modifier besides .prevent", async () => {
-    const r = await edge(() => html`<p @click.stop=${() => {}}>x</p>`);
-    expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
-    expect(r.parts).toEqual([]);
-  });
-
   it("replaces a wake that would hold the host asleep", async () => {
     const r = await edge(() => html`<p @dblclick=${() => {}}>x</p>`, {
       markup: (tag) => `<${tag} wake="interaction"></${tag}>`,
@@ -756,10 +876,10 @@ describe("the build a renderer is given (BLD-21)", () => {
     expect(without.html.match(/src="\/r\.js"/g)).toHaveLength(1);
   });
 
-  it("brings none either when the page preloads the entry, as a built page does for a chunk its script imports", async () => {
+  it("brings its script all the same when the page preloads the entry and has another module script: nothing says that one imports it", async () => {
     const preload = '<link rel="modulepreload" crossorigin href="/r.js"><script type="module" src="/assets/index-1.js"></script>';
     const r = await createRenderer({ build: { tables, entry: "/r.js" } }).render({ url: "https://app.test/", html: page(preload) });
-    expect(r.html.match(/src="\/r\.js"/g)).toBeNull();
+    expect(r.html.match(/<script type="module" src="\/r\.js">/g)).toHaveLength(1);
     expect(r.html).toContain('import("/r.js")');
   });
 
