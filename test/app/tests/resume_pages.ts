@@ -24,9 +24,6 @@ export const tables = defineTables({
     "ek-check",
     "ek-skip",
   ],
-  names: ["href", "class", "path"],
-  overlays: ["/", "/files"],
-  branches: ['<div class="panel"></div>'],
 });
 
 export const inBrowser = !navigator.userAgent.includes("HappyDOM");
@@ -36,7 +33,7 @@ export const script = (json: object) => `<script type="application/earkeep+json"
 const HELLO = { v: 7, c: 0, s: 4111221743, p: [{ k: 0, a: [0], g: 0, f: 0 }] };
 export const hello = (name = "Ada") => `<ek-hello><p>${name}</p>${script(HELLO)}</ek-hello>`;
 export const link = () =>
-  `<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 3826002220, p: [{ k: 1, a: [0], n: 0 }] })}</ek-link>`;
+  `<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 3826002220, p: [{ k: 1, a: [0] }] })}</ek-link>`;
 export const pin = () =>
   `<ek-pin><form><button>Pin</button></form>${script({
     v: 7,
@@ -63,7 +60,7 @@ export const panel = (open = true) =>
         v: 7,
         c: 4,
         s: 10880555,
-        p: [{ k: 5, a: [0], r: 0, m: 1, b: 0, q: [{ k: 0, a: [], g: 0, f: 0 }] }],
+        p: [{ k: 5, a: [0], r: 0, m: 1, q: [{ k: 0, a: [], g: 0, f: 0 }] }],
       })}</ek-panel>`
     : `<ek-panel closed><section></section>${script({ v: 7, c: 4, s: 4242345164, p: [{ k: 5, a: [0], r: 0, m: 0 }] })}</ek-panel>`;
 export const filesList = () =>
@@ -71,7 +68,6 @@ export const filesList = () =>
     v: 7,
     c: 5,
     s: 4210671330,
-    o: [0, 1],
     p: [{ k: 4, a: [0], r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [], g: 0, f: 0 }] }],
   })}</ek-files-list>`;
 export const nested = () =>
@@ -80,7 +76,7 @@ export const nested = () =>
     c: 2,
     s: 1135768689,
     p: [{ k: 3, a: [0], n: 0 }],
-  })}</ek-pin></li></ul>${script({ v: 7, c: 5, s: 625946559, p: [{ k: 2, a: [0, 0, 0], n: 2 }] })}</ek-files-list>`;
+  })}</ek-pin></li></ul>${script({ v: 7, c: 5, s: 625946559, p: [{ k: 2, a: [0, 0, 0] }] })}</ek-files-list>`;
 export const card = () =>
   `<ek-card><template shadowrootmode="open"><style data-earkeep-style>h3{margin:0}</style><h3>Notes</h3><slot></slot></template>Light text${script(
     { v: 7, c: 6, s: 461981785, p: [{ k: 0, a: [-1, 1], g: 0, f: 0 }] },

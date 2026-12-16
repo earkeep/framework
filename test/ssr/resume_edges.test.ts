@@ -11,8 +11,6 @@ import type { ResumeOptions } from "../../src/ssr/resume.ts";
 import { body, define, resumed } from "./resume_fixtures.ts";
 
 interface Edge {
-  names?: string[];
-  branches?: string[];
   tags?: string[];
   resume?: Partial<ResumeOptions>;
   attach?: Parameters<typeof define>[2];
@@ -28,7 +26,7 @@ const drawnAgain = (_: number, unlisted = false) => ({ v: 1, c: unlisted ? -1 : 
 async function edge(template: (el: HTMLElement) => unknown, o: Edge = {}) {
   const tag = `ek-edge-${++count}`;
   define(tag, template, o.attach);
-  const tables = defineTables({ v: 1, tags: o.tags ?? [tag], names: o.names ?? [], overlays: [], branches: o.branches ?? [] });
+  const tables = defineTables({ v: 1, tags: o.tags ?? [tag] });
   const result = await resumed(o.markup?.(tag) ?? `<${tag}></${tag}>`, { tables, ...o.resume });
   const scripts = [...result.html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
   return { result, scripts, parts: scripts[0]?.p, html: body(result.html) };
@@ -167,9 +165,9 @@ describe("ranges", () => {
   });
 
   it("a conditional branch with no parts has no parts list, and the range starts after earlier elements", async () => {
-    const branch = await edge(() => html`<section><i></i>${html`<div>x</div>`}</section>`, { branches: ["<div>x</div>"] });
+    const branch = await edge(() => html`<section><i></i>${html`<div>x</div>`}</section>`);
     expect(branch.result.errors).toEqual([]);
-    expect(branch.parts).toEqual([{ k: 5, a: [0], r: 1, m: 1, b: 0 }]);
+    expect(branch.parts).toEqual([{ k: 5, a: [0], r: 1, m: 1 }]);
   });
 
   it("make a host stale at the server when two keys hash alike", async () => {
@@ -191,18 +189,15 @@ describe("ranges", () => {
 });
 
 describe("bindings", () => {
-  it("name attributes, booleans and properties in the name table, and events in the event list", async () => {
+  it("attributes, booleans and properties by position alone, and events in the event list", async () => {
     const kinds = await edge(
       () => html`<input ?disabled=${true} .value=${"v"} class=${"c"} @change=${() => {}} @keyup.prevent=${() => {}}>`,
-      {
-        names: ["class", "disabled", "value"],
-      },
     );
     expect(kinds.result.errors).toEqual([]);
     expect(kinds.parts).toEqual([
-      { k: 1, a: [0], n: 1 },
-      { k: 2, a: [0], n: 2 },
-      { k: 1, a: [0], n: 0 },
+      { k: 1, a: [0] },
+      { k: 2, a: [0] },
+      { k: 1, a: [0] },
       { k: 3, a: [0], n: EVENTS.indexOf("change") },
       { k: 3, a: [0], n: EVENTS.indexOf("keyup"), e: 1 },
     ]);
@@ -221,7 +216,6 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
   };
 
   it("a tag the build does not list", () => stale(() => html`<p>x</p>`, "its tag is not in the tag table", { tags: [] }));
-  it("a name the build does not list", () => stale(() => html`<a href=${"/"}>x</a>`, "the name href is not in the name table"));
   it("a ref", () => stale(() => html`<p ref=${createRef()}>x</p>`, "a ref binding"));
   it("a listener of the document", () => stale(() => html`<p @document:keydown=${() => {}}>x</p>`, "a global binding"));
   it("a list", () => stale(() => html`<p>${[html`<b>1</b>`, html`<b>2</b>`]}</p>`, "list content"));
@@ -238,13 +232,9 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
       "a repeat item is not a template",
     ));
   it("a branch that begins with text (BLD-17)", () =>
-    stale(() => html`<p>${html`hi <b>${"x"}</b>`}</p>`, "a branch or an item does not begin and end with an element", {
-      branches: ["hi <b></b>"],
-    }));
+    stale(() => html`<p>${html`hi <b>${"x"}</b>`}</p>`, "a branch or an item does not begin and end with an element"));
   it("a branch that ends with text (BLD-17)", () =>
-    stale(() => html`<p>${html`<b>${"x"}</b> tail`}</p>`, "a branch or an item does not begin and end with an element", {
-      branches: ["<b></b> tail"],
-    }));
+    stale(() => html`<p>${html`<b>${"x"}</b> tail`}</p>`, "a branch or an item does not begin and end with an element"));
   it("a repeat item that begins with text (BLD-17)", () =>
     stale(
       () =>
@@ -276,14 +266,8 @@ describe("hosts the writer cannot describe get no script and a warning, and the 
       "a branch or an item holds a comment",
     ));
   it("a branch with a comment (BLD-17)", () =>
-    stale(() => html`<p>${html`<b></b><!-- c --><b></b>`}</p>`, "a branch or an item holds a comment", {
-      branches: ["<b></b><!-- c --><b></b>"],
-    }));
-  it("a branch the build does not list", () =>
-    stale(() => html`<p>${html`<b></b>`}</p>`, "a conditional's template is not in the branch table"));
+    stale(() => html`<p>${html`<b></b><!-- c --><b></b>`}</p>`, "a branch or an item holds a comment"));
   it("a text part followed by a comment", () => stale(() => html`<p>${"a"}<!-- c --></p>`, "a comment follows a text part"));
-  it("an overlay the build does not list", () =>
-    stale(() => html`<p>x</p>`, "the overlay /nope is not in the overlay table", { resume: { overlaysOf: () => ["/nope"] } }));
   it("a part in an item's second element (BLD-17)", () =>
     stale(
       () =>
@@ -332,14 +316,10 @@ describe("a prevented default inside a repeat or a conditional (BLD-18)", () => 
   });
 
   it("is listed for a conditional's branch, and a modifier besides .prevent leaves it out (the host wakes on load)", async () => {
-    const r = await edge(() => html`<p>${html`<a href="#x" @submit.prevent=${() => {}}>x</a>`}</p>`, {
-      branches: ['<a href="#x">x</a>'],
-    });
+    const r = await edge(() => html`<p>${html`<a href="#x" @submit.prevent=${() => {}}>x</a>`}</p>`);
     expect(r.result.warnings).toEqual([]);
     expect(r.parts.filter((part: { e?: number }) => part.e)).toEqual([{ k: 3, a: [0, 0], n: EVENTS.indexOf("submit"), e: 1 }]);
-    const once = await edge(() => html`<p>${html`<a href="#x" @click.prevent.stop=${() => {}}>x</a>`}</p>`, {
-      branches: ['<a href="#x">x</a>'],
-    });
+    const once = await edge(() => html`<p>${html`<a href="#x" @click.prevent.stop=${() => {}}>x</a>`}</p>`);
     expect(once.parts.filter((part: { e?: number }) => part.e)).toEqual([]);
     expect(once.html).toMatch(/^<ek-edge-\d+ wake="load">/);
   });
@@ -362,7 +342,7 @@ describe("a host the writer cannot describe, given children by its parent (SSR-2
     );
     return tag;
   }
-  const tablesFor = (...tags: string[]) => defineTables({ v: 1, tags, names: [], overlays: [], branches: ["<b>late</b>", "<i>early</i>"] });
+  const tablesFor = (...tags: string[]) => defineTables({ v: 1, tags });
 
   it("is sent as only what it was given, and its record says so, with a signature of what is left", async () => {
     const tag = wrap(() => html`<p ref=${createRef()}>its own</p>`);
@@ -598,40 +578,16 @@ describe("a template element in a host", () => {
   });
 });
 
-describe("overlays", () => {
-  it("are the paths the views on the way up recorded, outermost first, through shadow roots", async () => {
-    define("ek-ov", (el) => {
-      recordOverlayPath(el, "/files");
-      return html`<p>x</p>`;
-    });
-    define(
-      "ek-shell",
-      (el) => {
-        recordOverlayPath(el, "/");
-        return html`<ek-ov></ek-ov>`;
-      },
-      (el) => el.attachShadow({ mode: "open" }),
-    );
-    const tables = defineTables({ v: 1, tags: ["ek-shell", "ek-ov"], names: [], overlays: ["/", "/files"], branches: [] });
-    const result = await resumed("<ek-shell></ek-shell>", { tables });
-    expect(result.errors).toEqual([]);
-    expect(result.warnings).toEqual([]);
-    const scripts = [...result.html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
-    // The inner host's script is first in the page: it is inside the shell's shadow root.
-    expect(scripts.map((s) => [s.c, s.o])).toEqual([
-      [1, [0, 1]],
-      [0, [0]],
-    ]);
-  });
-});
-
 describe("a bug in the writer's inputs", () => {
   it("is not a stale host: it fails the render", async () => {
     await expect(
       edge(() => html`<p>x</p>`, {
         resume: {
-          overlaysOf: () => {
-            throw new Error("boom");
+          tables: {
+            ...defineTables({ v: 1, tags: [] }),
+            indexOf: () => {
+              throw new Error("boom");
+            },
           },
         },
       }),
@@ -707,17 +663,12 @@ describe("the wire format", () => {
     expect(wireProblem({ p: [{ kk: 1 }] })).toBe('script.p[0] has the key "kk", which is not in the key table');
   });
 
-  it("hashes with 32-bit FNV-1a over UTF-16 units, and looks tables up by value (SSR-33)", () => {
+  it("hashes with 32-bit FNV-1a over UTF-16 units, and looks a tag up by value (SSR-33)", () => {
     expect(fnv1a("")).toBe(2166136261);
     expect(fnv1a("a")).toBe(3826002220);
     expect(fnv1a("\u{1F600}")).toBe(fnv1a("😀"));
-    const tables = defineTables({ v: 3, tags: ["x-a", "x-b"], names: ["n"], overlays: ["/"], branches: ["<b></b>"] });
-    expect([
-      tables.indexOf("tags", "x-b"),
-      tables.indexOf("names", "n"),
-      tables.indexOf("overlays", "/"),
-      tables.indexOf("branches", "<b></b>"),
-    ]).toEqual([1, 0, 0, 0]);
+    const tables = defineTables({ v: 3, tags: ["x-a", "x-b"] });
+    expect(tables.indexOf("tags", "x-b")).toBe(1);
     expect(tables.indexOf("tags", "x-c")).toBeUndefined();
   });
 });

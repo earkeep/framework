@@ -140,13 +140,12 @@ export interface OnDisconnect { disconnected(): void }</code></pre>
 <h4 id="api-resume"><code>resume</code>: the options, the tables and the runtime</h4>
 <p>Resumable pages (<a href="ssr.html#resume">Resumable pages</a>). The renderer's option and <code>defineTables</code> come from <code>@earkeep/framework/ssr</code>, the runtime from <code>@earkeep/framework/resume</code>.</p>
 <pre><code>export interface ResumeOptions {
-  tables: ResumeTables;      <span class="c">// from defineTables: a host whose tag, names, overlays or branches are not in it is stale</span>
+  tables: ResumeTables;      <span class="c">// from defineTables: a host whose tag is not in it is stale</span>
   check?: boolean;           <span class="c">// re-parse the output and fail on a path that misses its node; default: development builds</span>
   entry?: string;            <span class="c">// URL of the runtime entry: the head bootstrap imports it on the first wake</span>
   chunks?: boolean;          <span class="c">// also return the page cut into chunks, RenderResult.chunks (SSR-35)</span>
-  overlaysOf?: (host: Element) =&gt; string[];
 }
-export function defineTables(tables: { v: number; tags: string[]; names: string[]; overlays: string[]; branches: string[] }): ResumeTables;
+export function defineTables(tables: { v: number; tags: string[] }): ResumeTables;
 export function bootstrapHash(entry: string): Promise&lt;string&gt;;   <span class="c">// the CSP source of the head bootstrap: 'sha256-…'</span>
 
 <span class="c">// the runtime entry's module</span>

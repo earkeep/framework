@@ -37,7 +37,7 @@ describe("the doc's examples (SSR-24)", () => {
 
   it("2. an attribute part", async () => {
     expect(await page("<ek-link></ek-link>")).toBe(
-      `<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 3826002220, p: [{ k: 1, a: [0], n: 0 }] })}</ek-link>`,
+      `<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 3826002220, p: [{ k: 1, a: [0] }] })}</ek-link>`,
     );
   });
 
@@ -75,7 +75,7 @@ describe("the doc's examples (SSR-24)", () => {
         v: 7,
         c: 4,
         s: 10880555,
-        p: [{ k: 5, a: [0], r: 0, m: 1, b: 0, q: [{ k: 0, a: [], g: 0, f: 0 }] }],
+        p: [{ k: 5, a: [0], r: 0, m: 1, q: [{ k: 0, a: [], g: 0, f: 0 }] }],
       })}</ek-panel>`,
     );
     expect(await page("<ek-panel closed></ek-panel>")).toBe(
@@ -83,13 +83,12 @@ describe("the doc's examples (SSR-24)", () => {
     );
   });
 
-  it("6. a repeat with keys, under two overlays", async () => {
-    expect(await page("<ek-files-list></ek-files-list>", { overlaysOf: () => ["/", "/files"] })).toBe(
+  it("6. a repeat with keys", async () => {
+    expect(await page("<ek-files-list></ek-files-list>")).toBe(
       `<ek-files-list><ul><li>notes.md</li><li>todo.md</li></ul>${script({
         v: 7,
         c: 5,
         s: 4210671330,
-        o: [0, 1],
         p: [{ k: 4, a: [0], r: 0, m: 2, y: [4128222293, 218736696], q: [{ k: 0, a: [], g: 0, f: 0 }] }],
       })}</ek-files-list>`,
     );
@@ -104,7 +103,7 @@ describe("the doc's examples (SSR-24)", () => {
         c: 2,
         s: 1135768689,
         p: [{ k: 3, a: [0], n: 0 }],
-      })}</ek-pin></li></ul>${script({ v: 7, c: 5, s: 625946559, p: [{ k: 2, a: [0, 0, 0], n: 2 }] })}</ek-files-list>`,
+      })}</ek-pin></li></ul>${script({ v: 7, c: 5, s: 625946559, p: [{ k: 2, a: [0, 0, 0] }] })}</ek-files-list>`,
     );
   });
 

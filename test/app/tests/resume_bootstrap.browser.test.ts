@@ -40,7 +40,7 @@ describe.skipIf(!inBrowser)("the bootstrap resolves each host as its script arri
     const page = await parsing();
     await page.write(link() + pin());
     const a = page.doc.querySelector("ek-link a");
-    expect((page.registry.get(page.doc.querySelector("ek-link")!) as Record_).p[0]).toMatchObject({ k: 1, n: 0, x: a });
+    expect((page.registry.get(page.doc.querySelector("ek-link")!) as Record_).p[0]).toMatchObject({ k: 1, x: a });
     const record = page.registry.get(page.doc.querySelector("ek-pin")!) as Record_;
     expect(record.p.map((part) => [part.k, part.n, part.x.nodeName])).toEqual([
       [3, 3, "FORM"],
@@ -63,7 +63,6 @@ describe.skipIf(!inBrowser)("the bootstrap resolves each host as its script arri
     expect(open.p[0].q).toHaveLength(1);
     expect(closed.p[0].x.nodeName).toBe("SECTION");
     const list = page.registry.get(page.doc.querySelector("ek-files-list")!) as Record_;
-    expect(list.o).toEqual([0, 1]);
     expect(list.p[0].x.nodeName).toBe("UL");
   });
 
@@ -229,9 +228,7 @@ describe.skipIf(!inBrowser)("the events a page binds", () => {
     const host = page.doc.querySelector("ek-hello")!;
     expect(page.registry.get(host)).toMatchObject({ c: 0 });
     // 2. a signature that is not the tree's: the host is 0 (stale), and its parts resolve to nothing.
-    await page.write(
-      `<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 1, p: [{ k: 1, a: [0], n: 0 }] })}</ek-link>`,
-    );
+    await page.write(`<ek-link><a class="link" href="/docs">Docs</a>${script({ v: 7, c: 1, s: 1, p: [{ k: 1, a: [0] }] })}</ek-link>`);
     expect(page.registry.get(page.doc.querySelector("ek-link")!)).toBe(0);
     // 3. a host in a shadow root: its script is taken before its host's, whose path goes through the root (-1).
     await page.write(card());

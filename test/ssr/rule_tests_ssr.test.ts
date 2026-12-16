@@ -73,7 +73,7 @@ describe("a resumable render", () => {
 
     // A host whose tag the build does not list: drawn again by the browser, and told to wake as the page loads.
     define("ek-unlisted", () => html`<p>${"x"}</p>`);
-    const none = defineTables({ v: 7, tags: [], names: [], overlays: [], branches: [] });
+    const none = defineTables({ v: 7, tags: [] });
     const stale = await resumed("<ek-unlisted></ek-unlisted>", { tables: none });
     expect(stale.errors).toEqual([]);
     const staleBody = body(stale.html);

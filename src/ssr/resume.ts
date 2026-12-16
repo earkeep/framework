@@ -16,7 +16,6 @@ import {
   START,
   fnv1a,
   givenOf,
-  overlayPathOf,
   partRoots,
   bootstrap,
   type HostScript,
@@ -25,12 +24,10 @@ import {
 } from "../server_protocol.ts";
 
 export interface ResumeOptions {
-  /** The build's tables: a host whose tag, names, overlays or branches are not in them is not resumable. */
+  /** The build's tables: a host whose tag is not in them is not resumable. */
   tables: ResumeTables;
   /** Re-parse the output and fail on a path that misses its node (SSR-27). Default: in development builds. */
   check?: boolean;
-  /** The overlay paths a host runs under, outermost first. Default: what the views on the way up recorded. */
-  overlaysOf?: (host: Element) => string[];
   /** The URL of the runtime entry (a module that exports `wake`): the page gets the head bootstrap (SSR-29) that imports it
    * on the first wake. Without it the page has no bootstrap and each host is resolved when its element renders (SSR-28). */
   entry?: string;
@@ -96,7 +93,6 @@ interface AttrLike {
 
 interface InstanceLike {
   parts: (AttrLike | ChildLike)[];
-  prepared: { template: { innerHTML: string } };
 }
 
 type ContentLike =
@@ -218,9 +214,7 @@ function attrPart(part: AttrLike, base: Node, prefix: number[], ctx: Ctx): PartS
     return part.mods.length ? { k: KIND.event, a, n, e: 1 } : { k: KIND.event, a, n };
   }
   if (part.kind !== "attr" && part.kind !== "bool" && part.kind !== "prop") throw new Unsupported(`a ${part.kind} binding`);
-  const n = ctx.tables.indexOf("names", part.key);
-  if (n === undefined) throw new Unsupported(`the name ${part.key} is not in the name table`);
-  return { k: part.kind === "prop" ? KIND.property : KIND.attribute, a, n };
+  return { k: part.kind === "prop" ? KIND.property : KIND.attribute, a };
 }
 
 /** The tags of `elements` must be where the paths say, in the check. */
@@ -240,13 +234,11 @@ function childPart(part: ChildLike, base: Node, prefix: number[], ctx: Ctx): Par
   if (content.kind === "empty") return { k: KIND.conditional, a, r: before, m: 0 };
   if (content.kind === "template") {
     const elements = elementsOf(nodes);
-    const b = ctx.tables.indexOf("branches", content.instance.prepared.template.innerHTML);
-    if (b === undefined) throw new Unsupported("a conditional's template is not in the branch table");
     expectElements(elements, at, before, ctx);
     ctx.nested++;
     const q = describeInstance(content.instance, elements[0], [...at, before], ctx);
     ctx.nested--;
-    const script: PartScript = { k: KIND.conditional, a, r: before, m: elements.length, b };
+    const script: PartScript = { k: KIND.conditional, a, r: before, m: elements.length };
     if (q.length) script.q = q;
     return script;
   }
@@ -319,15 +311,6 @@ function removeMarkers(parent: Node) {
   }
 }
 
-function overlayChain(host: Element): string[] {
-  const out: string[] = [];
-  for (let n: Node | null = host; n; n = n instanceof ShadowRoot ? n.host : n.parentNode) {
-    const path = n instanceof Element ? overlayPathOf(n) : undefined;
-    if (path) out.unshift(path);
-  }
-  return out;
-}
-
 const shadowView = (el: Element): ShadowView | null => {
   const root = shadowOf(el);
   return root ? { styles: root.adoptedStyleSheets.length, kids: kidsOf(root) } : null;
@@ -364,8 +347,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const { tables } = options;
   // The hosts in document order: the ones described, and the ones that are not, which the browser draws again.
   type Found =
-    | { host: Element; c: number; o: number[]; p: PartScript[]; checks: Check[]; wakeLoad: boolean }
-    | { host: Element; c: number; given?: true };
+    { host: Element; c: number; p: PartScript[]; checks: Check[]; wakeLoad: boolean } | { host: Element; c: number; given?: true };
   let found: Found[] = [];
   const reasons = new Map<Element, string>();
   // The light-DOM hosts that are not described and were given children: put back as a fresh element has them (below).
@@ -376,23 +358,19 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     found = [];
     for (const host of hostsIn(doc)) {
       const ctx: Ctx = { tables, checks: [], nested: 0, flags: [] };
-      const c = tables.indexOf("tags", host.localName) ?? -1;
-      if (putBack.has(host)) {
-        found.push({ host, c, given: true });
-        continue;
-      }
+      let c = -1;
       try {
+        c = tables.indexOf("tags", host.localName) ?? -1;
+        if (putBack.has(host)) {
+          found.push({ host, c, given: true });
+          continue;
+        }
         if (shadowOf(host)?.mode === "closed") throw new Unsupported("its shadow root is closed");
         if (c < 0) throw new Unsupported("its tag is not in the tag table");
         const gave = gives.get(host);
         if (gave) throw new Unsupported(`its template gives content to <${gave.localName}>, which the browser draws again`);
-        const o = (options.overlaysOf ?? overlayChain)(host).map((path) => {
-          const index = tables.indexOf("overlays", path);
-          if (index === undefined) throw new Unsupported(`the overlay ${path} is not in the overlay table`);
-          return index;
-        });
         const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, host, ctx);
-        found.push({ host, c, o, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
+        found.push({ host, c, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
       } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
         reasons.set(host, `<${host.localName}> is not resumable: ${error.message}`);
@@ -434,8 +412,8 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     const holdsAsleep = "wakeLoad" in one ? one.wakeLoad : true;
     if (holdsAsleep && !WAKES.has(host.getAttribute("wake")!)) host.setAttribute("wake", "load");
     if ("p" in one) {
-      // The key order of the wire format: v, c, s, o, p.
-      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), ...(one.o.length ? { o: one.o } : {}), p: one.p });
+      // The key order of the wire format: v, c, s, p.
+      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), p: one.p });
     } else if (one.given) {
       // What is left is what the host was given, as a fresh element has it: its element keeps it and draws its own beside it (SSR-26).
       script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), u: 1, p: [] });

@@ -11,9 +11,6 @@ import type { ResumeOptions } from "../../src/ssr/resume.ts";
 export const tables = defineTables({
   v: 7,
   tags: ["ek-hello", "ek-link", "ek-pin", "ek-summary", "ek-panel", "ek-files-list", "ek-card", "ek-table"],
-  names: ["href", "class", "path"],
-  overlays: ["/", "/files"],
-  branches: ['<div class="panel"></div>'],
 });
 
 /** Defines `tag` as an element that draws `template(this)` into itself (or its shadow root). */

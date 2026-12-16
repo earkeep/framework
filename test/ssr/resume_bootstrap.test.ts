@@ -88,7 +88,7 @@ describe("a host the writer skips, on a page with an entry", () => {
   it("wakes on load: the page gets the runtime as a module script, and the check passes", async () => {
     const result = await resumed("<ek-hello></ek-hello><ek-table></ek-table>", {
       entry: ENTRY,
-      tables: defineTables({ v: 7, tags: ["ek-hello"], names: [], overlays: [], branches: [] }),
+      tables: defineTables({ v: 7, tags: ["ek-hello"] }),
     });
     expect(result.errors).toEqual([]);
     expect(result.warnings).toEqual(["<ek-table> is not resumable: its tag is not in the tag table"]);

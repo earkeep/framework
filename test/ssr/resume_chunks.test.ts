@@ -8,7 +8,7 @@ import { createHandler } from "../../src/ssr/handler.ts";
 import { createRenderer } from "../../src/ssr/render.ts";
 import { define } from "./resume_fixtures.ts";
 
-const tables = defineTables({ v: 1, tags: ["ek-ch-a", "ek-ch-b", "ek-ch-c", "ek-ch-d"], names: [], overlays: ["/a", "/b"], branches: [] });
+const tables = defineTables({ v: 1, tags: ["ek-ch-a", "ek-ch-b", "ek-ch-c", "ek-ch-d"] });
 
 /** A host that draws its name, notes the overlay it lives under, and writes the state of one model of that overlay. */
 function host(tag: string, overlay: string | null) {
