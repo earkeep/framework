@@ -35,6 +35,7 @@
   <li><a href="#act">One event that means many things</a></li>
   <li><a href="#helpers">Markup helper functions</a></li>
   <li><a href="#element-state">State kept in the element</a></li>
+  <li><a href="#passthrough-viewmodel">A ViewModel that only forwards to its model</a></li>
   <li><a href="#async-state">Loading and error state rebuilt in every model</a></li>
 </ul>
 
@@ -243,6 +244,25 @@ render(props: PanelProps) { return html`&lt;x-menu .label=${props.label} @pause-
 <p><b>Why it hurts.</b> The element is the one place a test or a story does not reach without mounting it: a ViewModel is a plain class, the element is a custom element. State in the element is also lost to the model: the ViewModel cannot react to it, and two views of one ViewModel (<a href="views.html#VW-5">VW-5</a>) disagree.</p>
 <p><b>Instead.</b> Put state that other code reads, or that a test should drive, in the ViewModel, as a field and a command. Keep in the element only what is about the DOM itself (a ref, a measured size). A UI element that draws only its props may keep a small private field such as "is this popover open", because nothing outside could meaningfully set it.</p>
 <p>Rules: <a href="views.html#VW-5">VW-5</a>, <a href="views.html#VW-6">VW-6</a>, <a href="views.html#VW-13">VW-13</a>, <a href="reactivity.html#RX-1">RX-1</a>. See <a href="reactivity.html">Reactivity</a> for where state lives.</p>
+
+<h2 id="passthrough-viewmodel">A ViewModel that only forwards to its model</h2>
+<p><b>The habit.</b> A ViewModel with no fields of its own: every getter reads the model's field of the same name, every setter writes it, every command calls the model's method of the same name. The screen's own state (a dialog open, a draft, "copied", the row being removed) sits in the model next to the entities, because the ViewModel has nowhere else to put it.</p>
+<p><b>Why it hurts.</b> The ViewModel is a second copy of the model's surface, written by hand and kept in step by hand, and the model mixes what the app knows with what one screen is doing. Every other user of the model sees that screen's dialog flags and has to leave them alone; a second screen over the same entities cannot have a dialog of its own; and a test of the screen has to drive a flag that only the screen reads through the model's API.</p>
+<p><b>Instead.</b> Split by who reads it. A model holds what several ViewModels share, talks to the backend, and holds the app's entities with the operations on them; when a screen must react to the outcome, its commands answer what happened (<code>Promise&lt;boolean&gt;</code>, the new entity) rather than setting that screen's flags. A ViewModel holds what its view is doing, as its own fields, and hands the view the model's entities, adapted for display where needed. A ViewModel whose view needs nothing shared needs no model at all, and stands on its own.</p>
+<pre><code><span class="c">// before: the model holds the screen's state; the ViewModel only forwards</span>
+class DevicesModel { view = null; revoking = null; copied = false; askRevoke(device: string) { this.revoking = device; } async revoke() { … this.revoking = null; } }
+class DevicesPageViewModel { get revoking() { return this.devices.revoking; } askRevoke(device: string) { this.devices.askRevoke(device); } … }
+
+<span class="c">// after: the model holds the devices and answers; the ViewModel holds the question</span>
+class DevicesModel { view = null; async revoke(device: string): Promise&lt;boolean&gt; { … } }
+class DevicesPageViewModel {
+  revoking: string | null = null;
+  constructor(private readonly devices: DevicesModel) {}
+  get view() { return this.devices.view; }
+  askRevoke(device: string) { this.revoking = device; }
+  async revoke() { if (this.revoking &amp;&amp; (await this.devices.revoke(this.revoking))) this.revoking = null; }
+}</code></pre>
+<p>Rules: <a href="views.html#VW-5">VW-5</a>, <a href="views.html#VW-6">VW-6</a>, <a href="views.html#VW-7">VW-7</a>. See <a href="reactivity.html">Reactivity</a> for where state lives.</p>
 
 <h2 id="async-state">Loading and error state rebuilt in every model</h2>
 <p><b>The habit.</b> Every model that loads has its own <code>loading</code> and <code>error</code> fields, set to <code>true</code> before the call and cleared after it, and every template starts with <code>if (vm.loading) return …</code>.</p>

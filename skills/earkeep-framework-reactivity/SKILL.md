@@ -34,6 +34,7 @@ Mutate in place (`push`, `todo.done = true`, `map.set`) or assign a new value; b
 - What one screen shows and edits (a draft, a selection, an open flag): the **ViewModel**, with getters that adapt model state to display-ready values.
 - Purely visual state of one control (menu open): a public field on the **UI element** (EL-5).
 - Derived values: a **getter**, never a copied field that must be kept in sync.
+- A ViewModel that only forwards each member to its model, with the screen's state kept in the model, is the passthrough antipattern (`antipatterns.html#passthrough-viewmodel`): move the screen's state into the ViewModel, have the model's commands answer what happened, and drop the model when the view needs nothing shared.
 
 ## Reacting outside templates
 
