@@ -244,7 +244,7 @@ function textPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   return script;
 }
 
-/** Events a browser sends with `composed: false`: they stop at a shadow root, so the bootstrap's window listener never hears them from inside one. */
+/** Events a browser sends with `composed: false`: they stop at a shadow root, so the bootstrap's listener on the document never hears them from inside one. */
 const UNCOMPOSED = new Set(
   (
     "change submit reset select toggle beforetoggle scroll scrollend invalid cancel close formdata slotchange abort error " +
@@ -253,38 +253,32 @@ const UNCOMPOSED = new Set(
   ).split(" "),
 );
 
-/** `load` never reaches the window (the document ends its path), and a window listener for `wheel` or a touch is passive, so it cannot
- * prevent what a part's `.prevent` is to prevent before the code loads. */
-const NEVER_AT_WINDOW = new Set(["load"]);
-const PASSIVE_AT_WINDOW = new Set(["wheel", "touchstart", "touchmove"]);
-
-const inShadowRoot = (el: Element): boolean => {
+/** Whether the bootstrap hears an event of `el` when it is one that stops at a shadow root: it is not in one, or the root is an
+ * one of a host that is described (its script has the bootstrap listen on the root, if it is open: a closed one is not described). */
+function heardAtRoot(el: Element): boolean {
   let node: Node = el;
   while (node.parentNode) node = node.parentNode;
-  return node instanceof ShadowRoot;
-};
+  return !(node instanceof ShadowRoot) || partRoots().has(node);
+}
 
 /** The part of an event the bootstrap hears, or none when the host cannot sleep through it: a type it does not listen for (neither
- * of the ten nor in the build's list), one that never reaches the window, one that never leaves the shadow root the element is in,
- * and a `.prevent` it could not honour (BLD-18). Every other modifier is kept: the replay runs the handlers. */
+ * of the ten nor in the build's list), or one that stops at a shadow root it has no listener on: not the root of a described host (BLD-18). The modifiers that decide
+ * before any code loads are bits of `e`: 1 `.prevent`, 2 `.stop`, 4 `.self` (they apply only when the event's target is the node).
+ * Every other modifier is kept: the replay runs the handlers. */
 function eventPart(type: string, mods: readonly string[], el: Element, a: number[], path: number[], ctx: Ctx): PartScript | null {
   // The ten the bootstrap always hears, then the build's own (`BuildTables.events`, which its bootstrap is given too).
   const n = [...EVENTS, ...ctx.tables.events].indexOf(type);
+  if (n < 0 || (UNCOMPOSED.has(type) && !heardAtRoot(el))) {
+    ctx.wakeLoad = true;
+    return null;
+  }
   const prevent = mods.includes("prevent");
-  if (n < 0 || NEVER_AT_WINDOW.has(type) || (prevent && PASSIVE_AT_WINDOW.has(type)) || (UNCOMPOSED.has(type) && inShadowRoot(el))) {
-    ctx.wakeLoad = true;
-    return null;
-  }
-  // The visitor's own event, before any code loads, reaches what is above the host and what a client render would have stopped
-  // below a `.stop`; and the bootstrap prevents on a flagged node however far the event came from, which `.self` would not allow.
-  if (mods.includes("stop") || (prevent && mods.includes("self"))) {
-    ctx.wakeLoad = true;
-    return null;
-  }
-  // The default of an event is prevented before any code loads for the node of a part the script lists: a part inside a repeat
+  const stop = mods.includes("stop");
+  const e = (prevent ? 1 : 0) | (stop ? 2 : 0) | ((prevent || stop) && mods.includes("self") ? 4 : 0);
+  // What the bootstrap does before any code loads is done for the node of a part the script lists: a part inside a repeat
   // or a conditional is listed again, by its path from the host, among the host's own (BLD-18).
-  if (ctx.nested && prevent) ctx.flags.push({ k: KIND.event, a: path, n, e: 1 });
-  return prevent ? { k: KIND.event, a, n, e: 1 } : { k: KIND.event, a, n };
+  if (ctx.nested && e) ctx.flags.push({ k: KIND.event, a: path, n, e });
+  return e ? { k: KIND.event, a, n, e } : { k: KIND.event, a, n };
 }
 
 /** The parts of one attribute-position binding. Only events and properties are on the wire: the browser finds every other

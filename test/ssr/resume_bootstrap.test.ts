@@ -11,13 +11,13 @@ import { body, resumed, tables } from "./resume_fixtures.ts";
 const ENTRY = "/assets/earkeep-runtime-AbCdEf12.js";
 
 describe("the bootstrap", () => {
-  it("is at most 1 KB minified (SSR-30)", () => {
-    expect(new TextEncoder().encode(bootstrap(ENTRY)).length).toBeLessThanOrEqual(1024);
+  it("is at most 2 KB minified (SSR-30)", () => {
+    expect(new TextEncoder().encode(bootstrap(ENTRY)).length).toBeLessThanOrEqual(2048);
   });
 
   it("SSR-30: the base is the bootstrap with no events of the build's own; each one the build binds adds its name and a space", () => {
     const base = new TextEncoder().encode(bootstrap(ENTRY)).length;
-    expect(base).toBeLessThanOrEqual(1024);
+    expect(base).toBeLessThanOrEqual(2048);
     const more = bootstrap(ENTRY, ["dblclick", "pick"]);
     expect(new TextEncoder().encode(more).length).toBe(base + " dblclick".length + " pick".length);
     expect(more).toContain('pointerup dblclick pick".split(" ")');

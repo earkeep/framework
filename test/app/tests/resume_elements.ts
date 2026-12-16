@@ -51,6 +51,45 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
+  "ek-shadow-change": () =>
+    class extends UIElement {
+      static shadow = true;
+      render() {
+        return html`<input @change=${() => log("change")} />`;
+      }
+    },
+  "ek-stop-out": () =>
+    class extends UIElement {
+      render() {
+        return html`<section @click=${() => log("outer")}><button @click.stop=${() => log("stop")}>Go</button></section>`;
+      }
+    },
+  "ek-self": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @click.prevent.self=${() => log("self")}><a href="#x">x</a></div>`;
+      }
+    },
+  "ek-img": () =>
+    class extends UIElement {
+      render() {
+        return html`<img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" @load=${() => log("load")} />`;
+      }
+    },
+  "ek-wheel": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @wheel.prevent=${() => log("wheel")}>x</p>`;
+      }
+    },
+
+  "ek-self-host": () =>
+    class extends UIElement {
+      render() {
+        return html`<ek-shadow-change @click.stop.self=${() => log("host")}></ek-shadow-change>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

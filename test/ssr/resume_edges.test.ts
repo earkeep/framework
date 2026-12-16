@@ -504,17 +504,13 @@ describe("bindings", () => {
     expect(listed.parts).toEqual([{ k: 3, a: [0], n: EVENTS.length + 1 }]);
   });
 
-  it("SSR-30: a listed event that cannot be heard from where it is, or prevented there, still wakes on load (BLD-18)", async () => {
-    const events = ["load", "toggle", "wheel", "slotchange", "loadedmetadata"];
+  it("SSR-30: a listed event that stops at a shadow root, or never reaches the window, is heard where it is (BLD-18)", async () => {
+    const events = ["load", "loadedmetadata", "slotchange", "toggle"];
     const shadow = (el: HTMLElement) => el.attachShadow({ mode: "open" });
-    // `load` never reaches the window; `toggle` stops at the shadow root; a passive window listener cannot prevent a wheel.
-    awakeOnLoad(await edge(() => html`<img @load=${() => {}}>`, { events }));
-    awakeOnLoad(await edge(() => html`<details @toggle=${() => {}}>x</details>`, { attach: shadow, events }));
-    asleep(await edge(() => html`<details @toggle=${() => {}}>x</details>`, { events }));
-    awakeOnLoad(await edge(() => html`<slot @slotchange=${() => {}}></slot>`, { attach: shadow, events }));
-    awakeOnLoad(await edge(() => html`<video @loadedmetadata=${() => {}}></video>`, { attach: shadow, events }));
-    awakeOnLoad(await edge(() => html`<p @wheel.prevent=${() => {}}>x</p>`, { events }));
-    asleep(await edge(() => html`<p @wheel.capture=${() => {}}>x</p>`, { events }));
+    asleep(await edge(() => html`<img @load=${() => {}}>`, { events }));
+    asleep(await edge(() => html`<details @toggle=${() => {}}>x</details>`, { attach: shadow, events }));
+    asleep(await edge(() => html`<slot @slotchange=${() => {}}></slot>`, { attach: shadow, events }));
+    asleep(await edge(() => html`<video @loadedmetadata=${() => {}}></video>`, { attach: shadow, events }));
   });
 
   it("a spread's .prevent inside a repeat is listed by its path, for each item (BLD-18)", async () => {
@@ -568,38 +564,84 @@ describe("bindings", () => {
     }
   });
 
-  it("a .stop keeps the host awake from load, and so does a .prevent with .self (BLD-18)", async () => {
-    // The visitor's own event, before any code loads, would run handlers above a sleeping host that a client render never reaches.
-    awakeOnLoad(await edge(() => html`<button @click.stop=${() => {}}>x</button>`));
-    awakeOnLoad(await edge(() => html`<button @click.prevent.stop=${() => {}}>x</button>`));
-    awakeOnLoad(await edge(() => html`<p ${spread({ "@click.stop": () => {} })}>x</p>`));
-    awakeOnLoad(await edge(() => html`<div @click.self.prevent=${() => {}}><a href="#x">x</a></div>`));
-  });
-
-  it("a .prevent on a wheel or a touch is no part: the bootstrap does not hear them, so the host wakes on load (BLD-18)", async () => {
-    for (const template of [
-      () => html`<p @wheel.prevent=${() => {}}>x</p>`,
-      () => html`<p @touchstart.prevent=${() => {}}>x</p>`,
-      () => html`<p @touchmove.prevent=${() => {}}>x</p>`,
-    ]) {
+  it("a .stop, and a .prevent with .self, are bits of the part's e: the host sleeps (BLD-18)", async () => {
+    const part = (e: number) => [{ k: 3, a: [0], n: click, e }];
+    const cases: [() => unknown, number][] = [
+      [() => html`<button @click.stop=${() => {}}>x</button>`, 2],
+      [() => html`<button @click.prevent.stop=${() => {}}>x</button>`, 3],
+      [() => html`<p ${spread({ "@click.stop": () => {} })}>x</p>`, 2],
+      [() => html`<div @click.self.prevent=${() => {}}><a href="#x">x</a></div>`, 5],
+      [() => html`<div @click.stop.self=${() => {}}><a href="#x">x</a></div>`, 6],
+    ];
+    for (const [template, e] of cases) {
       const r = await edge(template);
-      awakeOnLoad(r);
-      expect(r.parts).toEqual([]);
+      asleep(r);
+      expect(r.parts).toEqual(part(e));
     }
+    // A .self alone decides nothing before the code loads.
+    const self = await edge(() => html`<div @click.self=${() => {}}>x</div>`);
+    expect(self.parts).toEqual([{ k: 3, a: [0], n: click }]);
   });
 
-  it("a change or a submit inside a shadow root wakes the host on load: those events stop at the root (BLD-18)", async () => {
+  it("a .stop inside a repeat is listed by its path, like a .prevent (BLD-18)", async () => {
+    const r = await edge(
+      () =>
+        html`<ul>${repeat(
+          ["a", "b"],
+          (k) => k,
+          (k) => html`<li><button @click.stop=${() => {}}>${k}</button></li>`,
+        )}</ul>`,
+    );
+    asleep(r);
+    expect(r.parts.slice(1)).toEqual([
+      { k: 3, a: [0, 0, 0], n: click, e: 2 },
+      { k: 3, a: [0, 1, 0], n: click, e: 2 },
+    ]);
+  });
+
+  it("a .prevent on a wheel or a touch is a part like any: the bootstrap's listeners are not passive (BLD-18)", async () => {
+    const events = ["touchmove", "touchstart", "wheel"];
+    for (const [i, template] of [
+      () => html`<p @touchmove.prevent=${() => {}}>x</p>`,
+      () => html`<p @touchstart.prevent=${() => {}}>x</p>`,
+      () => html`<p @wheel.prevent=${() => {}}>x</p>`,
+    ].entries()) {
+      const r = await edge(template, { events });
+      asleep(r);
+      expect(r.parts).toEqual([{ k: 3, a: [0], n: EVENTS.length + i, e: 1 }]);
+    }
+    // Not in the build's list: it wakes on load.
+    awakeOnLoad(await edge(() => html`<p @wheel.prevent=${() => {}}>x</p>`));
+  });
+
+  it("an event that stops at a shadow root sleeps when the root is one of a described host, and wakes on load in a root no host of ours drew into (BLD-18)", async () => {
     const shadow = (el: HTMLElement) => el.attachShadow({ mode: "open" });
     for (const template of [() => html`<input @change=${() => {}}>`, () => html`<form @submit.prevent=${() => {}}></form>`]) {
       const r = await edge(template, { attach: shadow });
-      expect(r.result.warnings).toEqual([]);
-      expect(r.html).toMatch(/^<ek-edge-\d+ wake="load">/);
-      expect(r.scripts[0].p).toEqual([]);
+      asleep(r);
     }
-    // An event that is composed, and a light-DOM host, are heard by the bootstrap as before.
     const composed = await edge(() => html`<button @click=${() => {}}>x</button>`, { attach: shadow });
     expect(composed.html).toMatch(/^<ek-edge-\d+>/);
     asleep(await edge(() => html`<input @change=${() => {}}>`));
+    // A root no host of ours drew into (an element of the page's own) has no listener of the bootstrap's.
+    define("ek-edge-leaf", () => html`<input @change=${() => {}}>`);
+    customElements.define(
+      "ek-edge-plain",
+      class extends HTMLElement {
+        connectedCallback() {
+          this.attachShadow({ mode: "open" }).appendChild(this.ownerDocument!.createElement("ek-edge-leaf"));
+        }
+      },
+    );
+    const plain = await resumed("<ek-edge-plain></ek-edge-plain>", { tables: defineTables({ v: 1, tags: ["ek-edge-leaf"] }) });
+    expect(plain.errors).toEqual([]);
+    expect(plain.html).toContain('<ek-edge-leaf wake="load">');
+    // The light children of a host inside a root are heard at that root too.
+    define("ek-edge-in", () => html`<input @change=${() => {}}>`);
+    define("ek-edge-out", () => html`<ek-edge-in></ek-edge-in>`, shadow);
+    const nested = await resumed("<ek-edge-out></ek-edge-out>", { tables: defineTables({ v: 1, tags: ["ek-edge-in", "ek-edge-out"] }) });
+    expect(nested.errors).toEqual([]);
+    expect(nested.html).not.toContain("wake=");
   });
 });
 

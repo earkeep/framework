@@ -5,7 +5,25 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { fnv1a } from "../../../src/resume/wire.ts";
-import { EVENTS_OF_BUILD, card, events, filesList, hello, inBrowser, nested, parsing, pin, script, type Parsed } from "./resume_pages.ts";
+import {
+  EVENTS_OF_BUILD,
+  selfHost,
+  card,
+  events,
+  image,
+  selfPrevent,
+  shadowChange,
+  stopper,
+  wheel,
+  filesList,
+  hello,
+  inBrowser,
+  nested,
+  parsing,
+  pin,
+  script,
+  type Parsed,
+} from "./resume_pages.ts";
 
 afterEach(() => document.querySelectorAll("iframe").forEach((frame) => frame.remove()));
 
@@ -70,6 +88,81 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     page.doc.querySelector("p")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true }));
     await wait(150);
     expect(win.__loaded).toBeUndefined();
+  });
+
+  it("SSR-30: a change inside a shadow root, which stops at the root, wakes a sleeping host and replays", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(shadowChange());
+    await page.close();
+    const win = page.win as Page;
+    const input = page.doc.querySelector("ek-shadow-change")!.shadowRoot!.querySelector("input")!;
+    expect(win.__loaded).toBeUndefined();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => (win.__log?.length ?? 0) >= 1, "the change ran its handler");
+    await wait(100);
+    expect(win.__log).toEqual(["change"]);
+    expect(win.__loaded).toEqual(["ek-shadow-change"]);
+    expect(page.doc.querySelector("ek-shadow-change")!.shadowRoot!.querySelector("input")).toBe(input);
+  });
+
+  it("SSR-30: a .stop stops the visitor's own event before the wake, so a listener above never hears it, as in a client render", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(stopper());
+    await page.close();
+    const win = page.win as Page;
+    // A listener below the bootstrap's in the capture phase hears the visitor's own click, unless it is stopped.
+    let heard = 0;
+    page.doc.body.addEventListener("click", () => heard++, true);
+    page.doc.querySelector("button")!.click();
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    // A client render runs the button's handler and not the section's: the click is stopped where the button binds it.
+    expect(win.__log).toEqual(["stop"]);
+    // Only the replay reached it: as many times as in a client render.
+    expect(heard).toBe(1);
+  });
+
+  it("SSR-30: a .prevent with .self prevents the default only for a click on the element itself", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(selfPrevent());
+    await page.close();
+    const click = () => new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    // dispatchEvent answers false for a click whose default was prevented by the time it returns: the visitor's own, before any code.
+    expect(page.doc.querySelector("a")!.dispatchEvent(click())).toBe(true);
+    expect(page.doc.querySelector("div")!.dispatchEvent(click())).toBe(false);
+  });
+
+  it("SSR-30: a .stop.self on a shadow host counts a click from inside its root as the host's own, as the client does", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(selfHost());
+    await page.close();
+    let heard = 0;
+    page.doc.body.addEventListener("click", () => heard++);
+    const inner = page.doc.querySelector("ek-shadow-change")!.shadowRoot!.querySelector("button")!;
+    inner.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true }));
+    // Stopped at the document's capture: the body's bubbling listener never heard the visitor's own click.
+    expect(heard).toBe(0);
+  });
+
+  it("SSR-30: a load event wakes the host that binds it: the document hears what the window does not", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(image());
+    await page.close();
+    const win = page.win as Page;
+    await until(() => (win.__log?.length ?? 0) >= 1, "the load ran its handler");
+    expect(win.__log).toEqual(["load"]);
+    expect(win.__loaded).toEqual(["ek-img"]);
+  });
+
+  it("SSR-30: a .prevent on a wheel prevents before the wake: the bootstrap's listener is not passive", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(wheel());
+    await page.close();
+    const win = page.win as Page;
+    const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true });
+    page.doc.querySelector("p")!.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    await until(() => (win.__log?.length ?? 0) >= 1, "the wheel ran its handler");
   });
 
   it("replays events in the order they happened, each once", async () => {

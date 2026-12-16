@@ -4,7 +4,7 @@
  * chunks of the body with the chance to change the page between them.
  */
 import { bootstrap } from "../../../src/resume/bootstrap.ts";
-import { defineTables } from "../../../src/resume/wire.ts";
+import { defineTables, fnv1a } from "../../../src/resume/wire.ts";
 
 /** The tables of the examples (docs: the examples of the resumable render), build id 7. */
 export const tables = defineTables({
@@ -33,6 +33,12 @@ export const tables = defineTables({
     "ek-expando",
     "ek-spread-field",
     "ek-events",
+    "ek-shadow-change",
+    "ek-stop-out",
+    "ek-self",
+    "ek-img",
+    "ek-wheel",
+    "ek-self-host",
   ],
 });
 
@@ -55,7 +61,7 @@ export const pin = () =>
     ],
   })}</ek-pin>`;
 /** A host whose template binds two events beyond the ten, which a build lists (`BuildTables.events`): `dblclick` and `pick`. */
-export const EVENTS_OF_BUILD = ["dblclick", "pick"];
+export const EVENTS_OF_BUILD = ["dblclick", "load", "pick", "wheel"];
 export const events = () =>
   `<ek-events><p>x</p>${script({
     v: 7,
@@ -63,9 +69,29 @@ export const events = () =>
     s: 4111221743,
     p: [
       { k: 3, a: [0], n: 10 },
-      { k: 3, a: [0], n: 11 },
+      { k: 3, a: [0], n: 12 },
     ],
   })}</ek-events>`;
+const part = (c: number, tags: string, p: object[]) => script({ v: 7, c, s: fnv1a(tags), p });
+/** A change inside a shadow root: the event stops at the root, so the bootstrap listens on the root. */
+export const shadowChange = () =>
+  `<ek-shadow-change><template shadowrootmode="open"><input></template>${part(23, "input", [{ k: 3, a: [-1, 0], n: 2 }])}</ek-shadow-change>`;
+/** A `.stop` (e bit 2): the bootstrap stops the visitor's own event, which the replay then sends through the handlers. */
+export const stopper = () =>
+  `<ek-stop-out><section><button>Go</button></section>${part(24, "section,button", [
+    { k: 3, a: [0], n: 0 },
+    { k: 3, a: [0, 0], n: 0, e: 2 },
+  ])}</ek-stop-out>`;
+/** A `.prevent.self` (e bits 1 and 4): prevented only when the target is the element itself. */
+export const selfPrevent = () => `<ek-self><div><a href="#x">x</a></div>${part(25, "div,a", [{ k: 3, a: [0], n: 0, e: 5 }])}</ek-self>`;
+/** A `load` event, which only a listener on the document hears (its path leaves out the window). */
+export const image = () =>
+  `<ek-img><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">${part(26, "img", [{ k: 3, a: [0], n: 11 }])}</ek-img>`;
+/** A `.prevent` on a wheel, which a window or document listener cannot prevent unless it is not passive. */
+export const wheel = () => `<ek-wheel><p>x</p>${part(27, "p", [{ k: 3, a: [0], n: 13, e: 1 }])}</ek-wheel>`;
+/** A `.stop.self` on a shadow host (e 6): a click from inside the host's root has the host as its target at the document. */
+export const selfHost = () =>
+  `<ek-self-host><ek-shadow-change><template shadowrootmode="open"><button>b</button></template></ek-shadow-change>${part(28, "ek-shadow-change", [{ k: 3, a: [0], n: 0, e: 6 }])}</ek-self-host>`;
 export const summary = () =>
   `<ek-summary><h2>Hello Ada, you have 2 files</h2>${script({
     v: 7,

@@ -79,6 +79,7 @@ export interface ItemScript {
   k: number;
   /** An event part: the index in `EVENTS`, then in the build's `events`. */
   n?: number;
+  /** What the bootstrap does before any code loads for the node of an event part: 1 prevents the default, 2 stops the event, 4 only when the target is the node itself. */
   e?: number;
   /** A text part: the gap, the units into it and how many it holds (to the end of the gap when left out). */
   g?: number;
