@@ -116,6 +116,121 @@ export class Box extends UIElement<{}> { #k = ""; set(v: string) { this.#k = v; 
     expect(analyze(`#a = 0; w(p: number[]) { let x = 0; [x, <number>this.#a] = p; void x; } ${g}`).errors).toHaveLength(1);
   });
 
+  describe("what runs while the class is built", () => {
+    const g = `get total() { return this.#total; }`;
+    it.each([
+      ["a forEach callback", `#total = 0; constructor(rows: { n: number }[]) { rows.forEach((r) => { this.#total += r.n; }); } ${g}`],
+      ["a map callback", `#total = 0; constructor(rows: number[]) { rows.map((r) => (this.#total += r)); } ${g}`],
+      [
+        "a reduce callback",
+        `#total = 0; constructor(rows: number[]) { rows.reduce((a, r) => { this.#total = a + r; return a; }, 0); } ${g}`,
+      ],
+      ["a Map's forEach", `#total = 0; constructor(m: Map<string, number>) { m.forEach((v) => { this.#total += v; }); } ${g}`],
+      ["a Promise executor", `#total = 0; #p = new Promise<void>((done) => { this.#total = 1; done(); }); ${g}`],
+      ["a function called where it stands", `#total = 0; constructor() { (() => { this.#total = 1; })(); } ${g}`],
+      ["a private method only the constructor calls", `#total = 0; constructor() { this.#reset(); } #reset() { this.#total = 1; } ${g}`],
+      [
+        "a TypeScript private method only the constructor calls",
+        `#total = 0; constructor() { this.reset(); } private reset() { this.#total = 1; } ${g}`,
+      ],
+      [
+        "an instance method only the constructor calls, beside a static one of the same name",
+        `#total = 0; constructor() { this.reset(); } private reset() { this.#total = 1; } private static reset() {} static s = this.reset(); ${g}`,
+      ],
+      ["a method only an initializer calls", `#total = 0; #seed = this.reset(); private reset() { this.#total = 1; return 1; } ${g}`],
+      [
+        "a method only another such method calls",
+        `#total = 0; constructor() { this.a(); } private a() { this.b(); } private b() { this.#total = 1; } ${g}`,
+      ],
+    ])("accepts %s", (_name, body) => {
+      expect(analyze(body).errors).toEqual([]);
+    });
+
+    it.each([
+      [
+        "the same forEach callback in a method",
+        `#total = 0; load(rows: { n: number }[]) { rows.forEach((r) => { this.#total += r.n; }); } ${g}`,
+      ],
+      ["a callback kept for later", `#total = 0; constructor(on: (f: () => void) => void) { on(() => { this.#total = 1; }); } ${g}`],
+      ["a timer callback", `#total = 0; constructor() { setTimeout(() => { this.#total = 1; }); } ${g}`],
+      ["a Promise made with no arguments, and a method that writes", `#total = 0; #p = new Promise; w() { this.#total = 1; } ${g}`],
+      [
+        "an async function started by the constructor",
+        `#total = 0; constructor() { void (async () => { this.#total = await Promise.resolve(1); })(); } ${g}`,
+      ],
+      [
+        "an async callback to forEach",
+        `#total = 0; constructor(r: number[]) { r.forEach(async (x) => { await 0; this.#total = x; }); } ${g}`,
+      ],
+      ["an async Promise executor", `#total = 0; #p = new Promise(async (done) => { await 0; this.#total = 1; done(1); }); ${g}`],
+      [
+        "an async method the constructor starts",
+        `#total = 0; constructor() { void this.#load(); } async #load() { this.#total = await Promise.resolve(1); } ${g}`,
+      ],
+      [
+        "a generator method the constructor keeps",
+        `#total = 0; #it = this.gen(); private *gen() { yield 1; this.#total = 2; } step() { this.#it.next(); } ${g}`,
+      ],
+      [
+        "a method bound in the constructor",
+        `#total = 0; constructor(on: (f: () => void) => void) { on(this.bump.bind(this)); } private bump() { this.#total += 1; } ${g}`,
+      ],
+      [
+        "a method stored by the constructor",
+        `#total = 0; #h: (() => void) | undefined; constructor() { this.#h = this.bump; } private bump() { this.#total += 1; } fire() { this.#h?.(); } ${g}`,
+      ],
+      [
+        "a method called on another instance",
+        `#total = 0; constructor() { this.#reset(); } #reset() { this.#total = 1; } add(o: Model) { o.#reset(); } ${g}`,
+      ],
+      [
+        "a method called by name from a string",
+        `#total = 0; constructor() { this.reset(); } private reset() { this.#total = 1; } again() { this["reset"](); } ${g}`,
+      ],
+      [
+        "a method the constructor and another member call",
+        `#total = 0; constructor() { this.reset(); } private reset() { this.#total = 1; } again() { this.reset(); } ${g}`,
+      ],
+      [
+        "a private method that is handed out",
+        `#total = 0; constructor() { this.#reset(); } #reset() { this.#total = 1; } get r() { return this.#reset; } ${g}`,
+      ],
+    ])("reports %s", (_name, body) => {
+      expect(analyze(body).errors.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("lazy initialization in the getter", () => {
+    it("accepts a getter whose only write is its own ??=, ||= or &&=", () => {
+      expect(analyze(`#d: { a: number } | undefined; get defaults() { return (this.#d ??= { a: 1 }); }`).errors).toEqual([]);
+      expect(analyze(`#id = 0; get id() { return (this.#id ||= 1); }`).errors).toEqual([]);
+      expect(analyze(`#id = 1; get id() { return (this.#id &&= 2); }`).errors).toEqual([]);
+    });
+
+    it("reports it when another member writes the field, or the getter writes it plainly", () => {
+      expect(analyze(`#d = 0; get d() { return (this.#d ??= 1); } reset() { this.#d = 0; }`).errors).toHaveLength(1);
+      expect(analyze(`#d = 0; get d() { return (this.#d = 1); }`).errors).toHaveLength(1);
+      expect(analyze(`#d = 0; get d() { return (this.#d ??= 1); } get other() { return this.#d; }`).errors).toHaveLength(1);
+    });
+  });
+
+  it("does not report a getter that reaches into a # array or object, or one only mutated in place", () => {
+    expect(analyze(`#items: string[] = []; load(r: string[]) { this.#items = r; } get n() { return this.#items.length; }`).errors).toEqual(
+      [],
+    );
+    expect(analyze(`#items: string[] = []; add(x: string) { this.#items.push(x); } get items() { return this.#items; }`).errors).toEqual(
+      [],
+    );
+  });
+
+  it("checks the classes the plugin instruments, stories and tests among them", () => {
+    const root = writeProject({
+      "index.html": `<!doctype html><html><body></body></html>`,
+      "src/box.stories.ts": `export class Fixture { #k = ""; set(v: string) { this.#k = v; } get k() { return this.#k; } }`,
+    });
+    expect(new Project(root, options).analysis().errors.filter((e) => e.includes("BLD-22"))).toHaveLength(1);
+  });
+
   it("does not take a nested class's own # write for the outer class's", () => {
     expect(analyze(`#a = 0; get g() { return this.#a; } n() { return class { #a = 0; w() { this.#a = 1; } }; }`).errors).toEqual([]);
   });

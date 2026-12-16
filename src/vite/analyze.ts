@@ -57,56 +57,159 @@ function onlyPrivateReads(body: ts.Block, checker: ts.TypeChecker): string[] {
   return other ? [] : [...new Set(names)];
 }
 
-/** The `#name`s the class assigns to after construction: in a method, an accessor or a function, also one the constructor or a field
- * initializer sets up for later (a callback), but not the constructor's own statements. Any function made there counts, even one that runs at once: syntax cannot tell. A field only those set is a constant, which
- * a cached getter reads correctly. A nested class has its own `#` names. */
-function writtenLater(cls: ts.ClassDeclaration): Set<string> {
-  const written = new Set<string>();
-  const target = (node: ts.Node): void => {
-    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node))
-      target(node.expression);
-    else if (ts.isPropertyAccessExpression(node)) {
-      if (node.expression.kind === ts.SyntaxKind.ThisKeyword && ts.isPrivateIdentifier(node.name)) written.add(node.name.text.slice(1));
-    } else if (ts.isArrayLiteralExpression(node)) node.elements.forEach(target);
-    else if (ts.isSpreadElement(node)) target(node.expression);
-    else if (ts.isObjectLiteralExpression(node)) {
-      for (const property of node.properties) target(ts.isPropertyAssignment(property) ? property.initializer : property);
-    } else if (ts.isSpreadAssignment(node)) target(node.expression);
-  };
-  /** `building`: inside the constructor or an initializer, where only a function made there can run later. */
-  const visit = (node: ts.Node, building: boolean): void => {
-    if (ts.isFunctionLike(node) && !ts.isConstructorDeclaration(node)) building = false;
-    if (!building) {
-      if (ts.isForOfStatement(node) || ts.isForInStatement(node)) target(node.initializer);
-      if (
-        ts.isBinaryExpression(node) &&
-        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-      )
-        target(node.left);
-      else if (
-        (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-        (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
-      )
-        target(node.operand);
-    }
+/** Callees that run the function they are given before they return, by the name they are called with. */
+const SYNC_CALLEES = new Set([
+  "forEach",
+  "map",
+  "filter",
+  "reduce",
+  "reduceRight",
+  "some",
+  "every",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "flatMap",
+]);
+
+/** Whether a function goes on running after it returns to its caller: an async function or a generator. */
+function runsOn(fn: ts.FunctionLikeDeclaration): boolean {
+  return !!fn.asteriskToken || !!ts.getModifiers(fn)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
+}
+
+/** The functions that run at once where they are written: a callback given to `forEach`, `map` and the like, a `new Promise`
+ * executor, and a function called where it stands. */
+function runAtOnce(node: ts.Node): ts.Node[] {
+  // An async function or a generator runs on after the first `await` or `yield`: not at once.
+  const functions = (nodes: readonly ts.Node[]) => nodes.filter((n) => (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && !runsOn(n));
+  if (ts.isCallExpression(node)) {
+    const callee = node.expression;
+    if (ts.isPropertyAccessExpression(callee) && SYNC_CALLEES.has(callee.name.text)) return functions(node.arguments.slice(0, 1));
+    const called = ts.isParenthesizedExpression(callee) ? callee.expression : callee;
+    return functions([called]);
+  }
+  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "Promise")
+    return functions((node.arguments ?? []).slice(0, 1));
+  return [];
+}
+
+/** The key a method of the class is known by: `#name` for a private name, the name for a TypeScript `private` one. */
+function privateMethodKey(member: ts.Node): string | undefined {
+  // A static method is the class's, an async or generator method runs on after the constructor returns.
+  if (!ts.isMethodDeclaration(member) || runsOn(member) || ts.getModifiers(member)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword))
+    return undefined;
+  if (ts.isPrivateIdentifier(member.name)) return member.name.text;
+  const hidden = ts.getModifiers(member)?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword);
+  return hidden && ts.isIdentifier(member.name) ? member.name.text : undefined;
+}
+
+/** Walks the class the way the code runs: `building` is true in the constructor, in a field initializer and in a private method only
+ * those call, where nothing yet runs later except a function made there that is kept (a callback). A nested class has its own names. */
+function walkClass(cls: ts.ClassDeclaration, constructing: Set<string>, onNode: (node: ts.Node, building: boolean) => void) {
+  const atOnce = new Set<ts.Node>();
+  const visit = (node: ts.Node, building: boolean, member?: boolean): void => {
+    if (ts.isFunctionLike(node) && !ts.isConstructorDeclaration(node) && !member && !(building && atOnce.has(node))) building = false;
+    for (const f of runAtOnce(node)) atOnce.add(f);
+    onNode(node, building);
     ts.forEachChild(node, (child) => {
       if (!ts.isClassLike(child)) visit(child, building);
     });
   };
-  ts.forEachChild(cls, (member) => visit(member, ts.isConstructorDeclaration(member) || ts.isPropertyDeclaration(member)));
+  ts.forEachChild(cls, (member) => {
+    // A static member runs on the class, with its own `this`.
+    if (
+      ts.isClassStaticBlockDeclaration(member) ||
+      (ts.canHaveModifiers(member) && ts.getModifiers(member)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword))
+    )
+      return;
+    const key = privateMethodKey(member);
+    visit(member, ts.isConstructorDeclaration(member) || ts.isPropertyDeclaration(member) || (!!key && constructing.has(key)), true);
+  });
+}
+
+/** The private methods only construction calls (the constructor, a field initializer, or another such method), which are no later
+ * than the constructor itself. */
+function constructionMethods(cls: ts.ClassDeclaration): Set<string> {
+  const methods = new Set(cls.members.map(privateMethodKey).filter((k): k is string => !!k));
+  const constructing = new Set<string>();
+  for (;;) {
+    const inside = new Set<string>();
+    const outside = new Set<string>();
+    walkClass(cls, constructing, (node, building) => {
+      const name = ts.isPropertyAccessExpression(node)
+        ? node.name.text
+        : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+          ? node.argumentExpression.text
+          : undefined;
+      if (name === undefined || !methods.has(name)) return;
+      // Only a call on `this` is construction's use; handing the method out, binding it or calling it on another object is not.
+      const onThis = (node as ts.PropertyAccessExpression).expression.kind === ts.SyntaxKind.ThisKeyword;
+      const called = ts.isCallExpression(node.parent) && node.parent.expression === node;
+      (building && onThis && called ? inside : outside).add(name);
+    });
+    const next = new Set([...inside].filter((k) => !outside.has(k)));
+    if (next.size === constructing.size) return constructing;
+    for (const k of next) constructing.add(k);
+  }
+}
+
+/** A write to a `#name` after construction, and whether it is a `??=`, `||=` or `&&=`. */
+interface Write {
+  node: ts.Node;
+  logical: boolean;
+}
+
+/** The `#name`s the class assigns to after construction: in a method, an accessor or a function, also one the constructor or a field
+ * initializer sets up for later (a callback), but not the constructor's own statements, a private method only they call, or a
+ * callback that runs at once (`forEach`, `map`, a `new Promise` executor). A field only those set is a constant, which a cached
+ * getter reads correctly. A nested class has its own `#` names. */
+function writtenLater(cls: ts.ClassDeclaration): Map<string, Write[]> {
+  const written = new Map<string, Write[]>();
+  const target = (node: ts.Node, site: Write): void => {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node))
+      target(node.expression, site);
+    else if (ts.isPropertyAccessExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ThisKeyword && ts.isPrivateIdentifier(node.name)) {
+        const name = node.name.text.slice(1);
+        written.set(name, [...(written.get(name) ?? []), site]);
+      }
+    } else if (ts.isArrayLiteralExpression(node)) node.elements.forEach((e) => target(e, site));
+    else if (ts.isSpreadElement(node)) target(node.expression, site);
+    else if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) target(ts.isPropertyAssignment(property) ? property.initializer : property, site);
+    } else if (ts.isSpreadAssignment(node)) target(node.expression, site);
+  };
+  const logical = [ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken];
+  walkClass(cls, constructionMethods(cls), (node, building) => {
+    if (building) return;
+    if (ts.isForOfStatement(node) || ts.isForInStatement(node)) target(node.initializer, { node, logical: false });
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    )
+      target(node.left, { node, logical: logical.includes(node.operatorToken.kind) });
+    else if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+    )
+      target(node.operand, { node, logical: false });
+  });
   return written;
 }
 
 /** BLD-22: the getters of `cls` that read only `#` fields the class changes. A `#` field is not observable and a getter is cached
- * until something it tracked changes, so such a getter is worked out once and never again. */
+ * until something it tracked changes, so such a getter is worked out once and never again. A lazy `??=` in the getter itself that
+ * is the field's only write sets it once, which a cached getter reads correctly. */
 function privateGetters(cls: ts.ClassDeclaration, checker: ts.TypeChecker, where: (node: ts.Node) => string): string[] {
   const out: string[] = [];
   const written = writtenLater(cls);
   for (const member of cls.members) {
     if (!ts.isGetAccessorDeclaration(member) || !member.body || ts.isPrivateIdentifier(member.name)) continue;
     if (ts.getModifiers(member)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword)) continue;
-    const fields = onlyPrivateReads(member.body, checker).filter((f) => written.has(f));
+    const changed = (f: string) => written.get(f)?.some((w) => !(w.logical && w.node.pos >= member.pos && w.node.end <= member.end));
+    const fields = onlyPrivateReads(member.body, checker).filter(changed);
     if (!fields.length) continue;
     const list = fields.map((f) => `#${f}`).join(", ");
     out.push(
