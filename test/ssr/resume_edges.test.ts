@@ -554,11 +554,64 @@ describe("bindings", () => {
     expect(r.html).toContain('<option value="b" selected');
   });
 
-  it("a listener of the document or the window keeps the host adopted and awake from load (BLD-18)", async () => {
+  it("a listener of the document or the window is listed on the host's record, apart from the parts, and the host sleeps (BLD-18)", async () => {
+    // keydown is one of the ten; a window's listener says so with w.
     const doc = await edge(() => html`<p @document:keydown=${() => {}}>${"x"}</p>`);
-    awakeOnLoad(doc);
+    asleep(doc);
     expect(doc.parts).toEqual([{ k: 0, a: [0], g: 0, f: 0 }]);
+    expect(doc.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keydown") }]);
+    // Not in t: no event has the host on its path, and t is for the hosts an event reaches through the tree.
+    expect(doc.scripts[0].t).toBeUndefined();
+    const win = await edge(() => html`<p @window:resize=${() => {}}>x</p>`, { events: ["resize"] });
+    asleep(win);
+    expect(win.parts).toEqual([]);
+    expect(win.scripts[0].d).toEqual([{ n: EVENTS.length, w: 1 }]);
+    expect(win.scripts[0].t).toBeUndefined();
+    // Both, and an element's own listener of the same event: three records of their own, in the order of the template.
+    const both = await edge(() => html`<p @click=${() => {}} @window:click=${() => {}} @document:click=${() => {}}>x</p>`);
+    asleep(both);
+    expect(both.parts).toEqual([{ k: 3, a: [0], n: click }]);
+    expect(both.scripts[0].d).toEqual([{ n: click, w: 1 }, { n: click }]);
+  });
+
+  it("a global listener in each item of a repeat is one entry, and one in a branch that is not drawn is none (BLD-18)", async () => {
+    const r = await edge(
+      () =>
+        html`<ul>${repeat(
+          [1, 2, 3],
+          (i) => i,
+          (i) => html`<li @document:keyup=${() => {}}>${i}</li>`,
+        )}</ul>${false ? html`<b @window:keydown=${() => {}}></b>` : null}`,
+    );
+    asleep(r);
+    expect(r.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keyup") }]);
+  });
+
+  it("a global listener the bootstrap cannot hear gives its host wake=load: an event no template lists, a .stop, a .prevent with .self, a .prevent on an event not listed as blocking (BLD-18)", async () => {
     awakeOnLoad(await edge(() => html`<p @window:resize=${() => {}}>x</p>`));
+    awakeOnLoad(await edge(() => html`<p @document:click.stop=${() => {}}>x</p>`));
+    awakeOnLoad(await edge(() => html`<p @document:click.prevent.self=${() => {}}>x</p>`));
+    const unblocked = await edge(() => html`<p @window:wheel.prevent=${() => {}}>x</p>`, { events: ["wheel"], blocking: [] });
+    awakeOnLoad(unblocked);
+    expect(unblocked.scripts[0].d).toBeUndefined();
+    // One of them that wakes on load does not take the others from the record.
+    const mixed = await edge(() => html`<p @document:click.stop=${() => {}} @document:keyup=${() => {}}>x</p>`);
+    awakeOnLoad(mixed);
+    expect(mixed.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keyup") }]);
+  });
+
+  it("a global .prevent is e 1 and sleeps when the build lists the event as blocking; .self, .capture and .passive alone sleep too (BLD-18)", async () => {
+    const wheel = await edge(() => html`<p @window:wheel.prevent=${() => {}}>x</p>`, { events: ["wheel"] });
+    asleep(wheel);
+    expect(wheel.scripts[0].d).toEqual([{ n: EVENTS.length, w: 1, e: 1 }]);
+    const key = await edge(() => html`<p @document:keydown.prevent.capture=${() => {}}>x</p>`);
+    asleep(key);
+    expect(key.scripts[0].d).toEqual([{ n: EVENTS.indexOf("keydown"), e: 1 }]);
+    const others = await edge(
+      () => html`<p @document:click.self=${() => {}} @document:keyup.capture=${() => {}} @window:keydown.passive=${() => {}}>x</p>`,
+    );
+    asleep(others);
+    expect(others.scripts[0].d).toEqual([{ n: click }, { n: EVENTS.indexOf("keyup") }, { n: EVENTS.indexOf("keydown"), w: 1 }]);
   });
 
   it("every modifier of an event the bootstrap hears keeps the host asleep, and .prevent is the only one the script says (BLD-18)", async () => {

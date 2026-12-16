@@ -11,6 +11,11 @@ type Page = typeof globalThis & { __log: string[]; __state: typeof state };
 const state = reactive({ files: ["notes.md", "todo.md"] });
 (globalThis as Page).__state = state;
 const log = (what: string) => ((globalThis as Page).__log ??= []).push(what);
+/** Logs what a listener of the document got, and keeps the event itself for the test to compare. */
+const seen = (what: string, e: Event, inside: boolean) => {
+  ((globalThis as Page & { __seen?: Event[] }).__seen ??= []).push(e);
+  log(`${what} ${e.type} ${e.currentTarget === document} ${(e.target as Element).localName} phase=${e.eventPhase} inside=${inside}`);
+};
 
 const elements: Record<string, () => CustomElementConstructor> = {
   // Defined, and never takes over its drawing: what a host is when its view model never loads.
@@ -121,6 +126,83 @@ const elements: Record<string, () => CustomElementConstructor> = {
       static shadow: ShadowRootInit = { mode: "closed" };
       render() {
         return html`<h3 @click=${() => log("closed")}>${state.files[0]}</h3><ek-hello></ek-hello><div><section></section></div>`;
+      }
+    },
+
+  // A click-outside menu: its handler gets the event as the document dispatched it.
+  "ek-dropdown": () =>
+    class extends UIElement {
+      render() {
+        return html`<div><button @document:click=${(e: Event) => seen("outside", e, e.composedPath().includes(this))}>Menu</button></div>`;
+      }
+    },
+  // Every kind of listener of one click: client order is the window's capture, the document's, the button's, the document's, the window's.
+  "ek-both": () =>
+    class extends UIElement {
+      render() {
+        return html`<section @window:click.capture=${() => log("window capture")} @document:click.capture=${() => log("document capture")} @document:click=${() => log("document")} @window:click=${() => log("window")}><button @click=${() => log("button")}>Go</button></section>`;
+      }
+    },
+  "ek-shortcut": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @window:keydown.prevent=${(e: KeyboardEvent) => log(`key ${e.key} ${e.currentTarget === window}`)}>x</p>`;
+      }
+    },
+  "ek-second": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${() => log("second click")} @document:keyup=${() => log("second keyup")}>second</p>`;
+      }
+    },
+  // A listener that throws, and one that stops the event in the capture phase, where the elements and the window never hear it.
+  "ek-fails": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:click=${() => {
+          throw new Error("boom");
+        }}>x</p>`;
+      }
+    },
+  "ek-stopper": () =>
+    class extends UIElement {
+      render() {
+        return html`<section @document:click.capture=${(e: Event) => {
+          e.stopPropagation();
+          log("capture stop");
+        }} @window:click=${() => log("window click")} @document:keyup=${(e: Event) => {
+          e.stopPropagation();
+          log("document stop");
+        }} @window:keyup=${() => log("window keyup")}><button @click=${() => log("button")}>Go</button></section>`;
+      }
+    },
+  // A scroll of the document reaches the window too: a listener on either hears it, and one dispatched at the window alone reaches only the window's.
+  "ek-scroll-doc": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @document:scroll=${() => log("doc scroll")}>x</p>`;
+      }
+    },
+  "ek-scroll-win": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @window:scroll=${() => log("win scroll")}>x</p>`;
+      }
+    },
+  // A handler that stops the event itself, as code can: the bootstrap knows nothing of it.
+  "ek-menu": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @click=${(e: Event) => {
+          e.stopPropagation();
+          log("inside");
+        }} @document:click=${() => log("close")}>Menu</div>`;
+      }
+    },
+  "ek-resizer": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @window:resize=${(e: Event) => log(`resize ${(e as Event & { n?: number }).n} ${e.currentTarget === window} ${e.target === window}`)}>x</p>`;
       }
     },
 

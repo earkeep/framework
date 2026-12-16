@@ -43,6 +43,16 @@ export const tables = defineTables({
     "ek-slot-self",
     "ek-rows",
     "ek-closed",
+    "ek-dropdown",
+    "ek-both",
+    "ek-shortcut",
+    "ek-second",
+    "ek-resizer",
+    "ek-fails",
+    "ek-stopper",
+    "ek-scroll-doc",
+    "ek-scroll-win",
+    "ek-menu",
   ],
 });
 
@@ -65,7 +75,7 @@ export const pin = () =>
     ],
   })}</ek-pin>`;
 /** A host whose template binds two events beyond the ten, which a build lists (`BuildTables.events`): `dblclick` and `pick`. */
-export const EVENTS_OF_BUILD = ["dblclick", "load", "pick", "wheel", "mousemove"];
+export const EVENTS_OF_BUILD = ["dblclick", "load", "pick", "wheel", "mousemove", "resize", "scroll"];
 export const events = () =>
   `<ek-events><p>x</p>${script({
     v: 7,
@@ -232,3 +242,42 @@ export async function parsing(options: { bootstrap?: boolean; entry?: string; ev
     },
   };
 }
+
+/** A host with only listeners of the document or the window: the record lists them under `d`, and no part. */
+const global = (tag: string, c: number, inner: string, tags: string, d: object[], p: object[] = []) =>
+  `<${tag}>${inner}${script({ v: 7, c, s: fnv1a(tags), p, d })}</${tag}>`;
+/** A click-outside menu: `@document:click`. */
+export const dropdown = () => global("ek-dropdown", 33, "<div><button>Menu</button></div>", "div,button", [{ n: 0 }]);
+/** A click on its button has the element's own handler and every kind of global one: the capture ones are the same entries as the others. */
+export const both = () =>
+  global(
+    "ek-both",
+    34,
+    "<section><button>Go</button></section>",
+    "section,button",
+    [{ n: 0, w: 1 }, { n: 0 }],
+    [{ k: 3, a: [0, 0], n: 0 }],
+  );
+/** A shortcut: `@window:keydown.prevent`. */
+export const shortcut = () => global("ek-shortcut", 35, "<p>x</p>", "p", [{ n: 4, w: 1, e: 1 }]);
+/** A second host with `@document:click` and `@document:keyup`, and the first's `@document:keyup` too: the order hosts are woken in. */
+export const second = () => global("ek-second", 36, "<p>second</p>", "p", [{ n: 0 }, { n: 5 }]);
+export const dropdownKeyup = () => global("ek-dropdown", 33, "<div><button>Menu</button></div>", "div,button", [{ n: 0 }, { n: 5 }]);
+/** A window `resize`, the build's own event number 5 after the ten. */
+export const resizer = () => global("ek-resizer", 37, "<p>x</p>", "p", [{ n: 15, w: 1 }]);
+export const fails = () => global("ek-fails", 38, "<p>x</p>", "p", [{ n: 0 }]);
+/** A stop in a document's capture listener, and one in a document's bubble listener. */
+export const stopper_ = () =>
+  global(
+    "ek-stopper",
+    39,
+    "<section><button>Go</button></section>",
+    "section,button",
+    [{ n: 0 }, { n: 0, w: 1 }, { n: 5 }, { n: 5, w: 1 }],
+    [{ k: 3, a: [0, 0], n: 0 }],
+  );
+export const scrollDoc = () => global("ek-scroll-doc", 40, "<p>x</p>", "p", [{ n: 16 }]);
+export const scrollWin = () => global("ek-scroll-win", 41, "<p>x</p>", "p", [{ n: 16, w: 1 }]);
+/** A host whose element never takes over its drawing: the wake gives up on it and it has no listener to call. */
+export const inertGlobal = () => global("ek-inert", 9, "<p>x</p>", "p", [{ n: 0 }]);
+export const menu = () => global("ek-menu", 42, "<div>Menu</div>", "div", [{ n: 0 }], [{ k: 3, a: [0], n: 0 }]);

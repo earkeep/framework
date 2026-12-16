@@ -18,7 +18,16 @@ import { reportError } from "./errors.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 import { partRoots } from "./server_protocol.ts";
-import { isMade, resumeAwake, resumeContainer, resumeLeaving, unwrapResume } from "./resume/client.ts";
+import {
+  REPLAY,
+  globalListeners,
+  isMade,
+  type GlobalListener,
+  resumeAwake,
+  resumeContainer,
+  resumeLeaving,
+  unwrapResume,
+} from "./resume/client.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Plan {
@@ -512,6 +521,8 @@ class AttrPart implements Observer {
   private ownListener = false;
   /** A `@document:` part of a delegated type, called by the document's dispatcher, not a listener of its own. */
   private routed = false;
+  /** Takes the part out of its host's list of global listeners (what a wake of a resumed page calls directly). */
+  private announced: (() => void) | null = null;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
   readonly el: Element;
@@ -672,6 +683,7 @@ class AttrPart implements Observer {
             // Called by the document's delegated listener after the walk of the elements, so that a `.stop` in the walk
             // keeps it from running, whichever was bound first.
             this.routed = true;
+            this.announce(on, type);
             this.listener = dispatchDelegated;
             const byType = GLOBALS.get(doc) ?? new Map<string, Set<AttrPart>>();
             GLOBALS.set(doc, byType);
@@ -690,6 +702,7 @@ class AttrPart implements Observer {
           };
           target?.addEventListener(type, this.listener, this.listenerOptions);
           this.globalTarget = target;
+          this.announce(on, type);
         }
         return;
       case "ref": {
@@ -707,11 +720,34 @@ class AttrPart implements Observer {
     }
   }
 
+  /** Lists the listener of the document or the window with its host, for a wake that calls it for an event it slept through. */
+  private announce(on: string, type: string) {
+    const host = this.options.host;
+    if (typeof host !== "object" || !host) return;
+    const listener: GlobalListener = {
+      where: on === "window" ? "window" : "document",
+      type,
+      capture: !!this.listenerOptions?.capture,
+      call: (e) => {
+        try {
+          this.handle(e);
+        } finally {
+          flushNow();
+        }
+      },
+    };
+    const list = globalListeners.get(host) ?? new Set();
+    globalListeners.set(host, list.add(listener));
+    this.announced = () => void list.delete(listener);
+  }
+
   /** Call the event handler: a function (with the host as `this`) or an object with handleEvent(). */
   handle(e: Event) {
     const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
     // A handler that went null leaves the listener inert: the modifiers do nothing either.
     if (!h) return;
+    // A replay for the element handlers of the hosts a wake woke: a listener of the document or the window heard the original, or is called directly.
+    if (this.kind === "global" && (e as { [REPLAY]?: true })[REPLAY]) return;
     if (this.mods.includes("self") && e.target !== e.currentTarget) return;
     if (this.mods.includes("prevent")) e.preventDefault();
     if (this.mods.includes("stop")) e.stopPropagation();
@@ -790,6 +826,8 @@ class AttrPart implements Observer {
     if (this.kind === "ref" && this.last !== UNSET) setRef(this.last, null);
     // The listener stays: a disposed part's DOM is being removed, and the handler is dropped.
     // One on the document or the window outlives that DOM, so it goes.
+    this.announced?.();
+    this.announced = null;
     if (this.routed) {
       GLOBALS.get(this.globalTarget as Node)!
         .get(this.key.split(":")[1])!

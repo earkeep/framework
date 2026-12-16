@@ -1,0 +1,273 @@
+/**
+ * Listeners of the document and the window on a page that wakes on interaction (SSR-26, BLD-18): the host sleeps, the bootstrap
+ * catches the event that reaches the document or the window, and the wake calls that host's handlers directly with the original
+ * event, once, in the order of a client render; the event is never dispatched again for them.
+ */
+import { describe, it, expect, afterEach } from "vitest";
+import {
+  both,
+  dropdown,
+  dropdownKeyup,
+  EVENTS_OF_BUILD,
+  fails,
+  hello,
+  menu,
+  inertGlobal,
+  inBrowser,
+  parsing,
+  pin,
+  resizer,
+  scrollDoc,
+  scrollWin,
+  second,
+  shortcut,
+  stopper_,
+  stopper,
+} from "./resume_pages.ts";
+
+afterEach(() => document.querySelectorAll("iframe").forEach((frame) => frame.remove()));
+
+const entry = new URL("./resume_entry.ts", import.meta.url).href;
+
+type Page = Awaited<ReturnType<typeof parsing>>["win"] & { __log?: string[]; __loaded?: string[]; __seen?: Event[] };
+const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(condition: () => boolean, what: string) {
+  for (let i = 0; i < 200 && !condition(); i++) await wait(25);
+  expect(condition(), what).toBe(true);
+}
+
+const click = () => new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+
+describe.skipIf(!inBrowser)("a host with a listener of the document or the window sleeps until the event (SSR-26)", () => {
+  it("a click-outside host stays asleep through other events, then runs its handler once with the original event", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(hello() + dropdown());
+    await page.close();
+    const win = page.win as Page;
+    const host = page.doc.querySelector("ek-dropdown")!;
+    expect(win.__loaded).toBeUndefined();
+    // Not the host's event, and nothing is wired: a keydown and a click's neighbour reach nothing.
+    page.doc.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, composed: true }));
+    await wait(100);
+    expect(win.__loaded).toBeUndefined();
+    expect(page.registry.has(host)).toBe(true);
+    let original: Event | undefined;
+    page.doc.addEventListener("click", (e) => (original ??= e), true);
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    // Once; for the page's own document; the event the document dispatched, whose target and path read as they did then; no other host woke.
+    expect(win.__log).toEqual(["outside click true body phase=3 inside=false"]);
+    expect(win.__seen).toHaveLength(1);
+    expect(win.__seen![0]).toBe(original);
+    expect(win.__loaded).toEqual(["ek-dropdown"]);
+    expect(page.registry.has(host)).toBe(false);
+    expect(page.registry.has(page.doc.querySelector("ek-hello")!)).toBe(true);
+    // The handler's reads are the dispatch's no more once it has run: the event is as an event that is over.
+    expect(original!.currentTarget).toBeNull();
+    expect(original!.composedPath()).toEqual([]);
+    // Awake now: the next click is the listener's own, once.
+    page.doc.body.dispatchEvent(click());
+    await wait(100);
+    expect(win.__log).toEqual(["outside click true body phase=3 inside=false", "outside click true body phase=3 inside=false"]);
+  });
+
+  it("a click inside the host is a click for its handler as well: the path the bootstrap saw is what the handler reads", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(dropdown());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    expect(win.__log).toEqual(["outside click true button phase=3 inside=true"]);
+  });
+
+  it("a click on a sleeping host that has an element's @click and every kind of global listener runs each once, in client order", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(both());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 5, "the handlers ran");
+    await wait(100);
+    expect(win.__log).toEqual(["window capture", "document capture", "button", "document", "window"]);
+  });
+
+  it("a keydown shortcut with @window:keydown.prevent has its default prevented at once, and its handler runs when the module has loaded", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(shortcut());
+    await page.close();
+    const win = page.win as Page;
+    const key = new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true, composed: true });
+    // dispatchEvent answers false for an event whose default was prevented by the time it returns: before any code loaded.
+    expect(page.doc.body.dispatchEvent(key)).toBe(false);
+    expect(win.__loaded).toBeUndefined();
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    expect(win.__log).toEqual(["key k true"]);
+    // Awake: the handler prevents it itself, as the template says.
+    expect(page.doc.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true, composed: true }))).toBe(
+      false,
+    );
+    await wait(50);
+    expect(win.__log).toEqual(["key k true", "key j true"]);
+  });
+
+  it("two hosts with listeners of the document are both woken, and each event reaches both in the order the events came", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(dropdownKeyup() + second());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(click());
+    page.doc.body.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, composed: true }));
+    await until(() => (win.__log?.length ?? 0) >= 3, "the handlers ran");
+    await wait(100);
+    // The first host has no keyup listener in its template, only in the record's list: it is called for what it has attached.
+    expect(win.__log).toEqual(["outside click true body phase=3 inside=false", "second click", "second keyup"]);
+    expect(win.__loaded!.sort()).toEqual(["ek-dropdown", "ek-second"]);
+  });
+
+  it("a resize before the wake is called with the window as its target and currentTarget, and a burst is one call, the last", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(resizer());
+    await page.close();
+    const win = page.win as Page;
+    const resize = (n: number) => Object.assign(new Event("resize"), { n });
+    win.dispatchEvent(resize(1));
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    expect(win.__log).toEqual(["resize 1 true true"]);
+    // Asleep again: a second page for the burst.
+    const burst = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await burst.write(resizer());
+    await burst.close();
+    const w = burst.win as Page;
+    for (let n = 1; n <= 5; n++) w.dispatchEvent(resize(n));
+    await until(() => (w.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    expect(w.__log).toEqual(["resize 5 true true"]);
+  });
+
+  it("another listener of the document is not run a second time by the wake, and neither is a global listener of a host that was already awake", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(dropdown() + pin());
+    await page.close();
+    const win = page.win as Page;
+    let plain = 0;
+    page.doc.addEventListener("click", () => plain++);
+    // The menu's host wakes for a click elsewhere; the document's own listener saw that click once, and nothing was dispatched again.
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    expect(plain).toBe(1);
+    expect(win.__log).toEqual(["outside click true body phase=3 inside=false"]);
+    // A click on the pin's button wakes it, and the replay for its handlers is a dispatch again: the awake menu has had the visitor's click
+    // and does not take the replay for another (a listener written by hand would: that is the page's own).
+    page.doc.querySelector("ek-pin button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 4, "the pin's handlers ran");
+    await wait(100);
+    expect(win.__log).toEqual([
+      "outside click true body phase=3 inside=false",
+      "outside click true button phase=3 inside=false",
+      "pin",
+      "save",
+    ]);
+  });
+
+  it("a handler that throws is reported and the others still run; an event at the document itself is at its target", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(dropdown() + fails() + second());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 2, "the other hosts' handlers ran");
+    await wait(100);
+    // The document is the target: the phase is the target's, and it has no tag name.
+    expect(win.__log).toEqual(["outside click true undefined phase=2 inside=false", "second click"]);
+    expect(page.errors).toEqual(["boom"]);
+  });
+
+  it("a host that has left the page before its turn is not woken, and the page is not held up", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(dropdown() + second());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(click());
+    page.doc.querySelector("ek-dropdown")!.remove();
+    await until(() => (win.__log?.length ?? 0) >= 1, "the other host's handler ran");
+    await wait(100);
+    expect(win.__log).toEqual(["second click"]);
+    expect(win.__loaded).toEqual(["ek-second"]);
+  });
+
+  it("a stopPropagation in a global listener ends the event for what comes after it: the window's, and from a capture listener the elements' too", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(stopper_());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, composed: true }));
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(100);
+    expect(win.__log).toEqual(["document stop"]);
+    // Awake: a click stopped in the document's capture reaches no element and no window listener, natively, and the same by the wake.
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await wait(100);
+    expect(win.__log).toEqual(["document stop", "capture stop"]);
+    const again = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await again.write(stopper_());
+    await again.close();
+    again.doc.querySelector("button")!.dispatchEvent(click());
+    await wait(200);
+    expect((again.win as Page).__log).toEqual(["capture stop"]);
+  });
+
+  it("events that reach different listeners are not one burst: a scroll of the document is the document's and the window's, one of the window alone the window's", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(scrollDoc() + scrollWin());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.dispatchEvent(new Event("scroll", { bubbles: true }));
+    win.dispatchEvent(new Event("scroll"));
+    await until(() => (win.__log?.length ?? 0) >= 3, "the handlers ran");
+    await wait(100);
+    expect(win.__log).toEqual(["doc scroll", "win scroll", "win scroll"]);
+  });
+
+  it("a host that never renders is given up on, and the others are still called", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(inertGlobal() + second());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the other host's handler ran");
+    expect(win.__log).toEqual(["second click"]);
+  });
+
+  it("a stopPropagation in an element's handler during the replay keeps the document's listener of the same host from running, as in a client render", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(menu());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.querySelector("div")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the handler ran");
+    await wait(150);
+    expect(win.__log).toEqual(["inside"]);
+  });
+
+  it("an event an awake element stopped does not wake a host with a listener of the document, and one that was not stopped does", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(stopper() + dropdown());
+    await page.close();
+    const win = page.win as Page;
+    // The first click wakes the stopper (its .stop is applied at once); the second reaches an awake element that stops it in the template's own walk.
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the stopper ran");
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await wait(200);
+    expect(win.__log).toEqual(["stop", "stop"]);
+    expect(win.__loaded).toEqual(["ek-stop-out"]);
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 3, "the menu's handler ran");
+    expect(win.__log!.at(-1)).toBe("outside click true body phase=3 inside=false");
+  });
+});

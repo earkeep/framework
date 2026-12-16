@@ -26,27 +26,33 @@ describe("the bootstrap", () => {
 
   it("SSR-30: it listens passively for the build's own events no template binds with .prevent, and not passively for the ten and the rest", () => {
     const listeners: [string, boolean][] = [];
-    const document = {
-      readyState: "loading",
-      querySelectorAll: () => [],
-      addEventListener: (type: string, _: unknown, options: { capture: number; passive: boolean }) => {
-        expect(options.capture).toBe(1);
-        listeners.push([type, options.passive]);
-      },
+    const bubbling: string[] = [];
+    const listen = (type: string, _: unknown, options?: { capture: number; passive: boolean }) => {
+      // The window's own bubble listener (no options) is what confirms an event reached it: the stop of an awake listener is seen there.
+      if (!options) return void bubbling.push(type);
+      expect(options.capture).toBe(1);
+      listeners.push([type, options.passive]);
     };
+    const document = { readyState: "loading", querySelectorAll: () => [], addEventListener: listen };
     class Observer {
       observe() {}
       disconnect() {}
     }
     const run = (source: string) => {
       listeners.length = 0;
-      new Function("document", "MutationObserver", "self", source)(document, Observer, {});
+      new Function("document", "MutationObserver", "self", source)(document, Observer, { addEventListener: listen });
       return Object.fromEntries(listeners);
     };
     const heard = run(bootstrap(ENTRY, ["dblclick", "wheel"], ["dblclick"]));
     expect(heard).toMatchObject({ click: false, pointerup: false, dblclick: false, wheel: true });
     // No list of blocking ones: every one of the build's own is (a build that does not say).
     expect(run(bootstrap(ENTRY, ["wheel"]))).toMatchObject({ wheel: false });
+    // The window is listened to as the document is (SSR-29): a resize or a keydown of a window listener is heard on either.
+    run(bootstrap(ENTRY, ["dblclick"], []));
+    expect(listeners.filter(([type]) => type === "dblclick")).toHaveLength(2);
+    expect(listeners.filter(([type]) => type === "click")).toHaveLength(2);
+    expect(bubbling).toContain("dblclick");
+    expect(bubbling).toContain("click");
     expect(bootstrap(ENTRY, ["wheel", "pick"], ["pick"])).toContain('B="pick".split(" ")');
     expect(defineTables({ v: 1, tags: [], events: ["a", "b"] }).blocking).toEqual(["a", "b"]);
     expect(defineTables({ v: 1, tags: [], events: ["a", "b"], blocking: ["b"] }).blocking).toEqual(["b"]);

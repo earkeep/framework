@@ -986,7 +986,7 @@ interface TemplateEnv {
   checks: Checks;
   /** Where the findings of the checks set to warn go. */
   warnings: string[];
-  /** Collects the name of each event a template binds on a tag (`@click`, not `@document:click`), `bind`'s own included, with whether any is `.prevent`. */
+  /** Collects the name of each event a template binds on a tag (`@click`, and `@document:click` as `click`), `bind`'s own included, with whether any is `.prevent`. */
   seen?: Map<string, boolean>;
 }
 
@@ -1120,14 +1120,14 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
     } catch (e) {
       return fail(e, node);
     }
-    // The events the build's bootstrap has to listen for (BLD-18): a listener of the document or the window never sleeps.
+    // The events the build's bootstrap has to listen for (BLD-18): a listener of the document or the window is heard on the document and the window.
     if (env.seen)
       for (const part of planned.parts) {
         const key = part[3];
         if (typeof key !== "string" || key[0] !== "@" || part[4]?.length !== 2) continue;
         const { name, mods } = splitModifiers(key);
-        const type = name.slice(1);
-        if (!/^(document|window):/.test(type)) env.seen.set(type, env.seen.get(type) === true || mods.includes("prevent"));
+        const type = name.slice(1).replace(/^(document|window):/, "");
+        env.seen.set(type, env.seen.get(type) === true || mods.includes("prevent"));
       }
     const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
     // One flag for each value the template takes, a bind's several among them.

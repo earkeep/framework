@@ -20,6 +20,7 @@ import {
   listenerOf,
   partRoots,
   bootstrap,
+  type GlobalScript,
   type HostScript,
   type ItemScript,
   type PartScript,
@@ -124,6 +125,8 @@ interface Ctx {
   flags: PartScript[];
   /** The indexes of the build's own events the host binds anywhere in its drawing (`HostScript.t`). */
   types: Set<number>;
+  /** The listeners of the document and the window the host binds anywhere in its drawing (`HostScript.d`). */
+  globals: GlobalScript[];
 }
 
 /** The `<tbody>`s the writer made for rows written directly in a table (BLD-16): a parser puts them there, so the page says so. */
@@ -356,6 +359,28 @@ function eventPart(type: string, mods: readonly string[], el: Element, a: number
   return e ? { k: KIND.event, a, n, e } : { k: KIND.event, a, n };
 }
 
+/** A `@document:` or `@window:` listener: no event has the host on its path, so the host's record lists it apart from the parts (`d`) and the
+ * bootstrap wakes the host for an event that reaches the document or the window. What a `.stop` does is for the listeners it would stop, and
+ * a `.prevent.self` is decided by a target the bootstrap does not look at: the host cannot sleep through those, nor through an event
+ * the bootstrap does not hear (BLD-18). */
+function globalPart(part: AttrLike, ctx: Ctx): void {
+  const [where, type] = part.key.split(":");
+  const n = [...EVENTS, ...ctx.tables.events].indexOf(type);
+  const prevent = part.mods.includes("prevent");
+  if (
+    n < 0 ||
+    part.mods.includes("stop") ||
+    (prevent && part.mods.includes("self")) ||
+    (prevent && n >= EVENTS.length && !ctx.tables.blocking.includes(type))
+  ) {
+    ctx.wakeLoad = true;
+    return;
+  }
+  const script: GlobalScript = { n, ...(where === "window" ? { w: 1 } : {}), ...(prevent ? { e: 1 } : {}) };
+  // The same listener in each item of a repeat is one entry.
+  if (!ctx.globals.some((one) => JSON.stringify(one) === JSON.stringify(script))) ctx.globals.push(script);
+}
+
 /** The parts of one attribute-position binding. Only events and properties are on the wire: the browser finds every other
  * binding by the template's own walk (a ref, a spread's attributes, a choice), which is why they leave nothing in the script. */
 function attrParts(part: AttrLike, frame: Frame | null, ctx: Ctx): PartScript[] {
@@ -374,8 +399,7 @@ function attrParts(part: AttrLike, frame: Frame | null, ctx: Ctx): PartScript[] 
         })
         .filter((one) => one !== null);
     case "global":
-      // A document or window listener never has the host on its path, so no event can wake the host: it wakes on load.
-      ctx.wakeLoad = true;
+      globalPart(part, ctx);
       return [];
     case "ref":
       return [];
@@ -557,7 +581,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const { tables } = options;
   // The hosts in document order: the ones described, and the ones that are not, which the browser draws again.
   type Found =
-    | { host: Element; c: number; p: PartScript[]; o?: PartScript[]; t: number[]; checks: Check[]; wakeLoad: boolean }
+    | { host: Element; c: number; p: PartScript[]; o?: PartScript[]; t: number[]; d: GlobalScript[]; checks: Check[]; wakeLoad: boolean }
     | { host: Element; c: number; given?: true };
   let found: Found[] = [];
   const reasons = new Map<Element, string>();
@@ -572,7 +596,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
       // A closed shadow root: the paths run from the root, which the bootstrap does not open (they go under `o`).
       const root = shadowOf(host);
       const closed = root?.mode === "closed";
-      const ctx: Ctx = { tables, host: closed ? root! : host, checks: [], nested: 0, flags: [], types: new Set() };
+      const ctx: Ctx = { tables, host: closed ? root! : host, checks: [], nested: 0, flags: [], types: new Set(), globals: [] };
       let c = -1;
       try {
         c = tables.indexOf("tags", host.localName) ?? -1;
@@ -593,6 +617,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
           p: closed ? [] : p,
           ...(closed ? { o: p.filter(marks) } : {}),
           t: closed ? [] : [...ctx.types].sort((a, b) => a - b),
+          d: closed ? [] : ctx.globals,
           checks: ctx.checks,
           wakeLoad: closed || inClosedRoot(host) || ctx.wakeLoad === true,
         });
@@ -645,6 +670,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
         p: one.p,
         ...(one.o ? { o: one.o } : {}),
         ...(one.t.length ? { t: one.t } : {}),
+        ...(one.d.length ? { d: one.d } : {}),
       });
     } else if (one.given) {
       // What is left is what the host was given, as a fresh element has it: its element keeps it and draws its own beside it (SSR-26).

@@ -106,7 +106,7 @@ import "./Picker.ts";
 export class Menu extends UIElement<{}> {
   render() {
     return html\`<x-picker @pick.prevent=\${(e: CustomEvent<string>) => void e} @document:keydown=\${() => {}}></x-picker>
-      <p @wheel.passive=\${() => {}}></p>\`;
+      <p @wheel.passive=\${() => {}} @window:resize=\${() => {}} @document:scroll.prevent=\${() => {}}></p>\`;
   }
 }`,
     };
@@ -115,9 +115,9 @@ export class Menu extends UIElement<{}> {
       const { tables } = (await server.ssrLoadModule("virtual:earkeep/resume-tables")) as {
         tables: { events: string[]; blocking: string[] };
       };
-      expect(tables.events).toEqual(["compositionend", "dblclick", "pick", "wheel"]);
-      // Only the one a template binds with .prevent is not passive.
-      expect(tables.blocking).toEqual(["pick"]);
+      expect(tables.events).toEqual(["compositionend", "dblclick", "pick", "resize", "scroll", "wheel"]);
+      // Only the ones a template binds with .prevent are not passive: a listener of the document or the window counts.
+      expect(tables.blocking).toEqual(["pick", "scroll"]);
     } finally {
       await server.close();
     }
@@ -125,8 +125,8 @@ export class Menu extends UIElement<{}> {
     const result = await build({ ...viteConfig(root), mode: "production", build: { write: false, minify: false } });
     const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
     const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
-    expect(info.tables.events).toEqual(["compositionend", "dblclick", "pick", "wheel"]);
-    expect(info.tables.blocking).toEqual(["pick"]);
+    expect(info.tables.events).toEqual(["compositionend", "dblclick", "pick", "resize", "scroll", "wheel"]);
+    expect(info.tables.blocking).toEqual(["pick", "scroll"]);
   });
 
   it("BLD-18: an app that binds only the ten lists none, and an event name the bootstrap cannot hold is refused", () => {

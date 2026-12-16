@@ -124,9 +124,21 @@ export interface HostScript {
   /** The indexes beyond the ten of the events the host binds anywhere in its drawing, ranges included: an event of the build's own
    * wakes only a host that lists it (the ten wake every host on their path). */
   t?: number[];
+  /** The host's `@document:` and `@window:` listeners the bootstrap can hear (SSR-26): the host sleeps until an event one of them listens for. */
+  d?: GlobalScript[];
 }
 
-const KEYS = new Set("vcsupkanglefrmwyqitbo");
+/** A listener of the document or the window, on the host's record rather than on a part (no event has the host on its path). */
+export interface GlobalScript {
+  /** The index of the event in the bootstrap's list (the ten, then `tables.events`). */
+  n: number;
+  /** 1 when the listener is on the window (the document's when left out). */
+  w?: number;
+  /** What the bootstrap does before any code loads: 1 prevents the default of the visitor's own event. */
+  e?: number;
+}
+
+const KEYS = new Set("vcsupkanglefrmwyqitbod");
 
 /** Whether `value` is a host script's JSON: only the key alphabet, and no value that is not an integer, an array or an object. */
 export function wireProblem(value: unknown, at = "script"): string | null {

@@ -26,6 +26,23 @@ export interface HostRecord extends HostScript {
   p: BoundPart[];
 }
 
+/** A `@document:` or `@window:` listener a host's template has attached: what a wake calls directly for an event that reached the document or the
+ * window while the host slept (SSR-26). `call` is the listener as the part runs it (the handler, the modifiers that decide at the call, the render
+ * that follows). */
+export interface GlobalListener {
+  where: "document" | "window";
+  type: string;
+  capture: boolean;
+  call(event: Event): void;
+}
+
+/** The global listeners each host has attached now, in the order they were attached. */
+export const globalListeners = new WeakMap<object, Set<GlobalListener>>();
+
+/** Marks an event the runtime dispatched again at its target for the element handlers of the hosts it woke: the global listeners of the page
+ * leave it be, since the original event reached the awake ones and the woken ones are called directly. */
+export const REPLAY = Symbol.for("earkeep.replay");
+
 /** What runs when a host with a closed shadow root has taken over its drawing: the hosts inside the root, which no bootstrap saw, are read and woken. */
 let adopted: ((root: ShadowRoot) => void) | null = null;
 export function onAdopted(run: (root: ShadowRoot) => void): void {
