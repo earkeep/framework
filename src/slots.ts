@@ -27,7 +27,8 @@
 import { SERVER_RENDER } from "./flags.ts";
 import { isServerRender } from "./server_render.ts";
 import { recordGiven } from "./server_protocol.ts";
-import { renderedRange, serverDrawn } from "./template.ts";
+import { SLOT, SLOT_END, SLOT_FALLBACK, putBack } from "./server_slots.ts";
+import { renderedRange, serverDrawn, takesParts } from "./template.ts";
 
 /** Where a slot shows what it does, once it is placed: between two markers. */
 interface Placed {
@@ -102,8 +103,11 @@ export class LightSlots {
   #filled = false;
 
   /** Takes `host`'s children as they are before its first render (none
-   * when they are its server-rendered drawing, about to be adopted). */
+   * when they are its server-rendered drawing, about to be adopted). A
+   * drawing that holds its slots is put back first: its children are then
+   * what the server showed in them (server_slots.ts). */
   constructor(readonly host: HTMLElement) {
+    if (SERVER_RENDER && !takesParts(host)) putBack(host);
     this.nodes = serverDrawn(host) ? [] : [...host.childNodes];
     slotsOf.set(host, this);
     if (SERVER_RENDER && isServerRender()) recordGiven(host, () => this.nodes.flatMap(expand));
@@ -133,8 +137,8 @@ export class LightSlots {
     }
     for (const slot of this.host.querySelectorAll("slot")) {
       if (ownerOf(slot) !== this.host) continue;
-      const start = document.createComment("slot");
-      const end = document.createComment("/slot");
+      const start = document.createComment(SLOT);
+      const end = document.createComment(SLOT_END);
       slot.replaceWith(start, end);
       placed.set(slot, { start, end, fallback: false });
       slotAt.set(start, slot);
@@ -243,6 +247,8 @@ export class LightSlots {
         for (const n of [...slot.childNodes]) parent.insertBefore(n, p.end);
         p.fallback = true;
       }
+      // The server says which slots show their fallback, so the browser takes only the rest as given.
+      if (SERVER_RENDER && isServerRender()) p.start.data = p.fallback ? SLOT_FALLBACK : SLOT;
       assigned.set(slot, nodes);
       if (before.length !== nodes.length || before.some((n, i) => n !== nodes[i])) slot.dispatchEvent(new Event("slotchange"));
     }

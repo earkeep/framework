@@ -8,6 +8,7 @@ export interface Template {
 }
 
 import { END, SPREAD, START, scan, splitModifiers, type Modifier } from "./scan.ts";
+import { putBack } from "./server_slots.ts";
 import { attributeText, isMapped } from "./attrs.ts";
 import { SpreadState, setProperty, snapshot } from "./spread.ts";
 import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
@@ -1588,6 +1589,9 @@ function adopt(template: DocumentFragment, live: Node[]): Node[] {
         throw new Mismatch(`expected ${describe(t)}, found ${describe(l)}`);
       }
       out.push(l);
+      // A host the template gives content to, drawn by the server around it: that content is its children again.
+      // One that has drawn already (defined first) is left as it is: the mismatch then draws the caller afresh.
+      if (t.childNodes.length && (l as Element).localName.includes("-") && !roots.has(l)) putBack(l as Element);
       if (t.childNodes.length) matchChildren([...t.childNodes], [...l.childNodes]);
       li++;
     }
@@ -1632,6 +1636,11 @@ const roots = partRoots<ChildPart>() as WeakMap<Node, ChildPart>;
 /** Custom elements a client template gave a part of its own among their children. Their first render
  * adopts nothing: a server's drawing never begins and ends with a caller's part markers. */
 const givenParts = new WeakSet<Node>();
+
+/** Whether a client template gave `el` a part of its own among its children: they are then never a server's drawing. */
+export function takesParts(el: Node): boolean {
+  return givenParts.has(el);
+}
 
 /** Whether `el`'s children start and end with markers of a server's drawing to adopt. */
 export function serverDrawn(el: Node): boolean {

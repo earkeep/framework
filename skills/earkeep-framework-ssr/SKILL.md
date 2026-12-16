@@ -46,7 +46,7 @@ State must be JSON. A model without `Snapshot` loads again in the browser.
 
 A view that connects with server-rendered children adopts them by walking the comment markers (SSR-7). While its ViewModel loads, the server markup stays (VW-12). In development a first render that would differ is reported as a hydration mismatch naming the element (SSR-8). To get that feedback, add `earkeepSsr()` from `@earkeep/framework/ssr/vite` next to `earkeep()`. Mismatches come from rendering something on the client that the server could not know: time, randomness, `matchMedia`, storages. Move such values behind `isServerRender()` or into `rendered()`.
 
-Slotted content is not yet covered by server render tests; an element whose children are its server-rendered drawing takes no given content (`composition.html#given`).
+A light-DOM element with slots is not adopted: hydrating, it takes what its slots showed back as given, with the nodes' identity, and draws again around them (SL-11, `composition.html#slots-server`). What the server held out of every slot never reaches the browser.
 
 ## Resumable pages
 

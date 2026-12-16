@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from "vitest";
 import { createRenderer, linkHeader, type Fetcher } from "../../src/ssr/render.ts";
 import { customElements, runtime } from "../../src/ssr/install.ts";
 import { HTMLElement } from "../../src/ssr/dom/nodes.ts";
+import { html, render as draw } from "../../src/template.ts";
+import { LightSlots } from "../../src/slots.ts";
 
 /** An element that runs `connected` as it connects, in the page's render. */
 function element(name: string, connected: (el: HTMLElement) => void) {
@@ -259,5 +261,18 @@ describe("the result", () => {
         { url: "/b.css", as: "style" },
       ]),
     ).toBe("</a.js>; rel=modulepreload, </b.css>; rel=preload; as=style");
+  });
+});
+
+describe("slots in light DOM", () => {
+  it("are drawn between markers, the start of one showing its fallback saying so (SL-11)", async () => {
+    element("x-slotted", (el) => {
+      const slots = new LightSlots(el as never);
+      draw(html`<h2><slot name="title">Untitled</slot></h2><div><slot></slot></div>`, el as never, { host: el });
+      slots.fill();
+    });
+    const result = await render(`<x-slotted><p>given</p></x-slotted>`);
+    expect(result.ok).toBe(true);
+    expect(result.html).toContain("<h2><!--slot fallback-->Untitled<!--/slot--></h2><div><!--slot--><p>given</p><!--/slot--></div>");
   });
 });
