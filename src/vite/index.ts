@@ -14,7 +14,8 @@ import { AnnotationStore, type AnnotationInput } from "./annotations.ts";
 import type { StoryRef } from "./graph_stories.ts";
 import { GRAPH_EVENT, GRAPH_MODULE, RESOLVED_GRAPH_MODULE, graphModule, graphStories, serveGraph } from "./graph_server.ts";
 import { filePath } from "./paths.ts";
-import { resumeModule, resumeTables, resumeTablesModule, type ResumeElement, type ResumeTables } from "../resume/generate.ts";
+import type { BuildTables } from "../resume/wire.ts";
+import { resumeModule, resumeTables, resumeTablesModule, type ResumeElement } from "../resume/generate.ts";
 import { Project } from "./analyze.ts";
 import type { Analysis, Checks, ClassInfo, ComponentInfo, DepSpec } from "./types.ts";
 import {
@@ -327,7 +328,13 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       if (id === RESOLVED_RESUME_TABLES) return resumeTablesModule(resumeTablesOf(entry()));
       if (id === RESOLVED_RESUME) {
         const a = entry();
-        return resumeModule(RESUME_TABLES, INTERNAL, resumeElements(a), a.root?.tag ?? null);
+        return resumeModule(
+          RESUME_TABLES,
+          INTERNAL,
+          resumeElements(a),
+          a.root?.tag ?? null,
+          options.lazyElements === false ? REGISTRY : null,
+        );
       }
       if (id === RESOLVED_MANIFEST) return manifestModule(get().analysis(), (f) => get().fileKey(f));
       if (id === RESOLVED_ELEMENTS) {
@@ -434,6 +441,9 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
       // An edit can bring a file into the sources or take it out, which changes the wiring.
       const wasMoved = moved.delete(file);
       if (!/\.tsx?$/.test(file) || !(wasMoved || project.includes(file))) return;
+      // The build id hashes the text of the modules that define elements.
+      const tables = ctx.server.moduleGraph.getModuleById(RESOLVED_RESUME_TABLES);
+      if (tables) ctx.server.moduleGraph.invalidateModule(tables);
       if (graphRoute) ctx.server.ws.send({ type: "custom", event: GRAPH_EVENT });
       const graph = ctx.server.moduleGraph;
       const a = project.analysis();
@@ -489,11 +499,11 @@ function resumeElements(a: Analysis): ResumeElement[] {
   return a.components.map((c) => ({ tag: c.tag, file: c.cls.file, services: lazy.services.get(c)! }));
 }
 
-function resumeTablesOf(a: Analysis): ResumeTables {
-  return resumeTables(
-    resumeElements(a),
-    a.components.map((c) => [c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
-  );
+function resumeTablesOf(a: Analysis): BuildTables {
+  // A host's script holds paths into the template that drew it, so the text of every module that defines an element is part
+  // of the id: a template edited anywhere makes the hosts of the old build stale, which the browser then draws again.
+  const sources = [...new Set(a.components.map((c) => c.cls.file))].sort().map((f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
+  return resumeTables(resumeElements(a), [a.components.map((c) => [c.cls.name, c.kind, c.tag, c.vmToken, c.props]), sources]);
 }
 
 function registryModule(a: Analysis, lazy: LazyPlan | null = null): string {

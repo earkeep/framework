@@ -1,5 +1,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { build } from "vite";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, startDev, viteConfig, writeProject } from "./helpers.ts";
 import { resumeModule, resumeTables } from "../../src/resume/generate.ts";
 
@@ -157,6 +159,44 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     try {
       const code = (await server.transformRequest("/@earkeep/resume"))!.code;
       expect(code).not.toContain("document.querySelector");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("BLD-19: the build id changes when a template's markup changes", async () => {
+    const a = await dev();
+    const b = await dev({ "src/ui/PriceBadge.ts": files["src/ui/PriceBadge.ts"].replace("<span>", '<span class="edited">') });
+    try {
+      const id = async (s: typeof a) => ((await s.ssrLoadModule("virtual:earkeep/resume-tables")) as { tables: { v: number } }).tables.v;
+      expect(await id(b)).not.toBe(await id(a));
+    } finally {
+      await Promise.all([a.close(), b.close()]);
+    }
+  });
+
+  it("BLD-20: without lazy elements the entry loads the registry, which defines every element", async () => {
+    const lazy = await dev();
+    const eager = await dev({}, { lazyElements: false });
+    try {
+      expect((await lazy.transformRequest("/@earkeep/resume"))!.code).not.toContain("registry");
+      const code = (await eager.transformRequest("/@earkeep/resume"))!.code;
+      // Imported once resuming is configured, not hoisted above it.
+      expect(code.indexOf("configureResume({")).toBeLessThan(code.lastIndexOf("import("));
+      expect(code).toContain("registry");
+    } finally {
+      await Promise.all([lazy.close(), eager.close()]);
+    }
+  });
+
+  it("BLD-19: a template edit in the dev server refreshes the tables", async () => {
+    const root = writeProject(files);
+    const server = await startDev(root);
+    try {
+      const id = async () => ((await server.ssrLoadModule("virtual:earkeep/resume-tables")) as { tables: { v: number } }).tables.v;
+      const before = await id();
+      writeFileSync(join(root, "src/ui/PriceBadge.ts"), files["src/ui/PriceBadge.ts"].replace("<span>", '<span class="edited">'));
+      await expect.poll(id, { timeout: 15_000 }).not.toBe(before);
     } finally {
       await server.close();
     }
