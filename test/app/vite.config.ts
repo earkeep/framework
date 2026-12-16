@@ -57,7 +57,5 @@ export default defineConfig({
     name: "app",
     environment: "happy-dom",
     include: ["tests/**/*.test.{ts,tsx}"],
-    // happy-dom's MutationObserver is collected by the garbage collector: see the file.
-    setupFiles: ["./happy_dom_observers.ts"],
   },
 });
