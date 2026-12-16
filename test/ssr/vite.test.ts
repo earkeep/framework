@@ -25,11 +25,16 @@ const api: Plugin = {
   },
 };
 
-async function dev(options?: SsrPluginOptions, serverRender = true): Promise<{ server: ViteDevServer; url: string; logs: string[] }> {
+async function dev(
+  options?: SsrPluginOptions,
+  serverRender = true,
+  base = "/",
+): Promise<{ server: ViteDevServer; url: string; logs: string[] }> {
   const logs: string[] = [];
   const server = await createServer({
     root,
     configFile: false,
+    base,
     logLevel: "silent",
     server: { port: 0, host: "127.0.0.1", hmr: false },
     plugins: [earkeep({ gallery: false, serverRender, external: ["AsyncLateViewModel", "BoundFormViewModel"] }), earkeepSsr(options), api],
@@ -58,6 +63,15 @@ describe("the dev server", () => {
     // Again, with the renderer it made the first time.
     expect(await (await html(`${url}/`, { cookie: "session=grace" })).text()).toContain("Hello grace");
     expect(logs.filter((l) => l.startsWith("info earkeep-ssr:"))).toHaveLength(2);
+  }, 30_000);
+
+  it("serves the resume entry under the dev server's base, for the bootstrap and the page's own script alike (SSR-23)", async () => {
+    const { url } = await dev(undefined, true, "/app/");
+    const page = await (await html(`${url}/app/u/ada`, { cookie: "session=ada" })).text();
+    expect(page).toContain('import("/app/@earkeep/resume")');
+    expect(page).not.toContain('import("/@earkeep/resume")');
+    // The page loads the entry already: the writer adds no second script for it.
+    expect(page.match(/<script type="module" src="[^"]*@earkeep\/resume"/g)).toEqual(['<script type="module" src="/app/@earkeep/resume"']);
   }, 30_000);
 
   it("leaves alone what is not a page", async () => {

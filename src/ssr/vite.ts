@@ -29,6 +29,8 @@ export default function earkeepSsr(options: SsrPluginOptions = {}): Plugin {
     configureServer(server) {
       install();
       let renderer: Renderer | null = null;
+      // The page's script tags carry the dev server's base (`/app/src/main.ts`); the modules are known without it.
+      const base = server.config.base.replace(/\/$/, "");
       server.middlewares.use((req, res, next) => {
         const url = req.url!;
         if (
@@ -44,7 +46,8 @@ export default function earkeepSsr(options: SsrPluginOptions = {}): Plugin {
           // The tables the plugin generates from the app's elements (BLD-19): asked in each render, so an edit is seen.
           build: async () => {
             const { tables } = (await server.ssrLoadModule(RESUME_TABLES_ID)) as { tables: BuildTables };
-            return { tables, entry: RESUME_DEV_URL };
+            // Under the dev server's base, as the plugin's own script tag is.
+            return { tables, entry: base + RESUME_DEV_URL };
           },
           setup: async (page) => {
             // The page's own module scripts, the registry among them; Vite's client is the browser's.
@@ -53,6 +56,7 @@ export default function earkeepSsr(options: SsrPluginOptions = {}): Plugin {
               page.document
                 .querySelectorAll('script[type="module"][src]')
                 .map((s) => s.getAttribute("src")!)
+                .map((src) => src.slice(base.length))
                 .filter((src) => !src.startsWith("/@vite/"));
             for (const entry of entries) await server.ssrLoadModule(entry);
             await options.setup?.(page);

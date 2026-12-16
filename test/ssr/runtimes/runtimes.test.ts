@@ -222,4 +222,21 @@ describe("in the browser", () => {
     expect(messages.filter((m) => /mismatch|error/i.test(m))).toEqual([]);
     await tab.close();
   }, 60_000);
+
+  it("swaps the server's <style> of a shadow root for the shared adopted stylesheet once the root is adopted (SSR-9)", async () => {
+    const tab = await browser.newPage();
+    await tab.context().addCookies([{ name: "session", value: "ada", url }]);
+    await tab.goto(`${url}/u/ada`);
+    const pill = tab.locator("x-pill").first();
+    // As served: a <style> in the declarative shadow root, nothing adopted.
+    expect(
+      await pill.evaluate((el) => [el.shadowRoot!.querySelectorAll("style").length, el.shadowRoot!.adoptedStyleSheets.length]),
+    ).toEqual([1, 0]);
+    await tab.click("text=Hello ada");
+    await tab.waitForFunction(() => {
+      const root = document.querySelector("x-pill")?.shadowRoot;
+      return !!root && root.querySelectorAll("style").length === 0 && root.adoptedStyleSheets.length === 1;
+    });
+    await tab.close();
+  }, 60_000);
 });

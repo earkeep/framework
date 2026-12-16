@@ -7,6 +7,7 @@
 // a fresh element has it: its children are the nodes it was given, as the
 // server placed them, with their identity, and it draws again around them.
 
+import { recordOf } from "./resume/client.ts";
 import { END, START } from "./scan.ts";
 
 /** The markers around what a slot shows, as slots.ts places them. */
@@ -29,6 +30,18 @@ function drawing(el: Element): boolean {
     last!.nodeType === 8 &&
     (last as Comment).data === END
   );
+}
+
+/** Whether a host nested in a drawing drew itself there: its drawing has its markers (made as it resumed) or, before it has
+ * resumed (a host upgrades after the one that holds it), its script describes one. A host sent as it was given (`u`) drew nothing. */
+function drewItself(el: Element): boolean {
+  if (drawing(el)) return true;
+  // A shadow host's light children are what its parent gave it, this element's own slots among them, not a drawing.
+  // (The browser's parser has attached its declarative root already; a document fragment built from the markup has not.)
+  if (el.shadowRoot || [...el.children].some((c) => c.localName === "template" && c.hasAttribute("shadowrootmode"))) return false;
+  const record = recordOf(el);
+  // Anything the server described drew its children (a stale one, record 0, is drawn again), but a host sent as it was given (`u`).
+  return record !== undefined && !(record && record.u);
 }
 
 /** The nodes after `start` up to its own end marker: a slot passed on inside it, markers and all, is among them. */
@@ -57,7 +70,7 @@ function slotsIn(nodes: Iterable<Node>, out: Comment[]): void {
     }
     if (n.nodeType !== 1) continue;
     const el = n as Element;
-    if (el.localName.includes("-") && drawing(el)) {
+    if (el.localName.includes("-") && drewItself(el)) {
       const theirs: Comment[] = [];
       slotsIn(el.childNodes, theirs);
       for (const start of theirs) if (start.data === SLOT) slotsIn(inside(start), out);

@@ -144,6 +144,21 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     expect(chunk.exports).toContain("wake");
   });
 
+  it("BLD-21: the built page names the runtime entry's file, as a script or as a modulepreload, for the renderer to know it is loaded", async () => {
+    const root = writeProject({
+      ...files,
+      "index.html": files["index.html"].replace("<body>", `<body><script type="module" src="/src/main.ts"></script>`),
+      "src/main.ts": `import "./ShopApp";`,
+    });
+    const result = await build({ ...viteConfig(root), mode: "production", build: { write: false } });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+    const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
+    const page = String((outputs.find((o) => o.fileName === "index.html") as { source: string }).source);
+    expect(page).toMatch(
+      new RegExp(`<(script type="module"|link rel="modulepreload")[^>]* (src|href)="${info.entry.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`),
+    );
+  });
+
   it("BLD-21: without server rendering the build writes no resume file", async () => {
     const root = writeProject(files);
     const result = await build({

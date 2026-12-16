@@ -9,13 +9,16 @@ import { configureResume, recordOf, resumeContainer } from "../../../src/resume/
 import { defineTables, fnv1a } from "../../../src/resume/wire.ts";
 import { SlotAside } from "../src/slots/slot_aside";
 import { SlotCard } from "../src/slots/slot_card";
+import { SlotInner } from "../src/slots/slot_inner";
+import { ShadowBox } from "../src/slots/shadow_box";
+import { SlotThrough } from "../src/slots/slot_through";
 import { SlotParent, type SlotParentProps } from "../src/slots/slot_parent";
 import { SlotRelay } from "../src/slots/slot_relay";
 import { script } from "./resume_pages.ts";
 import { settle } from "./helpers";
 
 // Referenced so the modules load and define their elements.
-void [SlotAside, SlotCard, SlotParent, SlotRelay];
+void [ShadowBox, SlotAside, SlotCard, SlotInner, SlotParent, SlotRelay, SlotThrough];
 
 type Parent = SlotParent & SlotParentProps & HTMLElement;
 
@@ -31,6 +34,9 @@ const tables = defineTables({
     "x-slot-late-aside",
     "x-slot-nest",
     "x-slot-late-nest",
+    "x-slot-inner",
+    "x-shadow-box",
+    "x-slot-through",
   ],
 });
 beforeAll(() => configureResume({ tables }));
@@ -307,5 +313,47 @@ describe.skipIf("happyDOM" in window)("an element defined after the page drew it
     expect(body.textContent).toContain("a");
     expect(body.querySelector("i")?.textContent).toBe("given");
     expect(body.querySelector(".empty")).toBeNull();
+  });
+});
+
+/** The real writer's output (SL-11) for `SlotInner` over a page that gave it `<i>page</i>`, or nothing, with the card it draws:
+ * the card's script is there before the inner host's, which is not marked yet when the inner host upgrades first. */
+const cardInInner = (given: string, s: number) =>
+  `<x-slot-inner><div><!--slot${given ? "" : " fallback"}-->${given}<!--/slot--></div><x-slot-card><section class="card"><h2 class="title"><!--slot fallback-->Untitled<!--/slot--></h2><div class="body"><!--slot--><p class="s">static</p><!--/slot--></div></section>${script(
+    { v: 7, c: 0, s: 2734295973, p: [] },
+  )}</x-slot-card>${script({ v: 7, c: 9, s, p: [] })}</x-slot-inner>`;
+
+describe("a host that draws another host holding slots of its own (SL-11)", () => {
+  it("takes only its own slots' content as given, leaving the nested card's drawing alone", async () => {
+    const holder = await hydrate(served(cardInInner("<i>page</i>", 3201899547)));
+    const host = holder.querySelector("x-slot-inner")!;
+    const page = host.querySelector("i")!;
+    expect(given(host)).toEqual([page]);
+    expect(host.querySelector("div")!.contains(page)).toBe(true);
+    expect(holder.querySelectorAll("p.s")).toHaveLength(1);
+    expect(host.querySelector("x-slot-card .body")!.textContent).toBe("static");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("takes nothing as given when it was given nothing, and draws the card once", async () => {
+    const holder = await hydrate(served(cardInInner("", 3970454036)));
+    const host = holder.querySelector("x-slot-inner")!;
+    expect(given(host)).toEqual([]);
+    expect(holder.querySelectorAll("p.s")).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("a host that passes its slot into a shadow-DOM host (SL-11)", () => {
+  it("still puts back what it was given: the shadow host's light children are not a drawing of its own", async () => {
+    const holder = await hydrate(
+      served(
+        `<x-slot-through><x-shadow-box><template shadowrootmode="open"><span><slot></slot></span></template><!--slot--><i>page</i><!--/slot-->${script({ v: 7, c: 10, s: 3089710020, p: [] })}</x-shadow-box>${script({ v: 7, c: 11, s: 2923881862, p: [] })}</x-slot-through>`,
+      ),
+    );
+    const host = holder.querySelector("x-slot-through")!;
+    expect(given(host)).toEqual([holder.querySelector("i")]);
+    expect(host.querySelectorAll("i")).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

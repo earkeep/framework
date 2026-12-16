@@ -423,7 +423,12 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const head = options.entry === undefined ? null : doc_.head;
   // A host that wakes by itself (load, idle, visible) needs the runtime without an event: a module script loads it, and it
   // wakes them (SSR-34).
-  const loaded = doc_.querySelectorAll('script[type="module"][src]').some((el) => el.getAttribute("src") === options.entry);
+  // The page's own script, or a chunk it imports (a built page lists those as modulepreload links beside its script).
+  const scripts = doc_.querySelectorAll('script[type="module"][src]');
+  const loaded =
+    scripts.some((el) => el.getAttribute("src") === options.entry) ||
+    (scripts.length > 0 &&
+      doc_.querySelectorAll('link[rel="modulepreload"][href]').some((el) => el.getAttribute("href") === options.entry));
   if (head && !loaded && found.some(({ host }) => WAKES.has(host.getAttribute("wake")!))) {
     const el = doc_.createElement("script");
     el.setAttribute("type", "module");

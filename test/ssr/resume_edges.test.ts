@@ -755,4 +755,19 @@ describe("the build a renderer is given (BLD-21)", () => {
     const without = await createRenderer({ build: { tables, entry: "/r.js" } }).render({ url: "https://app.test/", html: page() });
     expect(without.html.match(/src="\/r\.js"/g)).toHaveLength(1);
   });
+
+  it("brings none either when the page preloads the entry, as a built page does for a chunk its script imports", async () => {
+    const preload = '<link rel="modulepreload" crossorigin href="/r.js"><script type="module" src="/assets/index-1.js"></script>';
+    const r = await createRenderer({ build: { tables, entry: "/r.js" } }).render({ url: "https://app.test/", html: page(preload) });
+    expect(r.html.match(/src="\/r\.js"/g)).toBeNull();
+    expect(r.html).toContain('import("/r.js")');
+  });
+
+  it("brings its script when the page only preloads the entry: a preload runs nothing", async () => {
+    const r = await createRenderer({ build: { tables, entry: "/r.js" } }).render({
+      url: "https://app.test/",
+      html: page('<link rel="modulepreload" href="/r.js">'),
+    });
+    expect(r.html.match(/<script type="module" src="\/r\.js">/g)).toHaveLength(1);
+  });
 });
