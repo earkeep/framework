@@ -18,5 +18,5 @@
       "@earkeep/framework/*": ["../../src/*.ts"]
     }
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "happy_dom_observers.ts"]
 }

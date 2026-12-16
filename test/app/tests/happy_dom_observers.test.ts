@@ -10,20 +10,24 @@ async function collect() {
   (runInNewContext("gc") as () => void)();
 }
 
-describe.skipIf(!("happyDOM" in window))("a MutationObserver in happy-dom", () => {
-  it("goes on delivering after a garbage collection (test/app/happy_dom_observers.ts)", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    let delivered = 0;
-    const observer = new MutationObserver((records) => (delivered += records.length));
-    observer.observe(host, { childList: true });
-    // A WeakRef's target lives until the job that made it ends: collect in a later one.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await collect();
-    host.append(document.createElement("p"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(delivered).toBe(1);
-    observer.disconnect();
-    host.remove();
-  });
-});
+// Only where the bug is: happy-dom before 21.
+describe.skipIf(!("happyDOM" in window) || Number(/HappyDOM\/(\d+)/.exec(navigator.userAgent)?.[1]) >= 21)(
+  "a MutationObserver in happy-dom",
+  () => {
+    it("goes on delivering after a garbage collection (test/app/happy_dom_observers.ts)", async () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      let delivered = 0;
+      const observer = new MutationObserver((records) => (delivered += records.length));
+      observer.observe(host, { childList: true });
+      // A WeakRef's target lives until the job that made it ends: collect in a later one.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await collect();
+      host.append(document.createElement("p"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(delivered).toBe(1);
+      observer.disconnect();
+      host.remove();
+    });
+  },
+);
