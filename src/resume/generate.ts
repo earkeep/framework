@@ -54,18 +54,28 @@ export function resumeModule(
     // The framework's core is not part of this entry: it loads, and its registry becomes ready (so that modules define their
     // elements as they run), with the first element a wake or the root asks for.
     `let core;`,
-    `const ready = () => (core ??= import(${JSON.stringify(internal)}).then((m) => m.__ekRegistry({ components: [] })));`,
+    // A core that failed to load is dropped, so the next wake asks again.
+    `const ready = () => (core ??= import(${JSON.stringify(internal)}).then((m) => m.__ekRegistry({ components: [] }), (e) => { core = undefined; throw e; }));`,
     `const load = (tag) => loaders[tag] && ready().then(() => loaders[tag]());`,
+    // Without a root, a page's own modules define their elements: the core, when it runs, sees this and is ready, so the entry never has
+    // to load it. (Not a registry call: that would fetch the core on every page, whatever it holds.)
+    // Whichever runs first leaves the other what it needs: the core a function that makes it ready, the entry a flag.
+    ...(root
+      ? []
+      : [
+          `{ const f = globalThis[Symbol.for("earkeep.ready")]; typeof f === "function" ? f() : (globalThis[Symbol.for("earkeep.ready")] = true); }`,
+        ]),
     `configureResume({ tables, load });`,
     // The root is loaded unless the server drew it: one the app's own code appends, or that the page's HTML holds undrawn. Drawn is
-    // what resuming says: the bootstrap's registry has the host, or (without the bootstrap) its script is still there.
+    // what resuming says: the bootstrap's record of the host (0 when it is stale), or, without the bootstrap, a record script as the
+    // host's last element, which is where the client reads it.
     ...(root
       ? [
           `const root = document.querySelector(${R});`,
-          `if (!root || !(globalThis[Symbol.for("earkeep.resume")]?.has(root) || root.querySelector(':scope > script[type="application/earkeep+json"]'))) load(${R});`,
+          `const known = root && globalThis[Symbol.for("earkeep.resume")]?.get(root), last = root?.lastElementChild;`,
+          `if (!root || known === 0 || (known === undefined && !(last?.localName === "script" && last.getAttribute("type") === "application/earkeep+json"))) load(${R});`,
         ]
-      : // Without a root there is nothing to tell a server drawn page from another: the page's own modules define their elements.
-        [`ready();`]),
+      : []),
     // After resuming is configured: defining an element renders it, and a render before that would not adopt the server's drawing.
     ...(registry ? [`import(${JSON.stringify(registry)});`] : []),
     `export { wake };`,

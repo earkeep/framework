@@ -206,6 +206,64 @@ describe("elements and readonly fields", () => {
   );
 });
 
+describe("a page whose resume entry has no root", () => {
+  it.skipIf(!navigator.userAgent.includes("HappyDOM"))(
+    "defines its elements as their modules run, because the entry marked the core ready before it loaded",
+    async () => {
+      const flag = Symbol.for("earkeep.ready");
+      Reflect.set(globalThis, flag, true);
+      try {
+        vi.resetModules();
+        const fw = await import("@earkeep/framework");
+        const internal = await import("../../../src/internal.ts");
+        const tag = `x-flagged-${Math.random().toString(36).slice(2, 8)}`;
+        internal.__ekComponent(
+          class extends (fw.UIElement as unknown as new () => HTMLElement) {
+            render() {
+              return fw.html``;
+            }
+          } as never,
+          { kind: "ui", tag, props: {} },
+        );
+        // Defined at once: no registry call was needed.
+        expect(customElements.get(tag)).toBeDefined();
+        // With the flag set, the core leaves nothing behind for the entry to call.
+        expect(Reflect.get(globalThis, flag)).toBe(true);
+      } finally {
+        Reflect.deleteProperty(globalThis, flag);
+        vi.resetModules();
+      }
+    },
+  );
+});
+
+describe("a page module that runs before the resume entry", () => {
+  it.skipIf(!navigator.userAgent.includes("HappyDOM"))("is defined once the entry calls what the core left for it", async () => {
+    const flag = Symbol.for("earkeep.ready");
+    Reflect.deleteProperty(globalThis, flag);
+    try {
+      vi.resetModules();
+      const fw = await import("@earkeep/framework");
+      const internal = await import("../../../src/internal.ts");
+      const tag = `x-early-${Math.random().toString(36).slice(2, 8)}`;
+      internal.__ekComponent(
+        class extends (fw.UIElement as unknown as new () => HTMLElement) {
+          render() {
+            return fw.html``;
+          }
+        } as never,
+        { kind: "ui", tag, props: {} },
+      );
+      expect(customElements.get(tag)).toBeUndefined();
+      (Reflect.get(globalThis, flag) as () => void)();
+      expect(customElements.get(tag)).toBeDefined();
+    } finally {
+      Reflect.deleteProperty(globalThis, flag);
+      vi.resetModules();
+    }
+  });
+});
+
 describe("tokens", () => {
   it("are read from a string as it is, from a class by its mark, and from anything else as none", () => {
     expect(tokenOf("a/B#C")).toBe("a/B#C");

@@ -75,7 +75,7 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
       expect(code).toMatch(/"x-shop-app": \(\) => Promise\.all\(\[import\("[^"]*ShopApp\.ts"\), import\("[^"]*ShopAppViewModel\.ts"\)/);
       // The core is reached only through a dynamic import, once an element is asked for.
       expect(code).not.toMatch(/^import [^\n]*internal/m);
-      expect(code).toMatch(/import\("[^"]*internal[^"]*"\)\.then\(\(m\) => m\.__ekRegistry\(\{ components: \[\] \}\)\)/);
+      expect(code).toMatch(/import\("[^"]*internal[^"]*"\)\.then\(\(m\) => m\.__ekRegistry\(\{ components: \[\] \}\), /);
       expect(code).toMatch(/export \{[^}]*wake/);
       // A root the server did not draw is loaded.
       expect(code).toContain(`document.querySelector("x-shop-app")`);
@@ -165,8 +165,9 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     try {
       const code = (await server.transformRequest("/@earkeep/resume"))!.code;
       expect(code).not.toContain("document.querySelector");
-      // Its own modules still need the core ready to define their elements.
-      expect(code).toContain("\nready();");
+      // Its own modules still need the core ready to define their elements: the core says so when it runs, the entry does not load it.
+      expect(code).toContain('typeof f === "function" ? f() : (globalThis[Symbol.for("earkeep.ready")] = true)');
+      expect(code).not.toContain("\nready();");
     } finally {
       await server.close();
     }
@@ -233,6 +234,84 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
   it("BLD-19: the build id does not depend on the order components are found in", () => {
     const els = [{ tag: "x-a", file: "/a.ts", services: [] }];
     expect(resumeTables(els, [["A"], ["B"]], ["s1", "s2"]).v).toBe(resumeTables(els, [["B"], ["A"]], ["s2", "s1"]).v);
+  });
+
+  it("BLD-20: without a root the entry loads no core until a wake, and a page module's element is still defined", async () => {
+    const noRoot = {
+      "index.html": `<!doctype html><html><body><div id="app"></div></body></html>`,
+      "src/ShopApp.ts": files["src/ShopApp.ts"]
+        .replace("@container", "//")
+        .replace(/ViewElement<ShopAppViewModel>/, "UIElement<{}>")
+        .replace(/\(vm: ShopAppViewModel\)/, "()")
+        .replace("ViewElement, html, container", "UIElement, html"),
+    };
+    const requested = async (extra: Record<string, string>, html = noRoot["index.html"]) => {
+      const server = await startDev(writeProject({ ...files, ...noRoot, ...extra, "index.html": html }));
+      try {
+        const page = await (await chrome()).newPage();
+        const urls: string[] = [];
+        page.on("request", (r) => urls.push(r.url()));
+        page.on("pageerror", (e) => urls.push(`error: ${e.message}`));
+        page.on("response", (r) => r.status() >= 400 && urls.push(`error: ${r.status()} ${r.url()}`));
+        await page.goto(server.url);
+        await page.waitForTimeout(500);
+        const text = await page.evaluate(() =>
+          (() => {
+            const el = document.querySelector("x-price-badge");
+            return el?.shadowRoot?.textContent || el?.textContent || null;
+          })(),
+        );
+        await page.close();
+        return { urls, text };
+      } finally {
+        await server.close();
+      }
+    };
+    // Nothing of the page loads an element: the entry alone does not fetch the core.
+    const idle = await requested({});
+    expect(idle.urls.filter((u) => u.startsWith("error"))).toEqual([]);
+    expect(idle.urls.some((u) => u.includes("/@earkeep/resume"))).toBe(true);
+    expect(idle.urls.some((u) => /\/internal\.ts/.test(u))).toBe(false);
+    // A module of the page defines one: it is defined, without anything asking the entry.
+    const defined = await requested(
+      {
+        "src/main.ts": `import "./ui/PriceBadge.ts"; document.body.insertAdjacentHTML("beforeend", '<x-price-badge amount="3"></x-price-badge>');`,
+      },
+      noRoot["index.html"].replace("</body>", `<script type="module" src="/src/main.ts"></script></body>`),
+    );
+    // The same when the page's module runs before the entry: it is in the head, after it.
+    const early = await requested(
+      {
+        "src/main.ts": `import "./ui/PriceBadge.ts"; addEventListener("DOMContentLoaded", () => document.body.insertAdjacentHTML("beforeend", '<x-price-badge amount="3"></x-price-badge>'));`,
+      },
+      noRoot["index.html"].replace("<body>", `<head><script type="module" src="/src/main.ts"></script></head><body>`),
+    );
+    expect(early.text).toBe("3");
+    expect(defined.urls.filter((u) => u.startsWith("error"))).toEqual([]);
+    expect(defined.urls.filter((u) => u.includes("main.ts") || u.includes("PriceBadge"))).not.toEqual([]);
+    expect(defined.text).toBe("3");
+  });
+
+  it("BLD-20: the root is loaded when its record is stale, and when a script that is not the last child is not its record", () => {
+    const code = resumeModule("t", "i", [{ tag: "x-app", file: "/a.ts", services: [] }], "x-app");
+    const run = (known: unknown, last: unknown) => {
+      const loaded: string[] = [];
+      const root = { lastElementChild: last };
+      const globals = { [Symbol.for("earkeep.resume")]: { get: () => known } };
+      const body = code.slice(code.indexOf("const root ="), code.indexOf("export { wake }"));
+      new Function("document", "globalThis", "load", body)({ querySelector: () => root }, globals, (t: string) => loaded.push(t));
+      return loaded;
+    };
+    const script = { localName: "script", getAttribute: () => "application/earkeep+json" };
+    expect(run(0, script)).toEqual(["x-app"]); // stale: drawn again by its own code
+    expect(run({ v: 1 }, null)).toEqual([]); // the bootstrap read it
+    expect(run(undefined, script)).toEqual([]); // no bootstrap, its script is the last child
+    expect(run(undefined, { localName: "p", getAttribute: () => null })).toEqual(["x-app"]);
+  });
+
+  it("BLD-20: a core import that failed is tried again by the next wake", () => {
+    const code = resumeModule("t", "/core.ts", [{ tag: "x-app", file: "/a.ts", services: [] }], null);
+    expect(code).toMatch(/core = undefined/);
   });
 
   it("BLD-20: a client-only page whose root holds text or a noscript still gets its root", async () => {

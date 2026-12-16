@@ -112,7 +112,11 @@ export function __ekComponent<C extends AnyClass>(ctor: C, meta: ComponentMeta, 
 
 /** Elements loaded before the registry ran, defined once it has. */
 const pending: CustomElementConstructor[] = [];
-let ready = false;
+/** The resume entry of a page with no root says so before anything else runs: the page's own modules define their elements as they
+ * run, and nothing else would make the registry ready. */
+let ready = Reflect.get(globalThis, Symbol.for("earkeep.ready")) === true;
+// Run before the entry: it calls this when it runs (a page's module may come first, in the head).
+if (!ready) Reflect.set(globalThis, Symbol.for("earkeep.ready"), () => __ekRegistry({ components: [] }));
 
 /** Define an element as soon as the registry has run: an element defined in the page connects at once, and asks
  * for its ViewModel, which needs the wiring the registry holds. */
