@@ -304,7 +304,7 @@ describe("an element with a shadow root that holds an element of the project", (
 });
 
 describe("a field the visitor typed in before hydration", () => {
-  it("shows the model's value once the resumed host hydrates, not what was typed (TPL-30)", async () => {
+  it("keeps what was typed once the resumed host hydrates, for the replay of the visitor's event to tell the model (TPL-30)", async () => {
     configureResume({ tables: defineTables({ v: 7, tags: ["x-bind-typed"] }) });
     // The writer's page: the field with the model's value as its attribute, and the host's script (the bind part is a property).
     const holder = document.createElement("div");
@@ -315,9 +315,9 @@ describe("a field the visitor typed in before hydration", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     document.body.append(holder);
     await settle();
-    // Adopted, not drawn again from a mismatch: the same node, now showing the model.
+    // Adopted, not drawn again from a mismatch: the same node, still showing what the visitor typed.
     expect(holder.querySelector<HTMLInputElement>("#text")).toBe(field);
-    expect(field.value).toBe("model");
+    expect(field.value).toBe("typed too early");
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });

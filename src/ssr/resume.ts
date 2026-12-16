@@ -117,10 +117,6 @@ interface Ctx {
   /** The `.prevent` events of parts inside a repeat or a conditional, each by its path from the host: the bootstrap flags
    * their nodes as it does a part of the host itself (BLD-18). */
   flags: PartScript[];
-  /** The events (by index) some part prevents before the code loads, and some other part stops: the bootstrap prevents on any
-   * flagged node of the path and cannot tell that a client render would have stopped the event below it (BLD-18). */
-  prevents: Set<number>;
-  stops: Set<number>;
 }
 
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
@@ -218,12 +214,12 @@ function eventPart(type: string, mods: readonly string[], el: Element, a: number
     return null;
   }
   const prevent = mods.includes("prevent");
-  // The bootstrap prevents on a flagged node however far the event came from, which `.self` would not allow.
-  if (prevent && mods.includes("self")) {
+  // The visitor's own event, before any code loads, reaches what is above the host and what a client render would have stopped
+  // below a `.stop`; and the bootstrap prevents on a flagged node however far the event came from, which `.self` would not allow.
+  if (mods.includes("stop") || (prevent && mods.includes("self"))) {
     ctx.wakeLoad = true;
     return null;
   }
-  (prevent ? ctx.prevents : mods.includes("stop") ? ctx.stops : new Set()).add(n);
   // The default of an event is prevented before any code loads for the node of a part the script lists: a part inside a repeat
   // or a conditional is listed again, by its path from the host, among the host's own (BLD-18).
   if (ctx.nested && prevent) ctx.flags.push({ k: KIND.event, a: [...base, ...a], n, e: 1 });
@@ -323,8 +319,6 @@ function describeRoot(root: ChildLike, host: Element, ctx: Ctx): PartScript[] {
       : content.kind === "empty"
         ? []
         : [childPart(root, host, [], ctx)];
-  // A listener that stops an event the host also prevents elsewhere: the order of a client render cannot be told before the code loads.
-  if ([...ctx.stops].some((n) => ctx.prevents.has(n))) ctx.wakeLoad = true;
   return [...parts, ...ctx.flags];
 }
 
@@ -397,7 +391,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
-      const ctx: Ctx = { tables, checks: [], nested: 0, flags: [], prevents: new Set(), stops: new Set() };
+      const ctx: Ctx = { tables, checks: [], nested: 0, flags: [] };
       let c = -1;
       try {
         c = tables.indexOf("tags", host.localName) ?? -1;

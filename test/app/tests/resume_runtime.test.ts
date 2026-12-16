@@ -87,6 +87,9 @@ const bindings = reactive({
   attrs: { "data-a": "1", title: "from spread", "@click": () => void bindings.log.push("click") } as Record<string, unknown>,
   picked: ["b"],
   title: "first",
+  text: "server",
+  on: false,
+  pick: "a",
   log: [] as string[],
 });
 let held: Element | null = null;
@@ -104,6 +107,21 @@ class EkSpread extends UIElement {
 class EkTitled extends UIElement {
   render() {
     return html`<b class=${"k"}>${state.name}</b><p title=${bindings.title} @click=${() => {}} ${spread(bindings.attrs)}>x</p>`;
+  }
+}
+class EkField extends UIElement {
+  render() {
+    return html`<input .value=${bindings.text}><input type="checkbox" .checked=${bindings.on}><select .value=${bindings.pick}><option value="" disabled>-</option><option value="a">A</option><option value="b">B</option></select><select multiple><option .selected=${bindings.on}>O</option></select>`;
+  }
+}
+class EkExpando extends UIElement {
+  render() {
+    return html`<p .value=${bindings.text}>x</p>`;
+  }
+}
+class EkSpreadField extends UIElement {
+  render() {
+    return html`<input ${spread({ ".value": bindings.text })}>`;
   }
 }
 class EkChoices extends UIElement {
@@ -133,6 +151,9 @@ beforeAll(() => {
     "ek-spread": EkSpread,
     "ek-choices": EkChoices,
     "ek-titled": EkTitled,
+    "ek-field": EkField,
+    "ek-expando": EkExpando,
+    "ek-spread-field": EkSpreadField,
     "ek-global": EkGlobal,
   })) {
     if (!customElements.get(tag)) customElements.define(tag, ctor);
@@ -150,6 +171,7 @@ afterEach(() => {
   bindings.log = [];
   bindings.picked = ["b"];
   bindings.title = "first";
+  Object.assign(bindings, { text: "server", on: false, pick: "a" });
   bindings.attrs = { "data-a": "1", title: "from spread", "@click": () => void bindings.log.push("click") };
   Object.assign(state, {
     hi: "Hi",
@@ -606,6 +628,102 @@ describe("bindings in attribute position (BLD-18)", () => {
     bindings.attrs = {};
     await settle();
     expect(p.getAttribute("title")).toBe("first");
+  });
+
+  it("a spread lets go of what the server wrote for keys the first record no longer holds (TPL-24)", async () => {
+    bindings.attrs = {};
+    const box = served(page("ek-spread", 14, '<p class="base" title="from spread" data-a="1">x</p>', [], "p"));
+    const p = box.querySelector("p")!;
+    await resume(box);
+    expect(box.querySelector("p")).toBe(p);
+    expect(p.getAttribute("title")).toBe("static");
+    expect(p.hasAttribute("data-a")).toBe(false);
+    expect(p.getAttribute("class")).toBe("base");
+  });
+
+  it("keeps what the visitor chose before the wake: a select's options, a field's text, a checkbox, a select's value", async () => {
+    const box = served(
+      page(
+        "ek-choices",
+        15,
+        '<select multiple><option value="a">A</option><option value="b" selected>B</option></select>',
+        [{ k: 2, a: [0] }],
+        "select,option,option",
+      ),
+    );
+    const options = [...box.querySelector("select")!.options];
+    options[0].selected = true;
+    await resume(box);
+    expect(options.map((o) => o.selected)).toEqual([true, true]);
+    // What the model says next is written.
+    bindings.picked = ["a"];
+    await settle();
+    expect(options.map((o) => o.selected)).toEqual([true, false]);
+
+    const fields = served(
+      page(
+        "ek-field",
+        19,
+        '<input value="server"><input type="checkbox"><select><option value="" disabled>-</option><option value="a" selected>A</option><option value="b">B</option></select><select multiple><option>O</option></select>',
+        [
+          { k: 2, a: [0] },
+          { k: 2, a: [1] },
+          { k: 2, a: [2] },
+          { k: 2, a: [3, 0] },
+        ],
+        "input,input,select,option,option,option,select,option",
+      ),
+    );
+    const [text, check] = fields.querySelectorAll("input");
+    const select = fields.querySelector("select")!;
+    text.value = "typed";
+    check.checked = true;
+    select.value = "b";
+    const option = fields.querySelector<HTMLOptionElement>("select[multiple] option")!;
+    option.selected = true;
+    await resume(fields);
+    expect([text.value, check.checked, select.value, option.selected]).toEqual(["typed", true, "b", true]);
+    Object.assign(bindings, { text: "model", on: false, pick: "a" });
+    await settle();
+    expect([text.value, check.checked, select.value]).toEqual(["model", false, "a"]);
+  });
+
+  it("leaves an element that is no field to its own properties, and keeps what a visitor typed in a spread's field", async () => {
+    Object.assign(bindings, { text: "client" });
+    const expando = served(page("ek-expando", 20, "<p>x</p>", [{ k: 2, a: [0] }], "p"));
+    // A component's own property, with a value of its own before the host wakes: no field state the visitor could have changed.
+    (expando.querySelector("p") as unknown as { value: string }).value = "";
+    await resume(expando);
+    expect((expando.querySelector("p") as unknown as { value: string }).value).toBe("client");
+    const typed = served(page("ek-spread-field", 21, '<input value="server">', [], "input"));
+    typed.querySelector("input")!.value = "typed";
+    await resume(typed);
+    expect(typed.querySelector("input")!.value).toBe("typed");
+    bindings.text = "model";
+    await settle();
+    expect(typed.querySelector("input")!.value).toBe("model");
+  });
+
+  it("writes the model's value over an untouched field, as it did", async () => {
+    Object.assign(bindings, { text: "client", on: true, pick: "b" });
+    const fields = served(
+      page(
+        "ek-field",
+        19,
+        '<input value="server"><input type="checkbox"><select><option value="" disabled>-</option><option value="a">A</option><option value="b">B</option></select><select multiple><option>O</option></select>',
+        [
+          { k: 2, a: [0] },
+          { k: 2, a: [1] },
+          { k: 2, a: [2] },
+          { k: 2, a: [3, 0] },
+        ],
+        "input,input,select,option,option,option,select,option",
+      ),
+    );
+    await resume(fields);
+    const [text, check] = fields.querySelectorAll("input");
+    expect([text.value, check.checked, fields.querySelector("select")!.value]).toEqual(["client", true, "b"]);
+    expect(fields.querySelector<HTMLOptionElement>("select[multiple] option")!.selected).toBe(true);
   });
 
   it("selectedValues keeps the select and its options, and follows the model", async () => {

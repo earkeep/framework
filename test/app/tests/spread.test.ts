@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { html, spread, type Template, flush } from "@earkeep/framework";
+import { SpreadState } from "../../../src/spread.ts";
 
 import { TemplateHost } from "../src/templates/template_host";
 import { SpreadRow, type SpreadRowProps } from "../src/spread/spread_row";
@@ -231,5 +232,30 @@ describe("a spread on a component", () => {
     expect(chip.removable).toBeUndefined();
     expect(chip.hasAttribute("data-k")).toBe(false);
     expect(chip.hasAttribute("class")).toBe(false);
+  });
+});
+
+describe("a spread adopting a server's element (TPL-24)", () => {
+  const state = (el: Element, later: string[] = []) => new SpreadState(el, new Set(later), null, () => null);
+  const element = (tag: string, attributes: Record<string, string>) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, v);
+    return el;
+  };
+
+  it("lets go of what the server wrote that the template did not, but not of state or what another binding owns", () => {
+    const el = element("p", { title: "s", "data-a": "1", value: "v", open: "", wake: "load", class: "k", id: "i", for: "f" });
+    const spreading = state(el, ["ID"]);
+    spreading.adopt(element("p", {}), new Set(["className", "htmlFor"]));
+    spreading.set({});
+    expect([...el.getAttributeNames()].sort()).toEqual(["class", "for", "id", "open", "value", "wake"]);
+  });
+
+  it("leaves a component's own attributes alone", () => {
+    const el = element("x-spread-comp", { role: "button", title: "s" });
+    const spreading = state(el);
+    spreading.adopt(element("x-spread-comp", {}), new Set());
+    spreading.set({});
+    expect(el.getAttributeNames().sort()).toEqual(["role", "title"]);
   });
 });

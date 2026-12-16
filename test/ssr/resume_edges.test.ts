@@ -283,11 +283,10 @@ describe("bindings", () => {
   it("every modifier of an event the bootstrap hears keeps the host asleep, and .prevent is the only one the script says (BLD-18)", async () => {
     const part = { k: 3, a: [0], n: click };
     const cases: [string, () => unknown, object][] = [
-      ["stop", () => html`<p @click.stop=${() => {}}>x</p>`, part],
       ["self", () => html`<p @click.self=${() => {}}>x</p>`, part],
       ["capture", () => html`<p @click.capture=${() => {}}>x</p>`, part],
       ["passive", () => html`<p @click.passive=${() => {}}>x</p>`, part],
-      ["prevent and stop", () => html`<p @click.prevent.stop=${() => {}}>x</p>`, { ...part, e: 1 }],
+      ["prevent and capture", () => html`<p @click.prevent.capture=${() => {}}>x</p>`, { ...part, e: 1 }],
     ];
     for (const [, template, expected] of cases) {
       const r = await edge(template);
@@ -296,11 +295,12 @@ describe("bindings", () => {
     }
   });
 
-  it("a .prevent the bootstrap could not honour keeps the host awake from load: with .self, or with a .stop below it (BLD-18)", async () => {
+  it("a .stop keeps the host awake from load, and so does a .prevent with .self (BLD-18)", async () => {
+    // The visitor's own event, before any code loads, would run handlers above a sleeping host that a client render never reaches.
+    awakeOnLoad(await edge(() => html`<button @click.stop=${() => {}}>x</button>`));
+    awakeOnLoad(await edge(() => html`<button @click.prevent.stop=${() => {}}>x</button>`));
+    awakeOnLoad(await edge(() => html`<p ${spread({ "@click.stop": () => {} })}>x</p>`));
     awakeOnLoad(await edge(() => html`<div @click.self.prevent=${() => {}}><a href="#x">x</a></div>`));
-    awakeOnLoad(await edge(() => html`<div @click.prevent=${() => {}}><a href="#x" @click.stop=${() => {}}>x</a></div>`));
-    // A stop of another event, or on the node that prevents, is no matter.
-    asleep(await edge(() => html`<div @click.prevent=${() => {}}><a href="#x" @keydown.stop=${() => {}}>x</a></div>`));
   });
 
   it("a .prevent on a wheel or a touch is no part: the bootstrap does not hear them, so the host wakes on load (BLD-18)", async () => {
@@ -440,13 +440,13 @@ describe("a prevented default inside a repeat or a conditional (BLD-18)", () => 
   });
 
   const click = EVENTS.indexOf("click");
-  it("is listed for a conditional's branch, whatever other modifier it has (the host stays asleep)", async () => {
+  it("is listed for a conditional's branch, whatever other modifier it has but .stop and .self (the host stays asleep)", async () => {
     const r = await edge(() => html`<p>${html`<a href="#x" @submit.prevent=${() => {}}>x</a>`}</p>`);
     expect(r.result.warnings).toEqual([]);
     expect(r.parts.filter((part: { e?: number }) => part.e)).toEqual([{ k: 3, a: [0, 0], n: EVENTS.indexOf("submit"), e: 1 }]);
-    const stop = await edge(() => html`<p>${html`<a href="#x" @click.prevent.stop=${() => {}}>x</a>`}</p>`);
-    expect(stop.parts.filter((part: { e?: number }) => part.e)).toEqual([{ k: 3, a: [0, 0], n: click, e: 1 }]);
-    expect(stop.html).toMatch(/^<ek-edge-\d+>/);
+    const capture = await edge(() => html`<p>${html`<a href="#x" @click.prevent.capture=${() => {}}>x</a>`}</p>`);
+    expect(capture.parts.filter((part: { e?: number }) => part.e)).toEqual([{ k: 3, a: [0, 0], n: click, e: 1 }]);
+    expect(capture.html).toMatch(/^<ek-edge-\d+>/);
   });
 });
 

@@ -94,7 +94,7 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     expect(win.__log).toEqual(["pin", "save"]);
   });
 
-  it("BLD-18: replays a click through the modifiers of its handlers: .capture and .stop run, .self does not, and the stop holds above the host", async () => {
+  it("BLD-18: replays a click through the modifiers of its handlers: .capture runs first and .self does not run for a click below it", async () => {
     const page = await parsing({ entry });
     const markup = `<ek-stop><section><div><button>Go</button></div></section>${script({
       v: 7,
@@ -109,16 +109,11 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     await page.write(markup);
     await page.close();
     const win = page.win as Page;
-    let outer = 0;
-    // Handlers run from the document's delegated listener, so what stops there holds for the window above it.
-    win.addEventListener("click", () => outer++);
     const [section, button] = [page.doc.querySelector("section")!, page.doc.querySelector("button")!];
     button.click();
     await until(() => (win.__log?.length ?? 0) >= 2, "the handlers ran");
     await wait(100);
-    expect(win.__log).toEqual(["capture", "stopped"]);
-    // The visitor's own click reached the window before any code loaded; the replay was stopped at the document.
-    expect(outer).toBe(1);
+    expect(win.__log).toEqual(["capture", "button"]);
     expect(page.doc.querySelector("section")).toBe(section);
     expect(page.doc.querySelector("button")).toBe(button);
     expect(page.errors).toEqual([]);

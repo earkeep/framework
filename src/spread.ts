@@ -8,7 +8,7 @@
  * it), `.name` a property, `?name` a boolean attribute and `@event` a listener.
  */
 
-import { attributeText, isMapped } from "./attrs.ts";
+import { attributeText, isMapped, visitorChanged } from "./attrs.ts";
 import { flushNow } from "./scheduler.ts";
 import { listenerOf, type Modifier } from "./scan.ts";
 
@@ -49,6 +49,12 @@ export function setProperty(el: Element, key: string, value: unknown): void {
 
 const LIVE = new Set(["value", "checked", "selected"]);
 
+/** Attributes that are state, not what a key wrote. */
+const STATE = new Set(["value", "checked", "selected", "open", "wake"]);
+
+/** The attribute some properties write, by lower-case property name. */
+const REFLECTED: Record<string, string> = { valueasnumber: "value", valueasdate: "value", classname: "class", htmlfor: "for" };
+
 type Kind = "attr" | "prop" | "bool" | "event";
 
 /** One entry of a record, classified: what it will do to the element. `text` is an attribute's text. */
@@ -80,6 +86,8 @@ export class SpreadState {
   /** The element as the template wrote it, when the element is a server's: its attributes, not the server's, are what a key
    * finds to put back (the server wrote the spread's own into the element). */
   private pristine: Element | null = null;
+  /** Until the first record is applied to a server's element: what the visitor did to its fields is kept. */
+  private adopting = false;
   /** Names that bindings before the spread in the same tag set: the template's element has no text for them, the live one has theirs. */
   private earlier: ReadonlySet<string> = new Set();
 
@@ -95,7 +103,19 @@ export class SpreadState {
   /** Take `pristine`, the element in the template, as what attributes were before any key wrote them. */
   adopt(pristine: Element, earlier: ReadonlySet<string>) {
     this.pristine = pristine;
+    this.adopting = true;
     this.earlier = earlier;
+    // What the server wrote that the template did not (outside the names other bindings own) is what a key of the spread wrote: it
+    // is applied, and goes when the first record does not hold it. Not the state the visitor or the page's own code gives an
+    // element (a field's value, an open details, a component's own attributes, the wake the writer added), which no key wrote.
+    if (this.el.localName.includes("-")) return;
+    const owned = new Set<string>();
+    for (const name of [...earlier, ...this.later]) owned.add(name.toLowerCase()).add(REFLECTED[name.toLowerCase()] ?? name.toLowerCase());
+    for (const { name, value } of [...this.el.attributes]) {
+      if (owned.has(name) || STATE.has(name) || pristine.getAttribute(name) === value) continue;
+      this.attributes.set(name, pristine.getAttribute(name));
+      this.applied.set(name, { kind: "attr", last: value });
+    }
   }
 
   /** An attribute's text before a key wrote it (null: it had none). */
@@ -129,6 +149,7 @@ export class SpreadState {
       else if (p.kind === "bool") this.bool(p.key, p.name, p.value);
       else this.attr(p.key, p.text);
     }
+    this.adopting = false;
   }
 
   /** What an entry does, or null when it does nothing (a later binding has the name, a value that is no handler, an
@@ -216,7 +237,9 @@ export class SpreadState {
     if (!LIVE.has(name) && have && Object.is(have.last, value)) return;
     if (!this.properties.has(name)) this.properties.set(name, this.found(name));
     if (LIVE.has(name)) {
-      if ((this.el as unknown as Record<string, unknown>)[name] !== value) setProperty(this.el, name, value);
+      // What the visitor did to a server's field before the host woke is kept, once: their event is replayed.
+      const kept = this.adopting && visitorChanged(this.el, name);
+      if (!kept && (this.el as unknown as Record<string, unknown>)[name] !== value) setProperty(this.el, name, value);
     } else setProperty(this.el, name, value);
     this.applied.set(key, { kind: "prop", last: value });
   }

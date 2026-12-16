@@ -29,6 +29,9 @@ export const tables = defineTables({
     "ek-global",
     "ek-stop",
     "ek-titled",
+    "ek-field",
+    "ek-expando",
+    "ek-spread-field",
   ],
 });
 

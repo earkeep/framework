@@ -35,11 +35,11 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
-  // Modifiers on three events of one click: the replay runs them as a client render does.
+  // Modifiers on three listeners of one click: the replay runs them as a client render does.
   "ek-stop": () =>
     class extends UIElement {
       render() {
-        return html`<section @click.self=${() => log("self")}><div @click.capture=${() => log("capture")}><button @click.stop=${() => log("stopped")}>Go</button></div></section>`;
+        return html`<section @click.self=${() => log("self")}><div @click.capture=${() => log("capture")}><button @click=${() => log("button")}>Go</button></div></section>`;
       }
     },
 

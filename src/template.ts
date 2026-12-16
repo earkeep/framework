@@ -9,7 +9,7 @@ export interface Template {
 
 import { END, SPREAD, START, scan, splitModifiers, type Modifier } from "./scan.ts";
 import { putBack } from "./server_slots.ts";
-import { attributeText, isMapped } from "./attrs.ts";
+import { attributeText, isMapped, selectChanged, visitorChanged } from "./attrs.ts";
 import { SpreadState, setProperty, snapshot } from "./spread.ts";
 import { plan, type Plan, type PartPlan, type Tree } from "./plan.ts";
 import { itemsOf, pauseTracking, resumeTracking, runTracked, stopObserver, untracked, type Observer } from "./reactivity.ts";
@@ -515,6 +515,8 @@ class AttrPart implements Observer {
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
   readonly el: Element;
+  /** Set for a server's element until its first value: what the visitor did to the field is kept. */
+  private adopted: boolean;
   private statics: string[];
   private options: RenderOptions;
 
@@ -529,6 +531,7 @@ class AttrPart implements Observer {
     private earlier: ReadonlySet<string> = new Set(),
   ) {
     this.el = el;
+    this.adopted = pristine !== undefined;
     this.statics = statics;
     this.options = options;
     this.count = statics.length - 1;
@@ -593,8 +596,11 @@ class AttrPart implements Observer {
         if (LIVE.has(this.key)) {
           // An infinite number is no number a field can hold: it is empty.
           if (this.key === "valueAsNumber" && !Number.isFinite(value)) value = NaN;
+          // What the visitor did to a server's field before the host woke is kept: their event is replayed, and tells the model.
+          const kept = this.adopted && visitorChanged(this.el, this.key);
+          this.adopted = false;
           // Object.is: an empty number field holds NaN, which is the value of a model without a number.
-          if (!Object.is(target[this.key], value)) setProperty(this.el, this.key, value);
+          if (!kept && !Object.is(target[this.key], value)) setProperty(this.el, this.key, value);
           // A select takes the option its value names, and has none yet when it is drawn before its options (a list
           // that fills later): the choice is made again whenever its options change.
           if (this.key === "value" && this.el.localName === "select") this.follow(() => setProperty(this.el, "value", this.last));
@@ -612,7 +618,8 @@ class AttrPart implements Observer {
           for (const option of (this.el as HTMLSelectElement).options) option.selected = (this.last as string[]).includes(option.value);
         };
         this.last = chosen;
-        apply();
+        if (!(this.adopted && selectChanged(this.el as HTMLSelectElement))) apply();
+        this.adopted = false;
         this.follow(apply);
         return;
       }
