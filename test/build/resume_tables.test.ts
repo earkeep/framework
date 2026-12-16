@@ -91,6 +91,46 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
     expect(code).not.toContain("document.querySelector");
   });
 
+  it("BLD-18: the tables list the events the templates bind beyond the ten, sorted: a declared custom one, a bind's own, not a document's", async () => {
+    const extra = {
+      "src/ui/Picker.ts": `
+import { UIElement, html } from "@earkeep/framework";
+export class Picker extends UIElement<{}, { pick: string }> {
+  render() { return html\`<b @dblclick=\${() => {}} @click=\${() => {}}></b>\`; }
+}`,
+      // A bind on a text input listens for input and compositionend; the ten hold the first.
+      "src/ShopApp.ts": files["src/ShopApp.ts"].replace("readonly name", "name").replace("<p>${vm.name}</p>", "<input bind=${vm.name}>"),
+      "src/ui/Menu.ts": `
+import { UIElement, html } from "@earkeep/framework";
+import "./Picker.ts";
+export class Menu extends UIElement<{}> {
+  render() {
+    return html\`<x-picker @pick.prevent=\${(e: CustomEvent<string>) => void e} @document:keydown=\${() => {}}></x-picker>
+      <p @wheel.passive=\${() => {}}></p>\`;
+  }
+}`,
+    };
+    const server = await dev(extra);
+    try {
+      const { tables } = (await server.ssrLoadModule("virtual:earkeep/resume-tables")) as { tables: { events: string[] } };
+      expect(tables.events).toEqual(["compositionend", "dblclick", "pick", "wheel"]);
+    } finally {
+      await server.close();
+    }
+    const root = writeProject({ ...files, ...extra });
+    const result = await build({ ...viteConfig(root), mode: "production", build: { write: false, minify: false } });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+    const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
+    expect(info.tables.events).toEqual(["compositionend", "dblclick", "pick", "wheel"]);
+  });
+
+  it("BLD-18: an app that binds only the ten lists none, and an event name the bootstrap cannot hold is refused", () => {
+    const els = [{ tag: "x-a", file: "/a.ts", services: [] }];
+    expect(resumeTables(els, [], [], ["click", "keyup"]).events).toEqual([]);
+    expect(resumeTables(els, [], [], ["b", "a", "b"]).events).toEqual(["a", "b"]);
+    expect(() => resumeTables(els, [], [], ['x" y'])).toThrow(/cannot listen for/);
+  });
+
   it("BLD-19: components sharing a tag are one table entry, one loader", () => {
     const els = [
       { tag: "x-b", file: "/b1.ts", services: [] },

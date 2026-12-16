@@ -12,6 +12,9 @@ import { body, define, resumed, tables, type ResumedOptions } from "./resume_fix
 
 interface Edge {
   tags?: string[];
+  /** The events the build's templates bind beyond the ten (`BuildTables.events`). */
+  events?: string[];
+
   resume?: ResumedOptions;
   attach?: Parameters<typeof define>[2];
   markup?: (tag: string) => string;
@@ -26,7 +29,7 @@ const drawnAgain = (_: number, unlisted = false) => ({ v: 1, c: unlisted ? -1 : 
 async function edge(template: (el: HTMLElement) => unknown, o: Edge = {}) {
   const tag = `ek-edge-${++count}`;
   define(tag, template, o.attach);
-  const tables = defineTables({ v: 1, tags: o.tags ?? [tag] });
+  const tables = defineTables({ v: 1, tags: o.tags ?? [tag], events: o.events });
   const result = await resumed(o.markup?.(tag) ?? `<${tag}></${tag}>`, { tables, ...o.resume });
   const scripts = [...result.html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
   return { result, scripts, parts: scripts[0]?.p, html: body(result.html) };
@@ -483,6 +486,35 @@ describe("bindings", () => {
     const r = await edge(() => html`<p ${spread({ "@dblclick": () => {} })}>x</p>`);
     awakeOnLoad(r);
     expect(r.parts).toEqual([]);
+  });
+
+  it("SSR-30: an event the build lists is heard after the ten, and its host sleeps (BLD-18)", async () => {
+    const events = ["dblclick", "pick", "wheel"];
+    const r = await edge(() => html`<p @dblclick=${() => {}} @pick.prevent=${() => {}} @wheel=${() => {}}>x</p>`, { events });
+    asleep(r);
+    expect(r.parts).toEqual([
+      { k: 3, a: [0], n: EVENTS.length },
+      { k: 3, a: [0], n: EVENTS.length + 1, e: 1 },
+      { k: 3, a: [0], n: EVENTS.length + 2 },
+    ]);
+    // A type the list does not name, a spread's among them, still wakes on load; one it names does not.
+    awakeOnLoad(await edge(() => html`<p ${spread({ "@dblclick": () => {} })}>x</p>`));
+    const listed = await edge(() => html`<p ${spread({ "@pick": () => {} })}>x</p>`, { events });
+    asleep(listed);
+    expect(listed.parts).toEqual([{ k: 3, a: [0], n: EVENTS.length + 1 }]);
+  });
+
+  it("SSR-30: a listed event that cannot be heard from where it is, or prevented there, still wakes on load (BLD-18)", async () => {
+    const events = ["load", "toggle", "wheel", "slotchange", "loadedmetadata"];
+    const shadow = (el: HTMLElement) => el.attachShadow({ mode: "open" });
+    // `load` never reaches the window; `toggle` stops at the shadow root; a passive window listener cannot prevent a wheel.
+    awakeOnLoad(await edge(() => html`<img @load=${() => {}}>`, { events }));
+    awakeOnLoad(await edge(() => html`<details @toggle=${() => {}}>x</details>`, { attach: shadow, events }));
+    asleep(await edge(() => html`<details @toggle=${() => {}}>x</details>`, { events }));
+    awakeOnLoad(await edge(() => html`<slot @slotchange=${() => {}}></slot>`, { attach: shadow, events }));
+    awakeOnLoad(await edge(() => html`<video @loadedmetadata=${() => {}}></video>`, { attach: shadow, events }));
+    awakeOnLoad(await edge(() => html`<p @wheel.prevent=${() => {}}>x</p>`, { events }));
+    asleep(await edge(() => html`<p @wheel.capture=${() => {}}>x</p>`, { events }));
   });
 
   it("a spread's .prevent inside a repeat is listed by its path, for each item (BLD-18)", async () => {

@@ -15,6 +15,21 @@ describe("the bootstrap", () => {
     expect(new TextEncoder().encode(bootstrap(ENTRY)).length).toBeLessThanOrEqual(1024);
   });
 
+  it("SSR-30: the base is the bootstrap with no events of the build's own; each one the build binds adds its name and a space", () => {
+    const base = new TextEncoder().encode(bootstrap(ENTRY)).length;
+    expect(base).toBeLessThanOrEqual(1024);
+    const more = bootstrap(ENTRY, ["dblclick", "pick"]);
+    expect(new TextEncoder().encode(more).length).toBe(base + " dblclick".length + " pick".length);
+    expect(more).toContain('pointerup dblclick pick".split(" ")');
+    expect(bootstrap(ENTRY, [])).toBe(bootstrap(ENTRY));
+  });
+
+  it("SSR-30: tables are refused an event name the bootstrap cannot hold", () => {
+    expect(() => defineTables({ v: 1, tags: [], events: ['a" b'] })).toThrow(/cannot be listed/);
+    expect(defineTables({ v: 1, tags: [], events: ["update:value", "a.b-c_d"] }).events).toEqual(["update:value", "a.b-c_d"]);
+    expect(defineTables({ v: 1, tags: [] }).events).toEqual([]);
+  });
+
   it("imports the entry it is given, written so that it cannot end its own script element", () => {
     expect(bootstrap(ENTRY)).toContain(`import("${ENTRY}")`);
     const hostile = bootstrap('/x"</script><script>alert(1)//.js');
@@ -101,12 +116,26 @@ describe("a host the writer skips, on a page with an entry", () => {
 describe("the CSP hash (SSR-31)", () => {
   it("is the sha256 of the script's text, as a script-src source expression", async () => {
     const expected = createHash("sha256").update(bootstrap(ENTRY)).digest("base64");
-    expect(await bootstrapHash(ENTRY)).toBe(`'sha256-${expected}'`);
+    expect(await bootstrapHash(ENTRY, tables)).toBe(`'sha256-${expected}'`);
+  });
+
+  it("SSR-31: covers the events of the build: the same for every page of it, and another for another list", async () => {
+    const withEvents = defineTables({ v: 7, tags: ["ek-hello"], events: ["dblclick"] });
+    const expected = createHash("sha256")
+      .update(bootstrap(ENTRY, ["dblclick"]))
+      .digest("base64");
+    expect(await bootstrapHash(ENTRY, withEvents)).toBe(`'sha256-${expected}'`);
+    expect(await bootstrapHash(ENTRY, withEvents)).not.toBe(await bootstrapHash(ENTRY, tables));
+    expect(await bootstrapHash(ENTRY, tables)).toBe(await bootstrapHash(ENTRY, tables));
+    const html = (await resumed("<ek-hello></ek-hello>", { entry: ENTRY, tables: withEvents })).html;
+    const text = /<head><script>([\s\S]*?)<\/script>/.exec(html)![1];
+    expect(await bootstrapHash(ENTRY, withEvents)).toBe(`'sha256-${createHash("sha256").update(text).digest("base64")}'`);
+    expect(text).toContain("pointerup dblclick");
   });
 
   it("is of the text the page carries", async () => {
     const html = (await resumed("<ek-hello></ek-hello>", { entry: ENTRY })).html;
     const text = /<head><script>([\s\S]*?)<\/script>/.exec(html)![1];
-    expect(await bootstrapHash(ENTRY)).toBe(`'sha256-${createHash("sha256").update(text).digest("base64")}'`);
+    expect(await bootstrapHash(ENTRY, tables)).toBe(`'sha256-${createHash("sha256").update(text).digest("base64")}'`);
   });
 });

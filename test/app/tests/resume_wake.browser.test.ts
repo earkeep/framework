@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { fnv1a } from "../../../src/resume/wire.ts";
-import { card, filesList, hello, inBrowser, nested, parsing, pin, script, type Parsed } from "./resume_pages.ts";
+import { EVENTS_OF_BUILD, card, events, filesList, hello, inBrowser, nested, parsing, pin, script, type Parsed } from "./resume_pages.ts";
 
 afterEach(() => document.querySelectorAll("iframe").forEach((frame) => frame.remove()));
 
@@ -41,6 +41,35 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     expect(win.customElements.get("ek-hello")).toBeUndefined();
     expect(page.registry.has(page.doc.querySelector("ek-hello")!)).toBe(true);
     expect(page.registry.has(page.doc.querySelector("ek-pin")!)).toBe(false);
+  });
+
+  it("SSR-30: an event the build lists wakes the host and replays: a dblclick, and a custom event that bubbles composed", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(events());
+    await page.close();
+    const win = page.win as Page;
+    const p = page.doc.querySelector("p")!;
+    expect(win.__loaded).toBeUndefined();
+    p.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true, cancelable: true }));
+    await until(() => (win.__log?.length ?? 0) >= 1, "the dblclick ran its handler");
+    expect(win.__loaded).toEqual(["ek-events"]);
+    expect(page.doc.querySelector("p")).toBe(p);
+    expect(page.registry.has(page.doc.querySelector("ek-events")!)).toBe(false);
+    // The host is awake: the next event is the handler's, once, with no wake.
+    p.dispatchEvent(new CustomEvent("pick", { bubbles: true, composed: true }));
+    await until(() => win.__log!.length >= 2, "the custom event ran its handler");
+    await wait(100);
+    expect(win.__log).toEqual(["dbl", "pick"]);
+  });
+
+  it("SSR-30: the same page without the build's list hears neither: its bootstrap is the ten", async () => {
+    const page = await parsing({ entry });
+    await page.write(events());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.querySelector("p")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true }));
+    await wait(150);
+    expect(win.__loaded).toBeUndefined();
   });
 
   it("replays events in the order they happened, each once", async () => {

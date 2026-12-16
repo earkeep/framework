@@ -1,4 +1,4 @@
-import { WIRE_FORMAT, fnv1a, type BuildTables } from "./wire.ts";
+import { EVENTS, EVENT_NAME, WIRE_FORMAT, fnv1a, type BuildTables } from "./wire.ts";
 export { RESUME_DEV_URL, RESUME_FILE, RESUME_TABLES_ID } from "./wire.ts";
 
 /** What the plugin generates for resumable pages: the tables the server and the browser share, and the browser's runtime entry. */
@@ -12,13 +12,18 @@ export interface ResumeElement {
   services: string[];
 }
 
-/** The tables for a set of elements: tags in alphabetical order, and a build id that is the same wherever the same components are built
+/** The tables for a set of elements: tags in alphabetical order, the events the templates `bound` (sorted, the ten left out), and a build id that is the same wherever the same components are built
  * (whatever order the files were found in) and changes when a tag, a component's `shapes` entry (class, kind, view model, props) or the
  * text of a module that defines an element (`sources`) does. */
-export function resumeTables(elements: ResumeElement[], shapes: unknown[], sources: string[]): BuildTables {
+export function resumeTables(elements: ResumeElement[], shapes: unknown[], sources: string[], bound: Iterable<string> = []): BuildTables {
   const tags = [...new Set(elements.map((e) => e.tag))].sort();
   const sorted = (items: unknown[]) => items.map((x) => JSON.stringify(x)).sort();
-  return { v: fnv1a(JSON.stringify([WIRE_FORMAT, tags, sorted(shapes), sorted(sources)])), tags };
+  // The events the templates bind beyond the ten the bootstrap always hears: it listens for these too (SSR-30).
+  const events = [...new Set(bound)].filter((name) => !(EVENTS as readonly string[]).includes(name)).sort();
+  const bad = events.find((name) => !EVENT_NAME.test(name));
+  if (bad !== undefined)
+    throw new Error(`A template binds @${bad}, an event name the head bootstrap cannot listen for: it must match ${EVENT_NAME} (BLD-18).`);
+  return { v: fnv1a(JSON.stringify([WIRE_FORMAT, tags, sorted(shapes), sorted(sources)])), tags, events };
 }
 
 /** The module the server imports for its half of the tables (`virtual:earkeep/resume-tables`). */

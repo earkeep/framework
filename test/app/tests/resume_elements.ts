@@ -43,6 +43,14 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
+  // Events beyond the ten the bootstrap always hears: the build lists them, so the host sleeps through them.
+  "ek-events": () =>
+    class extends UIElement {
+      render() {
+        return html`<p @dblclick=${() => log("dbl")} @pick=${() => log("pick")}>x</p>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

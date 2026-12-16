@@ -9,8 +9,9 @@
  * (a flag on the node, decided before any code loads) and, when the event's path holds a host with a record, imports the
  * runtime and hands it the event and its path.
  *
- * The source is hand-minified and at most 1 KB with a runtime URL of 35 characters (SSR-30; the test counts it). That
- * budget is why it differs from the doc's listing:
+ * The source is hand-minified and at most 1 KB with a runtime URL of 35 characters and no events of the build's own
+ * (SSR-30; the test counts it). `%` is where the build's own events go, as `" name"` each. That budget is why it differs
+ * from the doc's listing:
  * - a part is resolved to its base node `x` only. What lies inside a range (a repeat's items, a conditional's branch) and
  *   a text part's gap are found by the runtime from `x`, at the wake, from the indexes the script holds. A `.prevent`
  *   inside a range is listed by the writer as a part of its own, with its path from the host, so it is flagged all the same.
@@ -24,7 +25,7 @@
  */
 const SOURCE =
   'const S=\'[type="application/earkeep+json"]\',R=self[Symbol.for("earkeep.resume")]=new WeakMap,' +
-  'E="click input change submit keydown keyup focusin focusout pointerdown pointerup".split(" "),' +
+  'E="click input change submit keydown keyup focusin focusout pointerdown pointerup%".split(" "),' +
   "T=n=>[...n.shadowRoot?.children||[],...n.children].flatMap(e=>[e.localName,.../-/.test(e.localName)?[]:T(e)])," +
   "Y=s=>{let j,r=0;try{j=JSON.parse(s.text)}catch{return}const h=s.parentNode;s.remove();h.shadowRoot?.querySelectorAll(S).forEach(Y);" +
   'try{j.s==T(h).join().split("").reduce((h,c)=>Math.imul(h^c.charCodeAt(),16777619),2166136261)>>>0&&' +
@@ -33,7 +34,11 @@ const SOURCE =
   'M=new MutationObserver(()=>{document.querySelectorAll(S).forEach(Y);document.readyState<"l"&&M.disconnect()});' +
   "E.map(t=>addEventListener(t,X,1));M.observe(document,{childList:1,characterData:1,subtree:1})";
 
-/** The bootstrap for a page whose runtime entry is `entry`: a URL, as the page's browser resolves it. */
-export function bootstrap(entry: string): string {
-  return SOURCE.replace("@", () => JSON.stringify(entry).replace(/</g, "\\u003c"));
+/** The bootstrap for a page whose runtime entry is `entry`: a URL, as the page's browser resolves it. `events` are the names the
+ * build's templates bind beyond the ten (`BuildTables.events`): each is one more event it listens for, so the base is 1 KB and a
+ * build adds the length of its names and a space for each. */
+export function bootstrap(entry: string, events: readonly string[] = []): string {
+  return SOURCE.replace("%", () => events.map((name) => ` ${name}`).join("")).replace("@", () =>
+    JSON.stringify(entry).replace(/</g, "\\u003c"),
+  );
 }

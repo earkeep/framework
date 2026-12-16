@@ -32,6 +32,7 @@ export const tables = defineTables({
     "ek-field",
     "ek-expando",
     "ek-spread-field",
+    "ek-events",
   ],
 });
 
@@ -53,6 +54,18 @@ export const pin = () =>
       { k: 3, a: [0, 0], n: 0 },
     ],
   })}</ek-pin>`;
+/** A host whose template binds two events beyond the ten, which a build lists (`BuildTables.events`): `dblclick` and `pick`. */
+export const EVENTS_OF_BUILD = ["dblclick", "pick"];
+export const events = () =>
+  `<ek-events><p>x</p>${script({
+    v: 7,
+    c: 22,
+    s: 4111221743,
+    p: [
+      { k: 3, a: [0], n: 10 },
+      { k: 3, a: [0], n: 11 },
+    ],
+  })}</ek-events>`;
 export const summary = () =>
   `<ek-summary><h2>Hello Ada, you have 2 files</h2>${script({
     v: 7,
@@ -123,7 +136,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
  * A page being parsed in an iframe: the head holds the bootstrap (its runtime a module that records the wakes in `__woken`),
  * and the body is written chunk by chunk with a task between them, as a network would deliver it.
  */
-export async function parsing(options: { bootstrap?: boolean; entry?: string } = {}): Promise<Parsed> {
+export async function parsing(options: { bootstrap?: boolean; entry?: string; events?: string[] } = {}): Promise<Parsed> {
   // The initial document of an iframe is replaced by a navigation that has not finished yet: wait for the one that stays.
   const frame = document.createElement("iframe");
   const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
@@ -134,7 +147,7 @@ export async function parsing(options: { bootstrap?: boolean; entry?: string } =
   const entry = options.entry ?? `data:text/javascript,export const wake=(e,p)=>self.__woken.push({type:e.type,path:p.length})`;
   frame.contentDocument!.open();
   frame.contentDocument!.write(
-    `<!doctype html><html><head>${options.bootstrap === false ? "" : `<script>${bootstrap(entry)}</script>`}</head><body>`,
+    `<!doctype html><html><head>${options.bootstrap === false ? "" : `<script>${bootstrap(entry, options.events)}</script>`}</head><body>`,
   );
   // Opening the document gives the frame its window and document: these are the ones to hold.
   const win = frame.contentWindow as Parsed["win"];

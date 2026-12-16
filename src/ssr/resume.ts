@@ -244,8 +244,19 @@ function textPart(part: ChildLike, frame: Frame | null, ctx: Ctx): PartScript {
   return script;
 }
 
-/** Events that stop at a shadow root (the spec's `composed: false`): the bootstrap's window listener never hears them from inside one. */
-const UNCOMPOSED = new Set(["change", "submit"]);
+/** Events a browser sends with `composed: false`: they stop at a shadow root, so the bootstrap's window listener never hears them from inside one. */
+const UNCOMPOSED = new Set(
+  (
+    "change submit reset select toggle beforetoggle scroll scrollend invalid cancel close formdata slotchange abort error " +
+    "play pause playing ended timeupdate loadedmetadata loadeddata canplay canplaythrough volumechange durationchange progress loadstart " +
+    "ratechange seeked seeking waiting stalled suspend emptied mouseenter mouseleave pointerenter pointerleave"
+  ).split(" "),
+);
+
+/** `load` never reaches the window (the document ends its path), and a window listener for `wheel` or a touch is passive, so it cannot
+ * prevent what a part's `.prevent` is to prevent before the code loads. */
+const NEVER_AT_WINDOW = new Set(["load"]);
+const PASSIVE_AT_WINDOW = new Set(["wheel", "touchstart", "touchmove"]);
 
 const inShadowRoot = (el: Element): boolean => {
   let node: Node = el;
@@ -253,15 +264,17 @@ const inShadowRoot = (el: Element): boolean => {
   return node instanceof ShadowRoot;
 };
 
-/** The part of an event the bootstrap hears, or none when the host cannot sleep through it: a type it does not listen for,
- * and one that never leaves the shadow root the element is in (BLD-18). Every modifier is kept: the replay runs the handlers. */
+/** The part of an event the bootstrap hears, or none when the host cannot sleep through it: a type it does not listen for (neither
+ * of the ten nor in the build's list), one that never reaches the window, one that never leaves the shadow root the element is in,
+ * and a `.prevent` it could not honour (BLD-18). Every other modifier is kept: the replay runs the handlers. */
 function eventPart(type: string, mods: readonly string[], el: Element, a: number[], path: number[], ctx: Ctx): PartScript | null {
-  const n = (EVENTS as readonly string[]).indexOf(type);
-  if (n < 0 || (UNCOMPOSED.has(type) && inShadowRoot(el))) {
+  // The ten the bootstrap always hears, then the build's own (`BuildTables.events`, which its bootstrap is given too).
+  const n = [...EVENTS, ...ctx.tables.events].indexOf(type);
+  const prevent = mods.includes("prevent");
+  if (n < 0 || NEVER_AT_WINDOW.has(type) || (prevent && PASSIVE_AT_WINDOW.has(type)) || (UNCOMPOSED.has(type) && inShadowRoot(el))) {
     ctx.wakeLoad = true;
     return null;
   }
-  const prevent = mods.includes("prevent");
   // The visitor's own event, before any code loads, reaches what is above the host and what a client render would have stopped
   // below a `.stop`; and the bootstrap prevents on a flagged node however far the event came from, which `.self` would not allow.
   if (mods.includes("stop") || (prevent && mods.includes("self"))) {
@@ -558,7 +571,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   }
   if (head) {
     const el = doc_.createElement("script");
-    el.textContent = bootstrap(options.entry!);
+    el.textContent = bootstrap(options.entry!, tables.events);
     // After the charset (which must be in the first 1,024 bytes, as <meta charset> or as an http-equiv content type) and the content security policy that is to cover it.
     const metas = [...head.children].filter(
       (child) =>

@@ -19,7 +19,7 @@ export const EVENTS = [
   "pointerup",
 ] as const;
 
-/** The module the server loads for its half of the tables: `export const tables = { v, tags }`. */
+/** The module the server loads for its half of the tables: `export const tables = { v, tags, events }`. */
 export const RESUME_TABLES_ID = "virtual:earkeep/resume-tables";
 /** The browser's runtime entry in the dev server, the URL the plugin injects into the page. */
 export const RESUME_DEV_URL = "/@earkeep/resume";
@@ -32,23 +32,34 @@ export const WIRE_FORMAT = 2;
 /** The kinds of a part (`k`). */
 export const KIND = { text: 0, attribute: 1, property: 2, event: 3, repeat: 4, conditional: 5, list: 6, markup: 7 } as const;
 
-/** What the build knows and a host script indexes: the build id and the component tags. */
+/** What the build knows and a host script indexes: the build id, the component tags and the events its templates bind. */
 export interface BuildTables {
   /** The build id: a runtime whose id differs renders every host client-side. */
   v: number;
   /** Component tags. */
   tags: readonly string[];
+  /** The events the templates bind beyond `EVENTS`, sorted: the bootstrap listens for them too, and a host script indexes them after those ten.
+   * A build of the plugin lists them; tables written without are as if none were bound. */
+  events?: readonly string[];
 }
 
 /** The tables with their lookup, made once. */
 export interface ResumeTables extends BuildTables {
+  events: readonly string[];
   indexOf(table: "tags", value: string): number | undefined;
 }
 
-/** The tables of a build, with a lookup. Written as `export const tables = defineTables({ v, tags })`. */
+/** An event name the bootstrap can be given: it is written into its source between quotes, split at spaces. */
+export const EVENT_NAME = /^[a-z][a-z0-9_.:-]*$/i;
+
+/** The tables of a build, with a lookup. Written as `export const tables = defineTables({ v, tags, events })`. */
 export function defineTables(tables: BuildTables): ResumeTables {
   const tags = new Map(tables.tags.map((s, i) => [s, i]));
-  return { ...tables, indexOf: (_table, value) => tags.get(value) };
+  const events = tables.events ?? [];
+  const bad = events.find((name) => !EVENT_NAME.test(name));
+  if (bad !== undefined)
+    throw new Error(`The event name ${JSON.stringify(bad)} cannot be listed for the head bootstrap: it must match ${EVENT_NAME}.`);
+  return { ...tables, events, indexOf: (_table, value) => tags.get(value) };
 }
 
 /** 32-bit FNV-1a over the UTF-16 code units of `text`, as an unsigned integer: the hash of keys and signatures. */
@@ -66,7 +77,7 @@ export function fnv1a(text: string): number {
  */
 export interface ItemScript {
   k: number;
-  /** An event part: the index in `EVENTS`. */
+  /** An event part: the index in `EVENTS`, then in the build's `events`. */
   n?: number;
   e?: number;
   /** A text part: the gap, the units into it and how many it holds (to the end of the gap when left out). */
