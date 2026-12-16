@@ -1,9 +1,9 @@
 /** The annotation files (src/vite/annotations.ts) directly, without the dev server. */
 import { describe, it, expect, afterAll, vi } from "vitest";
-import { existsSync, writeFileSync, mkdirSync, symlinkSync, rmSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { AnnotationStore, formatAnnotation, parseAnnotation, type AnnotationInput } from "../../src/vite/annotations.ts";
-import { cleanup, writeProject } from "./helpers.ts";
+import { cleanup, recordMessages, startDev, waitUntil, writeFile, writeProject } from "./helpers.ts";
 
 // Ids come from these bytes: zeros give "aaaaaa" twice (a collision), then 0xff gives "w00000".
 const bytes = [0, 0, 255];
@@ -90,5 +90,32 @@ describe("the store", () => {
     expect(store.contains(store.dir)).toBe(true);
     expect(store.contains(join(store.dir, "aaaaaa.md"))).toBe(true);
     expect(store.contains(join(root, "src"))).toBe(false);
+  });
+});
+
+describe("the dev server watching the folder (GAL-15)", () => {
+  it("tells its pages when a file is added to the folder, which did not exist, and when it is deleted again (GAL-15)", async () => {
+    const root = realpathSync(writeProject({ "index.html": "<!doctype html><html><body></body></html>" }));
+    const dev = await startDev(root);
+    try {
+      const messages = recordMessages(dev);
+      const told = () => messages.count("custom", "earkeep:annotations");
+      const file = join(root, ".earkeep", "aaaaaa.md");
+      writeFile(root, ".earkeep/aaaaaa.md", "a comment");
+      await waitUntil(() => told() >= 1, "the watcher to report the new file");
+      const added = told();
+      const unlinked = new Promise((resolve) => dev.watcher.once("unlink", resolve));
+      rmSync(file);
+      // The plugin's own listener was registered first, so it has run by the time this one resolves.
+      await unlinked;
+      await waitUntil(() => told() > added, "the watcher to report the deleted file");
+      // The event for a file outside the folder is not one of the pages' concern.
+      const before = told();
+      writeFile(root, "notes.md", "not a comment");
+      await waitUntil(() => dev.watcher.getWatched()[root]?.includes("notes.md") ?? false, "the watcher to know notes.md");
+      expect(told()).toBe(before);
+    } finally {
+      await dev.close();
+    }
   });
 });

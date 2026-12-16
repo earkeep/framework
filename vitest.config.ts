@@ -72,7 +72,8 @@ export default defineConfig({
           name: "build",
           environment: "node",
           include: ["test/build/**/*.test.ts"],
-          testTimeout: 30_000,
+          // Only a ceiling: these tests wait on the events they need (test/build/helpers.ts `waitUntil`, whose ceiling is below this).
+          testTimeout: 120_000,
         },
       },
       // The server renderer (src/ssr): the server DOM, the window and the renderer's parts, on their own.

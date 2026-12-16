@@ -2,12 +2,13 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { chrome, cleanup, closeChrome, editFile, startDev, writeFile, writeProject } from "./helpers.ts";
+import { chrome, cleanup, closeChrome, editFile, recordMessages, startDev, waitUntil, writeFile, writeProject } from "./helpers.ts";
 
 const app = join(import.meta.dirname, "../app");
 let root: string;
 let server: Awaited<ReturnType<typeof startDev>>;
 let page: Page;
+let messages: ReturnType<typeof recordMessages>;
 const errors: string[] = [];
 
 const gallery = (query = "") => `${server.url}/__gallery${query}`;
@@ -24,6 +25,7 @@ beforeAll(async () => {
     external: ["asyncinject/*", "templates/*", "jsx/*", "lifetimes/*"],
     gallery: { picks: { theme: ["light", "dark"], platform: ["macos", "windows"] } },
   });
+  messages = recordMessages(server);
   page = await (await chrome()).newPage({ viewport: { width: 1280, height: 800 } });
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -44,7 +46,7 @@ async function openCanvas(title: string, query = "") {
       await page.goto(gallery(`?canvas=${encodeURIComponent(title)}${query}`));
       break;
     } catch (error) {
-      if (attempt >= 3 || !String(error).includes("interrupted by another navigation")) throw error;
+      if (attempt >= 3 || !/interrupted by another navigation|ERR_ABORTED/.test(String(error))) throw error;
     }
   }
   await page.waitForFunction(() => document.documentElement.dataset.earkeepCanvas === "ready");
@@ -174,6 +176,9 @@ describe("a single story", () => {
 
 describe("rendering inside a frame", () => {
   it("redirects viewport units and showModal() to the frame (GAL-10)", async () => {
+    // No page is open while the files land, so none is reloaded under the test (the page opened next sees the new wiring).
+    await page.goto("about:blank");
+    const reloads = messages.count("full-reload");
     writeFile(
       root,
       "src/ui/Sheet.ts",
@@ -196,7 +201,8 @@ import { Sheet } from "./Sheet";
 export default { title: "Overlays/Sheet", component: Sheet } satisfies Meta<typeof Sheet>;
 export const Open: UIStory<{ open: boolean }> = { props: { open: true }, frameSize: { width: 400, height: 300 } };`,
     );
-    await page.waitForTimeout(1000);
+    // The new files change the wiring: the server scans them and tells the page to reload.
+    await waitUntil(() => messages.count("full-reload") > reloads, "the server to scan the Sheet files and tell the page to reload");
     await openCanvas("Overlays/Sheet");
     await page.waitForFunction(() => document.querySelector("x-sheet")?.shadowRoot?.querySelector("dialog")?.open);
     const sizes = await page.locator("x-sheet").evaluate((el) => {
@@ -257,10 +263,13 @@ describe("annotations", () => {
     await openCanvas("Components/Todo list");
     // The frames load their views' services as modules, slowly when the machine is busy.
     await page.waitForSelector(".ek-pin", { timeout: 80_000 });
+    // The server's watcher has reported the file (the comment's own save) before the test deletes it.
+    await waitUntil(() => messages.count("custom", "earkeep:annotations") > 0, "the watcher to report the comment's file");
+    const told = messages.count("custom", "earkeep:annotations");
     const file = readdirSync(join(root, ".earkeep")).find((f) => f.endsWith(".md"))!;
     rmSync(join(root, ".earkeep", file));
-    // The server's file watcher reports the deletion and the page redraws: seconds alone, past Playwright's default
-    // 30 s when the machine is busy (a full coverage run, a CI runner's two workers).
+    // The watcher reports the deletion to the server, which tells the page to load the comments again.
+    await waitUntil(() => messages.count("custom", "earkeep:annotations") > told, "the watcher to report the deleted file");
     await page.waitForFunction(() => !document.querySelector(".ek-pin"), undefined, { timeout: 60_000 });
   }, 150_000);
 

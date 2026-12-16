@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { chrome, cleanup, closeChrome, editFile, startDev, writeProject } from "./helpers.ts";
+import { chrome, cleanup, closeChrome, editFile, startDev, waitUntil, writeProject } from "./helpers.ts";
 
 const files = {
   "index.html": `<!doctype html><html><body><x-counter-app></x-counter-app></body></html>`,
@@ -42,21 +42,13 @@ const hotUpdates: string[] = [];
 
 /** Wait until Vite reports the hot update of `file`. */
 async function hotUpdated(file: string) {
-  const until = Date.now() + 15_000;
-  while (!hotUpdates.some((m) => m.includes(file))) {
-    if (Date.now() > until) throw new Error(`no hot update of ${file}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
+  await waitUntil(() => hotUpdates.some((m) => m.includes(file)), `a hot update of ${file}`);
   hotUpdates.length = 0;
 }
 
 /** Wait until the page's HMR client has connected `n` times in total. */
 async function connected(n: number) {
-  const until = Date.now() + 10_000;
-  while (connections < n) {
-    if (Date.now() > until) throw new Error("the HMR client did not connect");
-    await new Promise((r) => setTimeout(r, 20));
-  }
+  await waitUntil(() => connections >= n, `the HMR client to connect ${n} times`);
 }
 
 const text = () => page.locator("p.label").textContent();
@@ -147,11 +139,12 @@ describe("hot module replacement", () => {
     await connected(4);
     editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[typeof Impl], []>()", "@container<[], []>()"));
     // The dev server reports the error; a connected page shows it in Vite's overlay.
-    await expect
-      .poll(async () => (await fetch(`${server.url}/@earkeep/registry`)).text(), { timeout: 15_000 })
-      .toContain("Needs does not match");
+    await waitUntil(
+      async () => (await (await fetch(`${server.url}/@earkeep/registry`)).text()).includes("Needs does not match"),
+      "the registry to report the wiring error",
+    );
     // The page has settled once the overlay shows; a mark set before that could be lost to a late reload.
-    await page.waitForSelector("vite-error-overlay", { timeout: 10_000 });
+    await page.waitForSelector("vite-error-overlay", { timeout: 60_000 });
     await page.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
     editFile(root, "src/CounterApp.ts", (c) => c.replace("@container<[], []>()", "@container<[typeof Impl], []>()"));
     await page.waitForFunction(() => !(window as unknown as { __mark?: number }).__mark);

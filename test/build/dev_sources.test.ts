@@ -2,7 +2,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, startDev, writeFile, writeProject, type Files } from "./helpers.ts";
+import { cleanup, recordMessages, startDev, waitUntil, writeFile, writeProject, writeUntil, type Files } from "./helpers.ts";
 
 afterAll(cleanup);
 
@@ -36,6 +36,8 @@ const options = {
   lazyElements: false,
 };
 
+const registryHas = async (url: string, name: string) => (await registry(url)).text.includes(name);
+
 const registry = async (url: string) => {
   const res = await fetch(`${url}/@earkeep/registry`);
   return { status: res.status, text: await res.text() };
@@ -63,13 +65,14 @@ describe("sources the dev server scans (HMR-4)", () => {
       expect((await registry(dev.url)).status).toBe(200);
       writeFile(root, "src/other.ts/readme.txt", "also not code");
       // Later files are still scanned: the folders did not stop the scan, nor were they read as files.
-      writeFile(
+      await writeUntil(
         root,
         "src/engine.ts",
         `import { UIElement, html } from "@earkeep/framework";
 export class EngineBadge extends UIElement<{}> { render() { return html\`<b>engine</b>\`; } }`,
+        () => registryHas(dev.url, "EngineBadge"),
+        "the registry to list EngineBadge",
       );
-      await expect.poll(async () => (await registry(dev.url)).text, { timeout: 15_000 }).toContain("EngineBadge");
       const after = await registry(dev.url);
       expect(after.status).toBe(200);
       expect(after.text).not.toContain("legacy.ts");
@@ -87,12 +90,13 @@ export class EngineBadge extends UIElement<{}> { render() { return html\`<b>engi
       // As a commit lands: the new view and its view model, and the view that now draws it and lists its view model in its Needs.
       writeFile(root, "src/GreetingCardViewModel.ts", viewModel("GreetingCard", "GreetingCardViewModel"));
       writeFile(root, "src/GreetingCard.ts", view("GreetingCard", "GreetingCardViewModel", "", []));
-      writeFile(
+      await writeUntil(
         root,
         "src/HelloApp.ts",
         `import "./GreetingCard.ts";\n${view("HelloApp", "HelloAppViewModel", "<x-greeting-card></x-greeting-card>", ["HelloAppViewModel", "GreetingCardViewModel"])}`,
+        async () => (await dev.transformRequest("/src/HelloApp.ts"))?.code.includes("GreetingCardViewModel") ?? false,
+        "the registry to list GreetingCard",
       );
-      await expect.poll(async () => (await registry(dev.url)).text, { timeout: 15_000 }).toContain("/src/GreetingCard.ts");
       const after = await registry(dev.url);
       expect(after.text).not.toContain("Needs does not match");
       expect(after.status).toBe(200);
@@ -106,22 +110,26 @@ export class EngineBadge extends UIElement<{}> { render() { return html\`<b>engi
     const dev = await startDev(root, options);
     try {
       expect((await registry(dev.url)).text).not.toContain("EngineBadge");
-      let reloads = 0;
-      const send = dev.ws.send.bind(dev.ws);
-      dev.ws.send = ((payload: { type: string }) => {
-        if (payload?.type === "full-reload") reloads++;
-        return send(payload as never);
-      }) as typeof dev.ws.send;
+      const messages = recordMessages(dev);
       const badge = `import { UIElement, html } from "@earkeep/framework";
 export class EngineBadge extends UIElement<{}> { render() { return html\`<b>engine</b>\`; } }`;
-      writeFile(root, "src/engine.ts", badge);
-      await expect.poll(async () => (await registry(dev.url)).text, { timeout: 15_000 }).toContain("EngineBadge");
-      expect(reloads).toBeGreaterThan(0);
+      // The registry changes when the plugin learns of the edit; the reload follows from the hot update, so wait for both.
+      await writeUntil(
+        root,
+        "src/engine.ts",
+        badge,
+        async () => (await registryHas(dev.url, "EngineBadge")) && messages.count("full-reload") > 0,
+        "the registry to list EngineBadge and the page to be told to reload",
+      );
       expect((await dev.transformRequest("/src/engine.ts"))?.code).toContain("__ekModule");
-      reloads = 0;
-      writeFile(root, "src/engine.ts", `export class Engine { run() { return 2; } }`);
-      await expect.poll(async () => (await registry(dev.url)).text, { timeout: 15_000 }).not.toContain("EngineBadge");
-      expect(reloads).toBeGreaterThan(0);
+      const reloads = messages.count("full-reload");
+      await writeUntil(
+        root,
+        "src/engine.ts",
+        `export class Engine { run() { return 2; } }`,
+        async () => !(await registryHas(dev.url, "EngineBadge")) && messages.count("full-reload") > reloads,
+        "the registry to drop EngineBadge and the page to be told to reload",
+      );
       expect((await dev.transformRequest("/src/engine.ts"))?.code).not.toContain("__ekModule");
     } finally {
       await dev.close();
@@ -135,15 +143,12 @@ export class ExtraBadge extends UIElement<{}> { render() { return html\`<b>extra
     const dev = await startDev(root, options);
     try {
       expect((await registry(dev.url)).text).toContain("ExtraBadge");
-      let reloads = 0;
-      const send = dev.ws.send.bind(dev.ws);
-      dev.ws.send = ((payload: { type: string }) => {
-        if (payload?.type === "full-reload") reloads++;
-        return send(payload as never);
-      }) as typeof dev.ws.send;
+      const messages = recordMessages(dev);
       unlinkSync(join(root, "src/ExtraBadge.ts"));
-      await expect.poll(async () => (await registry(dev.url)).text, { timeout: 15_000 }).not.toContain("ExtraBadge");
-      expect(reloads).toBeGreaterThan(0);
+      await waitUntil(
+        async () => !(await registryHas(dev.url, "ExtraBadge")) && messages.count("full-reload") > 0,
+        "the registry to drop ExtraBadge and the page to be told to reload",
+      );
     } finally {
       await dev.close();
     }
