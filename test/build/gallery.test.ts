@@ -15,7 +15,10 @@ const gallery = (query = "") => `${server.url}/__gallery${query}`;
 beforeAll(async () => {
   root = writeProject({});
   // Without a tsconfig the framework's types do not resolve in the copy, so the bound view (it needs an element's declared events) stays out.
-  cpSync(join(app, "src"), join(root, "src"), { recursive: true, filter: (from) => !from.endsWith("bind_host.ts") });
+  cpSync(join(app, "src"), join(root, "src"), {
+    recursive: true,
+    filter: (from) => !from.endsWith("bind_host.ts") && !from.endsWith("private_state.ts"),
+  });
   cpSync(join(app, "index.html"), join(root, "index.html"));
   server = await startDev(root, {
     external: ["asyncinject/*", "templates/*", "jsx/*", "lifetimes/*"],

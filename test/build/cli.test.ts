@@ -24,7 +24,10 @@ async function earkeep(...argv: string[]) {
 /** A copy of the test app with its own vite.config.ts, as a user project has. */
 function project(plugins = '[earkeep({ external: ["asyncinject/*", "templates/*", "jsx/*", "lifetimes/*"] })]') {
   const root = writeProject({});
-  cpSync(join(import.meta.dirname, "../app/src"), join(root, "src"), { recursive: true });
+  cpSync(join(import.meta.dirname, "../app/src"), join(root, "src"), {
+    recursive: true,
+    filter: (from) => !from.endsWith("private_state.ts"),
+  });
   cpSync(join(import.meta.dirname, "../app/index.html"), join(root, "index.html"));
   symlinkSync(nodeModules, join(root, "node_modules"));
   writeFile(

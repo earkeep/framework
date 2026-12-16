@@ -245,6 +245,21 @@ render(props: PanelProps) { return html`&lt;x-menu .label=${props.label} @pause-
 <p><b>Instead.</b> Put state that other code reads, or that a test should drive, in the ViewModel, as a field and a command. Keep in the element only what is about the DOM itself (a ref, a measured size). A UI element that draws only its props may keep a small private field such as "is this popover open", because nothing outside could meaningfully set it.</p>
 <p>Rules: <a href="views.html#VW-5">VW-5</a>, <a href="views.html#VW-6">VW-6</a>, <a href="views.html#VW-13">VW-13</a>, <a href="reactivity.html#RX-1">RX-1</a>. See <a href="reactivity.html">Reactivity</a> for where state lives.</p>
 
+<h2 id="private-state">State a view reads in a <code>#</code> field</h2>
+<p><b>The habit.</b> A <code>#key</code> field for what the screen shows or edits, because it is private, with a getter and a setter over it (<code>get keyInput() { return this.#key }</code>), or a template that reads it.</p>
+<p><b>Why it hurts.</b> Only fields become tracked properties, and a <code>#</code> name cannot be reached from outside the class, so a write to one tells nobody (<a href="reactivity.html#RX-19">RX-19</a>). The page does not redraw when it changes. Worse, in a model or ViewModel a getter is a cached computed value that is worked out again only when something it tracked changed: one that reads only <code>#</code> fields tracked nothing, so it keeps its first result for good, setter or not. A <code>bind</code> to a ViewModel's <code>keyInput</code> showed an empty box on the next draw while the command sent the old draft. Nothing throws, and a test that reads the getter once passes.</p>
+<p><b>Instead.</b> Declare what a view, a getter or an effect reads with TypeScript <code>private</code> (or leave it public): it is tracked like any field. Keep <code>#</code> for what nothing reactive reads, such as a stopper, a timer handle or a cache of a measurement. The build refuses a getter of a model or ViewModel that reads only <code>#</code> fields that change (<a href="tooling.html#BLD-22">BLD-22</a>); a getter of an element is not cached, so that case is not the element's; a template that reads a <code>#</code> field, or a getter that mixes one with tracked state, it cannot see.</p>
+<pre><code><span class="c">// before: the getter reads nothing tracked, so it is "" for good</span>
+#key = "";
+get keyInput() { return this.#key; }
+set keyInput(value: string) { this.#key = value; }
+
+<span class="c">// after</span>
+private key = "";
+get keyInput() { return this.key; }
+set keyInput(value: string) { this.key = value; }</code></pre>
+<p>Rules: <a href="reactivity.html#RX-1">RX-1</a>, <a href="reactivity.html#RX-2">RX-2</a>, <a href="reactivity.html#RX-5">RX-5</a>, <a href="reactivity.html#RX-19">RX-19</a>, <a href="tooling.html#BLD-22">BLD-22</a>. See <a href="reactivity.html#observable-classes">Observable classes</a>.</p>
+
 <h2 id="passthrough-viewmodel">A ViewModel that only forwards to its model</h2>
 <p><b>The habit.</b> A ViewModel with no fields of its own: every getter reads the model's field of the same name, every setter writes it, every command calls the model's method of the same name. The screen's own state (a dialog open, a draft, "copied", the row being removed) sits in the model next to the entities, because the ViewModel has nowhere else to put it.</p>
 <p><b>Why it hurts.</b> The ViewModel is a second copy of the model's surface, written by hand and kept in step by hand, and the model mixes what the app knows with what one screen is doing. Every other user of the model sees that screen's dialog flags and has to leave them alone; a second screen over the same entities cannot have a dialog of its own; and a test of the screen has to drive a flag that only the screen reads through the model's API.</p>

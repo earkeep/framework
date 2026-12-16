@@ -43,6 +43,8 @@ export interface Checks {
   eventFreeHandlers: Severity;
   /** BLD-14: an arrow function or function expression as an event handler. */
   closureHandlers: Severity;
+  /** BLD-22: a getter that reads only `#` fields. */
+  privateGetters: Severity;
 }
 
 export interface ComponentInfo {

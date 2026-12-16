@@ -17,7 +17,106 @@ const posix = (p: string) => p.split(sep).join("/");
 const isCandidateFile = (file: string) => !/\.(stories|test|spec)\.tsx?$/.test(file) && !/[\\/]testing[\\/]/.test(file);
 const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
-const CHECK_NAMES = ["functionProps", "eventFreeHandlers", "closureHandlers"];
+const CHECK_NAMES = ["functionProps", "eventFreeHandlers", "closureHandlers", "privateGetters"];
+
+/** Whether every constituent of `type` is a primitive: a value with no fields of its own that something could track. */
+function isPrimitive(type: ts.Type): boolean {
+  if (type.isUnion()) return type.types.every(isPrimitive);
+  const flags =
+    ts.TypeFlags.StringLike |
+    ts.TypeFlags.NumberLike |
+    ts.TypeFlags.BooleanLike |
+    ts.TypeFlags.BigIntLike |
+    ts.TypeFlags.Null |
+    ts.TypeFlags.Undefined |
+    ts.TypeFlags.Void;
+  return (type.flags & flags) !== 0;
+}
+
+/** The `#name`s a getter's body reads, when it reads nothing else: `this.#key` standing as a primitive value, with no call, no
+ * other member of `this`, no other property access and no function in the body, so that nothing tracked can be read through it.
+ * An empty list when the getter reads anything else (what it reads may be tracked), or no `#` field at all. */
+function onlyPrivateReads(body: ts.Block, checker: ts.TypeChecker): string[] {
+  const names: string[] = [];
+  let other = false;
+  const visit = (node: ts.Node) => {
+    if (other) return;
+    if (ts.isPropertyAccessExpression(node)) {
+      if (
+        node.expression.kind === ts.SyntaxKind.ThisKeyword &&
+        ts.isPrivateIdentifier(node.name) &&
+        isPrimitive(checker.getTypeAtLocation(node)) &&
+        // A private accessor runs inside the getter, and reads what it reads.
+        checker.getSymbolAtLocation(node.name)?.valueDeclaration?.kind === ts.SyntaxKind.PropertyDeclaration
+      ) {
+        names.push(node.name.text.slice(1));
+        return;
+      }
+      other = true;
+      return;
+    }
+    if (
+      ts.isCallExpression(node) ||
+      ts.isNewExpression(node) ||
+      ts.isTaggedTemplateExpression(node) ||
+      ts.isElementAccessExpression(node) ||
+      ts.isFunctionLike(node) ||
+      ts.isAwaitExpression(node) ||
+      node.kind === ts.SyntaxKind.ThisKeyword
+    ) {
+      other = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return other ? [] : [...new Set(names)];
+}
+
+/** The `#name`s the class assigns to after construction: in a method, an accessor or a function, not the constructor. A field only
+ * the constructor sets is a constant, which a cached getter reads correctly. */
+function writtenLater(cls: ts.ClassDeclaration): Set<string> {
+  const written = new Set<string>();
+  const target = (node: ts.Node) => {
+    if (ts.isPropertyAccessExpression(node) && node.expression.kind === ts.SyntaxKind.ThisKeyword && ts.isPrivateIdentifier(node.name))
+      written.add(node.name.text.slice(1));
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isConstructorDeclaration(node)) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    )
+      target(node.left);
+    else if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+    )
+      target(node.operand);
+    ts.forEachChild(node, visit);
+  };
+  visit(cls);
+  return written;
+}
+
+/** BLD-22: the getters of `cls` that read only `#` fields the class changes. A `#` field is not observable and a getter is cached
+ * until something it tracked changes, so such a getter is worked out once and never again. */
+function privateGetters(cls: ts.ClassDeclaration, checker: ts.TypeChecker, where: (node: ts.Node) => string): string[] {
+  const out: string[] = [];
+  const written = writtenLater(cls);
+  for (const member of cls.members) {
+    if (!ts.isGetAccessorDeclaration(member) || !member.body || ts.isPrivateIdentifier(member.name)) continue;
+    if (ts.getModifiers(member)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword)) continue;
+    const fields = onlyPrivateReads(member.body, checker).filter((f) => written.has(f));
+    if (!fields.length) continue;
+    const list = fields.map((f) => `#${f}`).join(", ");
+    out.push(
+      `${cls.name?.text}.${member.name.getText()} (${where(member)}) reads only ${list}, which cannot be observed: the getter is worked out once and never again, and what reads it is never told of a change (BLD-22). Declare ${fields.length > 1 ? "them" : "it"} with TypeScript private instead of #, under a name the getter does not have, so that it is tracked, or read a tracked field in the getter.`,
+    );
+  }
+  return out;
+}
 
 export class Project {
   // Plain fields, not parameter properties: Vite loads this plugin with
@@ -45,7 +144,7 @@ export class Project {
   constructor(root: string, config: ProjectOptions) {
     this.root = root;
     this.config = config;
-    this.checks = { functionProps: "error", eventFreeHandlers: "error", closureHandlers: "off", ...config.checks };
+    this.checks = { functionProps: "error", eventFreeHandlers: "error", closureHandlers: "off", privateGetters: "error", ...config.checks };
     for (const [name, severity] of Object.entries(this.checks)) {
       if (severity !== "error" && severity !== "warn" && severity !== "off")
         throw new Error(`earkeep: checks.${name} is ${JSON.stringify(severity) ?? "undefined"}; it must be "error", "warn" or "off".`);
@@ -401,6 +500,15 @@ class Analyzer {
     analysis.viewModelUse = use.uses;
     this.errors.push(...use.errors);
     for (const event of use.events) this.report("eventFreeHandlers", event);
+    for (const cls of this.classes) {
+      // An element's getters are plain, and so are those of a class the plugin leaves alone (it extends a class outside the scan).
+      if (cls.extendsOther || this.chain(cls).some((c) => c.frameworkBase)) continue;
+      for (const finding of privateGetters(cls.node, this.checker, (node) => {
+        const source = node.getSourceFile();
+        return `${this.rel(source.fileName)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+      }))
+        this.report("privateGetters", finding);
+    }
     return analysis;
   }
 

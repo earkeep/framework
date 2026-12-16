@@ -10,7 +10,10 @@ afterAll(() => cleanup());
 describe("screenshots", () => {
   it("collects page errors while rendering a story", async () => {
     const root = writeProject({});
-    cpSync(join(import.meta.dirname, "../app/src"), join(root, "src"), { recursive: true });
+    cpSync(join(import.meta.dirname, "../app/src"), join(root, "src"), {
+      recursive: true,
+      filter: (from) => !from.endsWith("private_state.ts"),
+    });
     cpSync(join(import.meta.dirname, "../app/index.html"), join(root, "index.html"));
     symlinkSync(nodeModules, join(root, "node_modules"));
     mkdirSync(join(root, "src/ui"), { recursive: true });

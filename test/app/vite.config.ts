@@ -41,6 +41,8 @@ export default defineConfig({
   },
   plugins: [
     earkeep({
+      // `reactivity/private_state.ts` shows what a getter over `#` fields does (RX-19), which the check would refuse.
+      checks: { privateGetters: "off" },
       // The views these tests mount over a view model of their own (`provide`), without services behind them.
       external: [
         "@earkeep/framework/test/app/src/asyncinject/*",

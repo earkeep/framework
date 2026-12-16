@@ -3,6 +3,7 @@ import { watch, effect, selector, flush } from "@earkeep/framework";
 import { Counter, calls } from "../src/reactivity/counter";
 import { Parity, Range } from "../src/reactivity/parity";
 import { Chain, Closing, Fragile, PingPong, Sorted, Unread } from "../src/reactivity/closing";
+import { Draft } from "../src/reactivity/private_state";
 import { Board } from "../src/reactivity/board";
 import { Directory } from "../src/reactivity/directory";
 import { Loader, type DataSource } from "../src/reactivity/loader";
@@ -438,6 +439,33 @@ describe("getters tell their readers only of a change", () => {
     flush();
     expect(values).toEqual([true]);
     expect(parity.even).toBe(false);
+  });
+});
+
+describe("#private fields", () => {
+  it("RX-19: does not notify a reader of a # field when it changes", () => {
+    const draft = new Draft();
+    const { values } = record(() => draft.readKey());
+    draft.writeKey("a");
+    flush();
+    expect(values).toEqual([""]);
+    expect(draft.readKey()).toBe("a");
+  });
+
+  it("RX-19: caches a getter that reads only # fields, with its setter, at the first value for good", () => {
+    const draft = new Draft();
+    expect(draft.keyInput).toBe("");
+    draft.keyInput = "typed";
+    expect(draft.keyInput).toBe("");
+    expect(draft.readKey()).toBe("typed");
+  });
+
+  it("RX-19: keeps a getter over a tracked field current", () => {
+    const draft = new Draft();
+    const { values } = record(() => draft.mirror);
+    draft.shown = "x";
+    flush();
+    expect(values).toEqual(["", "x"]);
   });
 });
 

@@ -71,10 +71,10 @@ export interface EarkeepOptions {
   /** Where to write the generated declarations that type `mount()` and `story()` against each view's declared
    * Needs (a `.d.ts` the project's tsconfig includes), relative to the root. Not written when unset. */
   declarations?: string;
-  /** How each check of handlers and props reports: "error" (a build error), "warn" (the build reports it and goes on) or
+  /** How each check reports: "error" (a build error), "warn" (the build reports it and goes on) or
    * "off". `functionProps` (BLD-13, a function given as a prop) and `eventFreeHandlers` (BLD-15, a ViewModel that takes an
    * event, a by-path handler that cannot take one) default to "error"; `closureHandlers` (BLD-14, an arrow function as an
-   * event handler) to "off". "warn" is for a project moving its code to the rule. */
+   * event handler) to "off"; `privateGetters` (BLD-22, a getter that reads only `#` fields) to "error". "warn" is for a project moving its code to the rule. */
   checks?: Partial<Checks>;
   gallery?:
     | false
