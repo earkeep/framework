@@ -90,6 +90,21 @@ const elements: Record<string, () => CustomElementConstructor> = {
       }
     },
 
+  "ek-self-slot": () =>
+    class extends UIElement {
+      render() {
+        return html`<ek-shadow-change @click.prevent.self=${() => log("slot-self")}></ek-shadow-change>`;
+      }
+    },
+
+  "ek-slot-self": () =>
+    class extends UIElement {
+      static shadow = true;
+      render() {
+        return html`<slot @click.prevent.self=${() => log("slot")}></slot>`;
+      }
+    },
+
   "ek-hello": () =>
     class extends UIElement {
       render() {

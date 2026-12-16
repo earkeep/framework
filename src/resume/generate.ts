@@ -12,18 +12,32 @@ export interface ResumeElement {
   services: string[];
 }
 
-/** The tables for a set of elements: tags in alphabetical order, the events the templates `bound` (sorted, the ten left out), and a build id that is the same wherever the same components are built
+/** The tables for a set of elements: tags in alphabetical order, the events the templates `bound` (sorted, the ten left out) and, of
+ * those, the ones some template `prevented` (`.prevent`: the bootstrap listens for them without `passive`), and a build id that is the same wherever the same components are built
  * (whatever order the files were found in) and changes when a tag, a component's `shapes` entry (class, kind, view model, props) or the
- * text of a module that defines an element (`sources`) does. */
-export function resumeTables(elements: ResumeElement[], shapes: unknown[], sources: string[], bound: Iterable<string> = []): BuildTables {
+ * text of a module that defines an element (`sources`) does. An event name the bootstrap cannot be given (it is written into its
+ * source) is left out and reported to `warn`: a host that binds it wakes on load (BLD-18). */
+export function resumeTables(
+  elements: ResumeElement[],
+  shapes: unknown[],
+  sources: string[],
+  bound: Iterable<string> = [],
+  prevented: Iterable<string> = [],
+  warn: (message: string) => void = () => {},
+): BuildTables {
   const tags = [...new Set(elements.map((e) => e.tag))].sort();
   const sorted = (items: unknown[]) => items.map((x) => JSON.stringify(x)).sort();
   // The events the templates bind beyond the ten the bootstrap always hears: it listens for these too (SSR-30).
-  const events = [...new Set(bound)].filter((name) => !(EVENTS as readonly string[]).includes(name)).sort();
-  const bad = events.find((name) => !EVENT_NAME.test(name));
-  if (bad !== undefined)
-    throw new Error(`A template binds @${bad}, an event name the head bootstrap cannot listen for: it must match ${EVENT_NAME} (BLD-18).`);
-  return { v: fnv1a(JSON.stringify([WIRE_FORMAT, tags, sorted(shapes), sorted(sources)])), tags, events };
+  const all = [...new Set(bound)].filter((name) => !(EVENTS as readonly string[]).includes(name)).sort();
+  const events = all.filter((name) => {
+    if (EVENT_NAME.test(name)) return true;
+    warn(
+      `A template binds @${name}, an event name the head bootstrap cannot listen for (it must match ${EVENT_NAME}): a host that binds it wakes on load (BLD-18).`,
+    );
+    return false;
+  });
+  const blocking = events.filter((name) => new Set(prevented).has(name));
+  return { v: fnv1a(JSON.stringify([WIRE_FORMAT, tags, sorted(shapes), sorted(sources)])), tags, events, blocking };
 }
 
 /** The module the server imports for its half of the tables (`virtual:earkeep/resume-tables`). */

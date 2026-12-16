@@ -41,11 +41,15 @@ export interface BuildTables {
   /** The events the templates bind beyond `EVENTS`, sorted: the bootstrap listens for them too, and a host script indexes them after those ten.
    * A build of the plugin lists them; tables written without are as if none were bound. */
   events?: readonly string[];
+  /** The ones of `events` some template binds with `.prevent`, which the bootstrap listens for without `passive` (the browser makes a
+   * document listener of wheel and touch passive otherwise, and a passive one cannot prevent). Left out, every one of `events` is. */
+  blocking?: readonly string[];
 }
 
 /** The tables with their lookup, made once. */
 export interface ResumeTables extends BuildTables {
   events: readonly string[];
+  blocking: readonly string[];
   indexOf(table: "tags", value: string): number | undefined;
 }
 
@@ -56,10 +60,10 @@ export const EVENT_NAME = /^[a-z][a-z0-9_.:-]*$/i;
 export function defineTables(tables: BuildTables): ResumeTables {
   const tags = new Map(tables.tags.map((s, i) => [s, i]));
   const events = tables.events ?? [];
-  const bad = events.find((name) => !EVENT_NAME.test(name));
+  const bad = [...events, ...(tables.blocking ?? [])].find((name) => !EVENT_NAME.test(name));
   if (bad !== undefined)
     throw new Error(`The event name ${JSON.stringify(bad)} cannot be listed for the head bootstrap: it must match ${EVENT_NAME}.`);
-  return { ...tables, events, indexOf: (_table, value) => tags.get(value) };
+  return { ...tables, events, blocking: tables.blocking ?? events, indexOf: (_table, value) => tags.get(value) };
 }
 
 /** 32-bit FNV-1a over the UTF-16 code units of `text`, as an unsigned integer: the hash of keys and signatures. */
@@ -112,9 +116,12 @@ export interface HostScript {
   /** The host is not described: its children are what it was given, and its element draws beside them (SSR-26). */
   u?: number;
   p: PartScript[];
+  /** The indexes beyond the ten of the events the host binds anywhere in its drawing, ranges included: an event of the build's own
+   * wakes only a host that lists it (the ten wake every host on their path). */
+  t?: number[];
 }
 
-const KEYS = new Set("vcsupkanglefrmwyqi");
+const KEYS = new Set("vcsupkanglefrmwyqit");
 
 /** Whether `value` is a host script's JSON: only the key alphabet, and no value that is not an integer, an array or an object. */
 export function wireProblem(value: unknown, at = "script"): string | null {

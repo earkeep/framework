@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { build } from "vite";
+import { build, createLogger } from "vite";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chrome, cleanup, closeChrome, startDev, viteConfig, writeProject } from "./helpers.ts";
@@ -112,8 +112,12 @@ export class Menu extends UIElement<{}> {
     };
     const server = await dev(extra);
     try {
-      const { tables } = (await server.ssrLoadModule("virtual:earkeep/resume-tables")) as { tables: { events: string[] } };
+      const { tables } = (await server.ssrLoadModule("virtual:earkeep/resume-tables")) as {
+        tables: { events: string[]; blocking: string[] };
+      };
       expect(tables.events).toEqual(["compositionend", "dblclick", "pick", "wheel"]);
+      // Only the one a template binds with .prevent is not passive.
+      expect(tables.blocking).toEqual(["pick"]);
     } finally {
       await server.close();
     }
@@ -122,13 +126,47 @@ export class Menu extends UIElement<{}> {
     const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
     const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
     expect(info.tables.events).toEqual(["compositionend", "dblclick", "pick", "wheel"]);
+    expect(info.tables.blocking).toEqual(["pick"]);
   });
 
   it("BLD-18: an app that binds only the ten lists none, and an event name the bootstrap cannot hold is refused", () => {
     const els = [{ tag: "x-a", file: "/a.ts", services: [] }];
     expect(resumeTables(els, [], [], ["click", "keyup"]).events).toEqual([]);
     expect(resumeTables(els, [], [], ["b", "a", "b"]).events).toEqual(["a", "b"]);
-    expect(() => resumeTables(els, [], [], ['x" y'])).toThrow(/cannot listen for/);
+    // The ones some template binds with .prevent are the blocking ones.
+    expect(resumeTables(els, [], [], ["b", "a", "c"], ["c", "click"]).blocking).toEqual(["c"]);
+    expect(resumeTables(els, [], [], ["a"]).blocking).toEqual([]);
+  });
+
+  it("BLD-18: an event name the bootstrap cannot hold is left out of the tables with a warning, not an error", () => {
+    const els = [{ tag: "x-a", file: "/a.ts", services: [] }];
+    const warnings: string[] = [];
+    const tables = resumeTables(els, [], [], ["ok", 'x" y', "caf\u00e9", "a$b"], ["caf\u00e9"], (m) => warnings.push(m));
+    expect(tables.events).toEqual(["ok"]);
+    expect(tables.blocking).toEqual([]);
+    expect(warnings).toHaveLength(3);
+    expect(warnings[0]).toMatch(/cannot listen for/);
+    expect(warnings[0]).toContain("wakes on load");
+    // Without a place to say it, it is left out as well.
+    expect(resumeTables(els, [], [], ["a b"]).events).toEqual([]);
+  });
+
+  it("BLD-18: a build that binds an event name outside the bootstrap's alphabet leaves it out and says so once", async () => {
+    const root = writeProject({
+      ...files,
+      "src/ui/Odd.ts": `
+import { UIElement, html } from "@earkeep/framework";
+export class Odd extends UIElement<{}> {
+  render() { return html\`<b @caf\u00e9=\${() => {}} @fine=\${() => {}}></b>\`; }
+}`,
+    });
+    const warnings: string[] = [];
+    const customLogger = { ...createLogger(), warn: (m: string) => void warnings.push(m) };
+    const result = await build({ ...viteConfig(root), mode: "production", customLogger, build: { write: false, minify: false } });
+    const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => ("output" in r ? r.output : []));
+    const info = JSON.parse(String((outputs.find((o) => o.fileName === "earkeep-resume.json") as { source: string }).source));
+    expect(info.tables.events).toEqual(["fine"]);
+    expect(warnings.filter((m) => m.includes("@caf\u00e9") && m.includes("cannot listen for"))).toHaveLength(1);
   });
 
   it("BLD-19: components sharing a tag are one table entry, one loader", () => {

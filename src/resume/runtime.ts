@@ -12,7 +12,7 @@
  * `interaction`, or no attribute, is the event wake above. `wakeSleepers` does it, for the hosts in the document's own tree.
  */
 import { reportError } from "../errors.ts";
-import { abandon, awake, registry, resumeConfig } from "./client.ts";
+import { abandon, awake, listens, registry, resumeConfig } from "./client.ts";
 
 export { configureResume } from "./client.ts";
 export { defineTables } from "./wire.ts";
@@ -56,7 +56,10 @@ function ready(host: Element): Promise<void> {
 }
 
 async function replay(event: Event, path: EventTarget[]) {
-  const hosts = path.filter((node): node is Element => node instanceof Element && registry().has(node));
+  // The sleeping hosts the event wakes: one of the build's own events wakes only those that bind it (the bootstrap's test).
+  const hosts = path.filter(
+    (node): node is Element => node instanceof Element && registry().has(node) && listens(registry().get(node)!, event.type),
+  );
   // A host drawn again (stale, or sent as it was given) takes what is inside it with it: the hosts above the target wake first,
   // the outermost first, and one that has left the page by then is not waited for, whose event has no target either.
   const drawnAgain = (host: Element) => {

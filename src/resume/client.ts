@@ -14,7 +14,7 @@
  * as before.
  */
 import { END, START } from "../scan.ts";
-import { fnv1a, KIND, type BuildTables, type HostScript, type ItemScript, type PartScript } from "./wire.ts";
+import { EVENTS, fnv1a, KIND, type BuildTables, type HostScript, type ItemScript, type PartScript } from "./wire.ts";
 
 /** A part of a record: the script's part with the node its path led to. */
 export interface BoundPart extends PartScript {
@@ -279,8 +279,25 @@ const marked = new WeakSet<Node>();
 /** Hosts a wake gave up on: if their element renders after all, it draws again instead of adopting. */
 const abandoned = new WeakSet<Element>();
 
+/** Whether an event of `type` wakes the host with `record` (the bootstrap's own test): a stale host, or one of the ten events, always, and one of
+ * the build's own only a host whose template binds it (`t`). */
+export function listens(record: HostRecord | 0, type: string): boolean {
+  const n = [...EVENTS, ...(config?.tables.events ?? [])].indexOf(type);
+  return !record || n < EVENTS.length || !!record.t?.includes(n);
+}
+
+/** The flags the bootstrap set on the nodes of `host`'s parts end with its sleep: the page is client rendered from here, and an
+ * element's own listeners do what the modifiers say. */
+function unflag(host: Element): void {
+  const record = registry().get(host);
+  if (!record) return;
+  const names = [...EVENTS, ...(config?.tables.events ?? [])];
+  for (const part of record.p) if (part.e) delete (part.x as unknown as Record<string, number>)["~" + names[part.n!]];
+}
+
 /** A wake gives up on `host` (its module did not load, or it did not render in time): it is not asleep any more, so no event wakes it again. */
 export function abandon(host: Element): void {
+  unflag(host);
   registry().delete(host);
   abandoned.add(host);
 }
@@ -309,6 +326,7 @@ export function resumeLeaving(nodes: Node[]): void {
 /** Called when the first render of `container` has taken over the drawing: the host leaves the registry, and what waits for it goes on. */
 export function resumeAwake(container: Element | ShadowRoot): void {
   const host = hostOf(container);
+  if (host) unflag(host);
   if (host && registry().delete(host)) awake.get(host)?.();
 }
 

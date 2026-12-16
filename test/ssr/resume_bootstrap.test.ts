@@ -18,10 +18,39 @@ describe("the bootstrap", () => {
   it("SSR-30: the base is the bootstrap with no events of the build's own; each one the build binds adds its name and a space", () => {
     const base = new TextEncoder().encode(bootstrap(ENTRY)).length;
     expect(base).toBeLessThanOrEqual(2048);
-    const more = bootstrap(ENTRY, ["dblclick", "pick"]);
+    const more = bootstrap(ENTRY, ["dblclick", "pick"], []);
     expect(new TextEncoder().encode(more).length).toBe(base + " dblclick".length + " pick".length);
     expect(more).toContain('pointerup dblclick pick".split(" ")');
     expect(bootstrap(ENTRY, [])).toBe(bootstrap(ENTRY));
+  });
+
+  it("SSR-30: it listens passively for the build's own events no template binds with .prevent, and not passively for the ten and the rest", () => {
+    const listeners: [string, boolean][] = [];
+    const document = {
+      readyState: "loading",
+      querySelectorAll: () => [],
+      addEventListener: (type: string, _: unknown, options: { capture: number; passive: boolean }) => {
+        expect(options.capture).toBe(1);
+        listeners.push([type, options.passive]);
+      },
+    };
+    class Observer {
+      observe() {}
+      disconnect() {}
+    }
+    const run = (source: string) => {
+      listeners.length = 0;
+      new Function("document", "MutationObserver", "self", source)(document, Observer, {});
+      return Object.fromEntries(listeners);
+    };
+    const heard = run(bootstrap(ENTRY, ["dblclick", "wheel"], ["dblclick"]));
+    expect(heard).toMatchObject({ click: false, pointerup: false, dblclick: false, wheel: true });
+    // No list of blocking ones: every one of the build's own is (a build that does not say).
+    expect(run(bootstrap(ENTRY, ["wheel"]))).toMatchObject({ wheel: false });
+    expect(bootstrap(ENTRY, ["wheel", "pick"], ["pick"])).toContain('B="pick".split(" ")');
+    expect(defineTables({ v: 1, tags: [], events: ["a", "b"] }).blocking).toEqual(["a", "b"]);
+    expect(defineTables({ v: 1, tags: [], events: ["a", "b"], blocking: ["b"] }).blocking).toEqual(["b"]);
+    expect(() => defineTables({ v: 1, tags: [], events: ["a"], blocking: ['a" b'] })).toThrow(/cannot be listed/);
   });
 
   it("SSR-30: tables are refused an event name the bootstrap cannot hold", () => {
@@ -127,6 +156,9 @@ describe("the CSP hash (SSR-31)", () => {
     expect(await bootstrapHash(ENTRY, withEvents)).toBe(`'sha256-${expected}'`);
     expect(await bootstrapHash(ENTRY, withEvents)).not.toBe(await bootstrapHash(ENTRY, tables));
     expect(await bootstrapHash(ENTRY, tables)).toBe(await bootstrapHash(ENTRY, tables));
+    // Which of them are not passive is part of the text.
+    const blocking = defineTables({ v: 7, tags: ["ek-hello"], events: ["dblclick"], blocking: [] });
+    expect(await bootstrapHash(ENTRY, blocking)).not.toBe(await bootstrapHash(ENTRY, withEvents));
     const html = (await resumed("<ek-hello></ek-hello>", { entry: ENTRY, tables: withEvents })).html;
     const text = /<head><script>([\s\S]*?)<\/script>/.exec(html)![1];
     expect(await bootstrapHash(ENTRY, withEvents)).toBe(`'sha256-${createHash("sha256").update(text).digest("base64")}'`);

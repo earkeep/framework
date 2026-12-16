@@ -141,21 +141,28 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
   /** For deciding between a hot update and a full reload. */
   const shapes = new Map<string, string>();
   /** The events the templates of a file bind, by file, for the analysis and the text they were found in (BLD-18). */
-  const bound = new Map<string, { a: Analysis; code: string; events: string[] }>();
-  /** The events the templates of the elements' modules bind: the head bootstrap listens for the ones beyond its ten. */
-  const boundEvents = (a: Analysis): string[] => {
-    const all = new Set<string>();
+  const bound = new Map<string, { a: Analysis; code: string; events: Map<string, boolean> }>();
+  /** The events the templates of the elements' modules bind, each with whether one of them is bound `.prevent`: the head bootstrap listens for the ones beyond its ten. */
+  const boundEvents = (a: Analysis): Map<string, boolean> => {
+    const all = new Map<string, boolean>();
     for (const file of new Set(a.components.map((c) => c.cls.file))) {
       const code = readFileSync(file, "utf8");
       let found = bound.get(file);
       if (found?.a !== a || found.code !== code) {
-        const seen = new Set<string>();
+        const seen = new Map<string, boolean>();
         transformSource(get(), a, file, code, true, { compileTemplates: true, hot: false, lazy: null, checks: get().checks, seen });
-        bound.set(file, (found = { a, code, events: [...seen] }));
+        bound.set(file, (found = { a, code, events: seen }));
       }
-      for (const name of found.events) all.add(name);
+      for (const [name, prevented] of found.events) all.set(name, all.get(name) === true || prevented);
     }
-    return [...all];
+    return all;
+  };
+  /** What the build said about an event name it cannot list, so that the load and the bundle's write say it once. */
+  const warned = new Set<string>();
+  const warnOnce = (ctx: { warn(message: string): void }) => (message: string) => {
+    if (warned.has(message)) return;
+    warned.add(message);
+    ctx.warn(message);
   };
   let signature: string | null = null;
   /** Files that came into the sources or left them (added, deleted, or an edit the filter option answers differently
@@ -348,7 +355,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         const a = entry();
         return registryModule(a, options.lazyElements !== false ? lazyPlan(a) : null);
       }
-      if (id === RESOLVED_RESUME_TABLES) return resumeTablesModule(resumeTablesOf(entry(), boundEvents));
+      if (id === RESOLVED_RESUME_TABLES) return resumeTablesModule(resumeTablesOf(entry(), boundEvents, warnOnce(this)));
       if (id === RESOLVED_RESUME) {
         const a = entry();
         return resumeModule(
@@ -411,7 +418,10 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
         // The runtime entry's file and the tables, for the renderer to read beside the bundle (the browser's build only).
         const resume = Object.values(bundle).find((c) => c.type === "chunk" && c.isEntry && c.facadeModuleId === RESOLVED_RESUME);
         if (resume) {
-          const source = JSON.stringify({ entry: config.base + resume.fileName, tables: resumeTablesOf(get().analysis(), boundEvents) });
+          const source = JSON.stringify({
+            entry: config.base + resume.fileName,
+            tables: resumeTablesOf(get().analysis(), boundEvents, warnOnce(this)),
+          });
           this.emitFile({ type: "asset", fileName: RESUME_FILE, source });
         }
         const html = bundle["index.html"];
@@ -522,7 +532,7 @@ function resumeElements(a: Analysis): ResumeElement[] {
   return a.components.map((c) => ({ tag: c.tag, file: c.cls.file, services: lazy.services.get(c)! }));
 }
 
-function resumeTablesOf(a: Analysis, events: (a: Analysis) => string[]): BuildTables {
+function resumeTablesOf(a: Analysis, events: (a: Analysis) => Map<string, boolean>, warn: (message: string) => void): BuildTables {
   // A host's script holds paths into the template that drew it, so the text of every module that defines an element is part
   // of the id: a template edited anywhere makes the hosts of the old build stale, which the browser then draws again.
   const sources = [...new Set(a.components.map((c) => c.cls.file))].map((f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
@@ -530,7 +540,9 @@ function resumeTablesOf(a: Analysis, events: (a: Analysis) => string[]): BuildTa
     resumeElements(a),
     a.components.map((c) => [c.cls.name, c.kind, c.tag, c.vmToken, c.props]),
     sources,
-    events(a),
+    [...events(a).keys()],
+    [...events(a)].filter(([, prevented]) => prevented).map(([name]) => name),
+    warn,
   );
 }
 
@@ -974,8 +986,8 @@ interface TemplateEnv {
   checks: Checks;
   /** Where the findings of the checks set to warn go. */
   warnings: string[];
-  /** Collects the name of each event a template binds on a tag (`@click`, not `@document:click`), `bind`'s own included. */
-  seen?: Set<string>;
+  /** Collects the name of each event a template binds on a tag (`@click`, not `@document:click`), `bind`'s own included, with whether any is `.prevent`. */
+  seen?: Map<string, boolean>;
 }
 
 function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], helpers: Set<string>, env: TemplateEnv): string | undefined {
@@ -1113,8 +1125,9 @@ function compileTemplates(source: ts.SourceFile, file: string, edits: Edit[], he
       for (const part of planned.parts) {
         const key = part[3];
         if (typeof key !== "string" || key[0] !== "@" || part[4]?.length !== 2) continue;
-        const type = splitModifiers(key).name.slice(1);
-        if (!/^(document|window):/.test(type)) env.seen.add(type);
+        const { name, mods } = splitModifiers(key);
+        const type = name.slice(1);
+        if (!/^(document|window):/.test(type)) env.seen.set(type, env.seen.get(type) === true || mods.includes("prevent"));
       }
     const thunks = expressions.map((e, i) => (bound[i] || readsNothing(e) ? 0 : 1));
     // One flag for each value the template takes, a bind's several among them.
@@ -1218,7 +1231,7 @@ function transformSource(
   file: string,
   code: string,
   inSources: boolean,
-  options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null; checks: Checks; seen?: Set<string> },
+  options: { compileTemplates: boolean; hot: boolean; lazy: LazyPlan | null; checks: Checks; seen?: Map<string, boolean> },
 ): { code: string; error?: string; warnings: string[] } {
   const warnings: string[] = [];
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);

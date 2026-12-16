@@ -122,6 +122,8 @@ interface Ctx {
   /** The `.prevent` events of parts inside a repeat or a conditional, each by its path from the host: the bootstrap flags
    * their nodes as it does a part of the host itself (BLD-18). */
   flags: PartScript[];
+  /** The indexes of the build's own events the host binds anywhere in its drawing (`HostScript.t`). */
+  types: Set<number>;
 }
 
 const isMarker = (n: Node | null) => n instanceof Comment && (n.data === START || n.data === END);
@@ -273,6 +275,13 @@ function eventPart(type: string, mods: readonly string[], el: Element, a: number
     return null;
   }
   const prevent = mods.includes("prevent");
+  // Only a listener that is not passive can prevent, and the bootstrap makes the build's own events so for the ones its templates bind with `.prevent`:
+  // another reaching here is a spread's, which the build never saw.
+  if (prevent && n >= EVENTS.length && !ctx.tables.blocking.includes(type)) {
+    ctx.wakeLoad = true;
+    return null;
+  }
+  if (n >= EVENTS.length) ctx.types.add(n);
   const stop = mods.includes("stop");
   const e = (prevent ? 1 : 0) | (stop ? 2 : 0) | ((prevent || stop) && mods.includes("self") ? 4 : 0);
   // What the bootstrap does before any code loads is done for the node of a part the script lists: a part inside a repeat
@@ -473,7 +482,8 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   const { tables } = options;
   // The hosts in document order: the ones described, and the ones that are not, which the browser draws again.
   type Found =
-    { host: Element; c: number; p: PartScript[]; checks: Check[]; wakeLoad: boolean } | { host: Element; c: number; given?: true };
+    | { host: Element; c: number; p: PartScript[]; t: number[]; checks: Check[]; wakeLoad: boolean }
+    | { host: Element; c: number; given?: true };
   let found: Found[] = [];
   const reasons = new Map<Element, string>();
   // The light-DOM hosts that are not described and were given children: put back as a fresh element has them (below).
@@ -483,7 +493,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   for (;;) {
     found = [];
     for (const host of hostsIn(doc)) {
-      const ctx: Ctx = { tables, host, checks: [], nested: 0, flags: [] };
+      const ctx: Ctx = { tables, host, checks: [], nested: 0, flags: [], types: new Set() };
       let c = -1;
       try {
         c = tables.indexOf("tags", host.localName) ?? -1;
@@ -497,7 +507,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
         const gave = gives.get(host);
         if (gave) throw new Unsupported(`its template gives content to <${gave.localName}>, which the browser draws again`);
         const p = describeRoot(partRoots<ChildLike>().get(shadowOf(host) ?? host)!, ctx);
-        found.push({ host, c, p, checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
+        found.push({ host, c, p, t: [...ctx.types].sort((a, b) => a - b), checks: ctx.checks, wakeLoad: ctx.wakeLoad === true });
       } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
         reasons.set(host, `<${host.localName}> is not resumable: ${error.message}`);
@@ -539,8 +549,8 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
     const holdsAsleep = "wakeLoad" in one ? one.wakeLoad : true;
     if (holdsAsleep && !WAKES.has(host.getAttribute("wake")!)) host.setAttribute("wake", "load");
     if ("p" in one) {
-      // The key order of the wire format: v, c, s, p.
-      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), p: one.p });
+      // The key order of the wire format: v, c, s, p, t.
+      script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), p: one.p, ...(one.t.length ? { t: one.t } : {}) });
     } else if (one.given) {
       // What is left is what the host was given, as a fresh element has it: its element keeps it and draws its own beside it (SSR-26).
       script(host, { v: tables.v, c, s: fnv1a(signatureText(host, shadowView)), u: 1, p: [] });
@@ -565,7 +575,7 @@ export function writeResume(doc: Node, options: ResumeOptions): ResumeResult {
   }
   if (head) {
     const el = doc_.createElement("script");
-    el.textContent = bootstrap(options.entry!, tables.events);
+    el.textContent = bootstrap(options.entry!, tables.events, tables.blocking);
     // After the charset (which must be in the first 1,024 bytes, as <meta charset> or as an http-equiv content type) and the content security policy that is to cover it.
     const metas = [...head.children].filter(
       (child) =>

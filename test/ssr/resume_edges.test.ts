@@ -14,6 +14,8 @@ interface Edge {
   tags?: string[];
   /** The events the build's templates bind beyond the ten (`BuildTables.events`). */
   events?: string[];
+  /** The ones of them some template binds with `.prevent` (`BuildTables.blocking`): all of them when left out. */
+  blocking?: string[];
 
   resume?: ResumedOptions;
   attach?: Parameters<typeof define>[2];
@@ -29,7 +31,7 @@ const drawnAgain = (_: number, unlisted = false) => ({ v: 1, c: unlisted ? -1 : 
 async function edge(template: (el: HTMLElement) => unknown, o: Edge = {}) {
   const tag = `ek-edge-${++count}`;
   define(tag, template, o.attach);
-  const tables = defineTables({ v: 1, tags: o.tags ?? [tag], events: o.events });
+  const tables = defineTables({ v: 1, tags: o.tags ?? [tag], events: o.events, blocking: o.blocking });
   const result = await resumed(o.markup?.(tag) ?? `<${tag}></${tag}>`, { tables, ...o.resume });
   const scripts = [...result.html.matchAll(/<script type="application\/earkeep\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
   return { result, scripts, parts: scripts[0]?.p, html: body(result.html) };
@@ -612,6 +614,38 @@ describe("bindings", () => {
     }
     // Not in the build's list: it wakes on load.
     awakeOnLoad(await edge(() => html`<p @wheel.prevent=${() => {}}>x</p>`));
+  });
+
+  it("SSR-30: a .prevent on an event of the build's own that no template binds so (a spread's) wakes on load: its listener is passive (BLD-18)", async () => {
+    const events = ["pick", "wheel"];
+    const bound = await edge(() => html`<p @wheel.prevent=${() => {}}>x</p>`, { events, blocking: ["wheel"] });
+    asleep(bound);
+    expect(bound.parts).toEqual([{ k: 3, a: [0], n: EVENTS.length + 1, e: 1 }]);
+    const spread_ = await edge(() => html`<p ${spread({ "@wheel.prevent": () => {} })}>x</p>`, { events, blocking: [] });
+    awakeOnLoad(spread_);
+    // Without .prevent the passive one is enough.
+    const plain = await edge(() => html`<p ${spread({ "@wheel": () => {} })}>x</p>`, { events, blocking: [] });
+    asleep(plain);
+    expect(plain.parts).toEqual([{ k: 3, a: [0], n: EVENTS.length + 1 }]);
+    // The ten are never passive.
+    asleep(await edge(() => html`<p @click.prevent=${() => {}}>x</p>`, { events, blocking: [] }));
+  });
+
+  it("SSR-30: a host lists the events of the build's own it binds anywhere, ranges included, and none of the ten (t)", async () => {
+    const events = ["dblclick", "pick", "wheel"];
+    const r = await edge(
+      () =>
+        html`<p @pick=${() => {}} @click=${() => {}}>x</p>${repeat(
+          [1, 2],
+          (n) => n,
+          () => html`<b @wheel=${() => {}} @pick=${() => {}}>y</b>`,
+        )}`,
+      { events },
+    );
+    expect(r.scripts[0].t).toEqual([EVENTS.length + 1, EVENTS.length + 2]);
+    expect(wireProblem(r.scripts[0])).toBeNull();
+    const ten = await edge(() => html`<p @click=${() => {}}>x</p>`, { events });
+    expect(ten.scripts[0]).not.toHaveProperty("t");
   });
 
   it("an event that stops at a shadow root sleeps when the root is one of a described host, and wakes on load in a root no host of ours drew into (BLD-18)", async () => {

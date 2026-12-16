@@ -8,6 +8,7 @@ import { html } from "../../../src/template.ts";
 import {
   awake,
   configureResume,
+  listens,
   recordOf,
   registry,
   resumeAwake,
@@ -56,6 +57,64 @@ afterEach(() => {
   configureResume({ tables });
   document.body.replaceChildren();
   vi.useRealTimers();
+});
+
+describe("which hosts an event wakes (SSR-30)", () => {
+  const record = (t?: number[]) => ({ v: 7, c: 0, s: 0, p: [], ...(t ? { t } : {}) });
+  it("wakes any host for one of the ten and a stale host for any event, and for one of the build's own only a host that binds it", () => {
+    configureResume({ tables: { v: 7, tags: [], events: ["dblclick", "pick"] } });
+    expect(listens(record(), "click")).toBe(true);
+    expect(listens(0, "pick")).toBe(true);
+    expect(listens(record([11]), "pick")).toBe(true);
+    expect(listens(record([10]), "pick")).toBe(false);
+    expect(listens(record(), "dblclick")).toBe(false);
+    // A type the build did not list is not one it holds back.
+    expect(listens(record(), "mouseup")).toBe(true);
+  });
+
+  it("replays through, and waits for, the sleeping hosts that bind the event only", async () => {
+    configureResume({ tables: { v: 7, tags: [], events: ["dblclick"] }, load: async () => {} });
+    const box = document.createElement("div");
+    box.innerHTML = "<i><b>x</b></i>";
+    document.body.append(box);
+    const [outer, inner] = [box.firstElementChild!, box.querySelector("b")!];
+    registry().set(outer, record([10]) as never);
+    registry().set(inner, record() as never);
+    const seen: string[] = [];
+    inner.addEventListener("dblclick", () => seen.push("replayed"));
+    const done = new Promise<void>((resolve) => awake.set(outer, resolve));
+    const turn = wake(new MouseEvent("dblclick", { bubbles: true, composed: true }), [inner, outer]);
+    // The outer host binds it and wakes (it leaves the registry as its first render ends); the inner one does not, and is asleep still.
+    resumeAwake(outer);
+    await Promise.all([turn, done]);
+    expect(seen).toEqual(["replayed"]);
+    expect(registry().has(inner)).toBe(true);
+  });
+
+  it("takes the flags the bootstrap set off a node when its host is awake or given up on", () => {
+    configureResume({ tables: { v: 7, tags: [], events: ["dblclick"] } });
+    const box = document.createElement("div");
+    box.innerHTML = "<p></p><s></s>";
+    const [a, b] = [box.children[0] as HTMLElement, box.children[1] as HTMLElement];
+    const flagged = (host: Element, node: HTMLElement, n: number, type: string) => {
+      (node as unknown as Record<string, number>)["~" + type] = 5;
+      registry().set(host, {
+        v: 7,
+        c: 0,
+        s: 0,
+        p: [
+          { k: 3, a: [], n, e: 5, x: node },
+          { k: 0, a: [], x: node },
+        ],
+      } as never);
+    };
+    flagged(a, a, 0, "click");
+    flagged(b, b, 10, "dblclick");
+    resumeAwake(a);
+    expect("~click" in a).toBe(false);
+    resumeFailed(b);
+    expect("~dblclick" in b).toBe(false);
+  });
 });
 
 describe("a replayed event (SSR-28)", () => {

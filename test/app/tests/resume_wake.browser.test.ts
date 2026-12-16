@@ -11,6 +11,9 @@ import {
   card,
   events,
   image,
+  plainImage,
+  selfSlot,
+  slotSelf,
   selfPrevent,
   shadowChange,
   stopper,
@@ -142,6 +145,42 @@ describe.skipIf(!inBrowser)("a page that loads no element until an event wakes o
     inner.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true }));
     // Stopped at the document's capture: the body's bubbling listener never heard the visitor's own click.
     expect(heard).toBe(0);
+  });
+
+  it("SSR-30: .self does not take a light child slotted into a component for the component itself", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(selfSlot());
+    await page.close();
+    const click = () => new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    const host = page.doc.querySelector("ek-shadow-change")!;
+    // dispatchEvent answers false for a click whose default was prevented before any code loaded.
+    expect(page.doc.querySelector("a")!.dispatchEvent(click())).toBe(true);
+    expect(host.dispatchEvent(click())).toBe(false);
+    expect(host.shadowRoot!.querySelector("button")!.dispatchEvent(click())).toBe(false);
+  });
+
+  it("SSR-30: .self on a <slot> is not a click on what is slotted into it", async () => {
+    const page = await parsing({ events: EVENTS_OF_BUILD });
+    await page.write(slotSelf());
+    await page.close();
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+    expect(page.doc.querySelector("a")!.dispatchEvent(click)).toBe(true);
+  });
+
+  it("SSR-30: an event of the build's own wakes only a host that binds it, and a load that is not its own wakes none", async () => {
+    const page = await parsing({ events: EVENTS_OF_BUILD });
+    await page.write(pin() + events() + plainImage());
+    await page.close();
+    await wait(100);
+    const win = page.win as Page & { __woken: { type: string }[] };
+    page.doc.querySelector("button")!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, composed: true }));
+    await wait(50);
+    // The image loaded, its host binds no load, and the pointer moved over a host that binds no mousemove.
+    expect(win.__woken).toEqual([]);
+    // dblclick is bound by one host: it is the one on the path.
+    page.doc.querySelector("ek-events p")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true }));
+    await wait(50);
+    expect(win.__woken).toEqual([{ type: "dblclick", path: expect.any(Number) }]);
   });
 
   it("SSR-30: a load event wakes the host that binds it: the document hears what the window does not", async () => {

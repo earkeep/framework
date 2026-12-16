@@ -39,6 +39,8 @@ export const tables = defineTables({
     "ek-img",
     "ek-wheel",
     "ek-self-host",
+    "ek-self-slot",
+    "ek-slot-self",
   ],
 });
 
@@ -61,7 +63,7 @@ export const pin = () =>
     ],
   })}</ek-pin>`;
 /** A host whose template binds two events beyond the ten, which a build lists (`BuildTables.events`): `dblclick` and `pick`. */
-export const EVENTS_OF_BUILD = ["dblclick", "load", "pick", "wheel"];
+export const EVENTS_OF_BUILD = ["dblclick", "load", "pick", "wheel", "mousemove"];
 export const events = () =>
   `<ek-events><p>x</p>${script({
     v: 7,
@@ -71,8 +73,9 @@ export const events = () =>
       { k: 3, a: [0], n: 10 },
       { k: 3, a: [0], n: 12 },
     ],
+    t: [10, 12],
   })}</ek-events>`;
-const part = (c: number, tags: string, p: object[]) => script({ v: 7, c, s: fnv1a(tags), p });
+const part = (c: number, tags: string, p: object[], t?: number[]) => script({ v: 7, c, s: fnv1a(tags), p, ...(t ? { t } : {}) });
 /** A change inside a shadow root: the event stops at the root, so the bootstrap listens on the root. */
 export const shadowChange = () =>
   `<ek-shadow-change><template shadowrootmode="open"><input></template>${part(23, "input", [{ k: 3, a: [-1, 0], n: 2 }])}</ek-shadow-change>`;
@@ -86,12 +89,21 @@ export const stopper = () =>
 export const selfPrevent = () => `<ek-self><div><a href="#x">x</a></div>${part(25, "div,a", [{ k: 3, a: [0], n: 0, e: 5 }])}</ek-self>`;
 /** A `load` event, which only a listener on the document hears (its path leaves out the window). */
 export const image = () =>
-  `<ek-img><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">${part(26, "img", [{ k: 3, a: [0], n: 11 }])}</ek-img>`;
+  `<ek-img><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">${part(26, "img", [{ k: 3, a: [0], n: 11 }], [11])}</ek-img>`;
 /** A `.prevent` on a wheel, which a window or document listener cannot prevent unless it is not passive. */
-export const wheel = () => `<ek-wheel><p>x</p>${part(27, "p", [{ k: 3, a: [0], n: 13, e: 1 }])}</ek-wheel>`;
+export const wheel = () => `<ek-wheel><p>x</p>${part(27, "p", [{ k: 3, a: [0], n: 13, e: 1 }], [13])}</ek-wheel>`;
 /** A `.stop.self` on a shadow host (e 6): a click from inside the host's root has the host as its target at the document. */
 export const selfHost = () =>
   `<ek-self-host><ek-shadow-change><template shadowrootmode="open"><button>b</button></template></ek-shadow-change>${part(28, "ek-shadow-change", [{ k: 3, a: [0], n: 0, e: 6 }])}</ek-self-host>`;
+/** The same host with an image its template does not bind `load` on: no `t`, so the image's load is not for it. */
+export const plainImage = () =>
+  `<ek-img><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">${part(26, "img", [])}</ek-img>`;
+/** A `.prevent.self` (e 5) on a component whose light child is slotted into its shadow root: a click on that child is not the component's own. */
+export const selfSlot = () =>
+  `<ek-self-slot><ek-shadow-change><template shadowrootmode="open"><button>b</button><slot></slot></template><a href="#x">x</a></ek-shadow-change>${part(29, "ek-shadow-change", [{ k: 3, a: [0], n: 0, e: 5 }])}</ek-self-slot>`;
+/** A `.prevent.self` on a `<slot>` of a component's own shadow root: a click on what is slotted into it is not the slot's. */
+export const slotSelf = () =>
+  `<ek-slot-self><template shadowrootmode="open"><slot></slot></template><a href="#x">x</a>${part(30, "slot,a", [{ k: 3, a: [-1, 0], n: 0, e: 5 }])}</ek-slot-self>`;
 export const summary = () =>
   `<ek-summary><h2>Hello Ada, you have 2 files</h2>${script({
     v: 7,
