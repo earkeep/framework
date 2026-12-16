@@ -19,21 +19,7 @@ const display = (token: string) => token.split("#").pop()!.split("/").pop()!;
 
 const CHECK_NAMES = ["functionProps", "eventFreeHandlers", "closureHandlers", "privateGetters"];
 
-/** Whether every constituent of `type` is a primitive: a value with no fields of its own that something could track. */
-function isPrimitive(type: ts.Type): boolean {
-  if (type.isUnion()) return type.types.every(isPrimitive);
-  const flags =
-    ts.TypeFlags.StringLike |
-    ts.TypeFlags.NumberLike |
-    ts.TypeFlags.BooleanLike |
-    ts.TypeFlags.BigIntLike |
-    ts.TypeFlags.Null |
-    ts.TypeFlags.Undefined |
-    ts.TypeFlags.Void;
-  return (type.flags & flags) !== 0;
-}
-
-/** The `#name`s a getter's body reads, when it reads nothing else: `this.#key` standing as a primitive value, with no call, no
+/** The `#name`s a getter's body reads, when it reads nothing else: `this.#key` standing as a value, with no call, no
  * other member of `this`, no other property access and no function in the body, so that nothing tracked can be read through it.
  * An empty list when the getter reads anything else (what it reads may be tracked), or no `#` field at all. */
 function onlyPrivateReads(body: ts.Block, checker: ts.TypeChecker): string[] {
@@ -45,7 +31,6 @@ function onlyPrivateReads(body: ts.Block, checker: ts.TypeChecker): string[] {
       if (
         node.expression.kind === ts.SyntaxKind.ThisKeyword &&
         ts.isPrivateIdentifier(node.name) &&
-        isPrimitive(checker.getTypeAtLocation(node)) &&
         // A private accessor runs inside the getter, and reads what it reads.
         checker.getSymbolAtLocation(node.name)?.valueDeclaration?.kind === ts.SyntaxKind.PropertyDeclaration
       ) {
@@ -61,7 +46,6 @@ function onlyPrivateReads(body: ts.Block, checker: ts.TypeChecker): string[] {
       ts.isTaggedTemplateExpression(node) ||
       ts.isElementAccessExpression(node) ||
       ts.isFunctionLike(node) ||
-      ts.isAwaitExpression(node) ||
       node.kind === ts.SyntaxKind.ThisKeyword
     ) {
       other = true;
@@ -73,30 +57,44 @@ function onlyPrivateReads(body: ts.Block, checker: ts.TypeChecker): string[] {
   return other ? [] : [...new Set(names)];
 }
 
-/** The `#name`s the class assigns to after construction: in a method, an accessor or a function, not the constructor. A field only
- * the constructor sets is a constant, which a cached getter reads correctly. */
+/** The `#name`s the class assigns to after construction: in a method, an accessor or a function, also one the constructor or a field
+ * initializer sets up for later (a callback), but not the constructor's own statements. Any function made there counts, even one that runs at once: syntax cannot tell. A field only those set is a constant, which
+ * a cached getter reads correctly. A nested class has its own `#` names. */
 function writtenLater(cls: ts.ClassDeclaration): Set<string> {
   const written = new Set<string>();
-  const target = (node: ts.Node) => {
-    if (ts.isPropertyAccessExpression(node) && node.expression.kind === ts.SyntaxKind.ThisKeyword && ts.isPrivateIdentifier(node.name))
-      written.add(node.name.text.slice(1));
+  const target = (node: ts.Node): void => {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node))
+      target(node.expression);
+    else if (ts.isPropertyAccessExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ThisKeyword && ts.isPrivateIdentifier(node.name)) written.add(node.name.text.slice(1));
+    } else if (ts.isArrayLiteralExpression(node)) node.elements.forEach(target);
+    else if (ts.isSpreadElement(node)) target(node.expression);
+    else if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) target(ts.isPropertyAssignment(property) ? property.initializer : property);
+    } else if (ts.isSpreadAssignment(node)) target(node.expression);
   };
-  const visit = (node: ts.Node) => {
-    if (ts.isConstructorDeclaration(node)) return;
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-    )
-      target(node.left);
-    else if (
-      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
-    )
-      target(node.operand);
-    ts.forEachChild(node, visit);
+  /** `building`: inside the constructor or an initializer, where only a function made there can run later. */
+  const visit = (node: ts.Node, building: boolean): void => {
+    if (ts.isFunctionLike(node) && !ts.isConstructorDeclaration(node)) building = false;
+    if (!building) {
+      if (ts.isForOfStatement(node) || ts.isForInStatement(node)) target(node.initializer);
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+      )
+        target(node.left);
+      else if (
+        (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+        (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+      )
+        target(node.operand);
+    }
+    ts.forEachChild(node, (child) => {
+      if (!ts.isClassLike(child)) visit(child, building);
+    });
   };
-  visit(cls);
+  ts.forEachChild(cls, (member) => visit(member, ts.isConstructorDeclaration(member) || ts.isPropertyDeclaration(member)));
   return written;
 }
 

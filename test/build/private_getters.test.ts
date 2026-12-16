@@ -25,7 +25,7 @@ describe("BLD-22: a getter that reads only # fields", () => {
     ]);
   });
 
-  it("lists every field it reads, once each, and reads a union of primitives", () => {
+  it("lists every field it reads, once each", () => {
     const { errors } = analyze(`#a: string | null = null; #b = 1; #c = 1; set(v: number) { this.#a = "x"; this.#b++; --this.#c; }
   get both() { return this.#a ?? this.#b + this.#b + this.#c; }`);
     expect(errors).toEqual([expect.stringMatching(/reads only #a, #b, #c, which.*Declare them with TypeScript private/)]);
@@ -39,15 +39,13 @@ describe("BLD-22: a getter that reads only # fields", () => {
     ["a call", `#a = 1; w() { this.#a = 2; } get g() { return String(this.#a); }`],
     ["a method of this", `#a = 1; w() { this.#a = 2; } m() { return 1; } get g() { return this.#a + this.m(); }`],
     ["a property of the field", `#a = "x"; w() { this.#a = "y"; } get g() { return this.#a.length; }`],
-    ["a field that holds an object", `#a = { n: 1 }; w() { this.#a = { n: 2 }; } get g() { return this.#a; }`],
     ["an element access", `#a = 1; w() { this.#a = 2; } get g() { return [1][this.#a]; }`],
     ["a new expression", `#a = 1; w() { this.#a = 2; } get g() { return new Date(this.#a); }`],
     ["a tagged template", `#a = 1; w() { this.#a = 2; } get g() { return String.raw\`\${this.#a}\`; }`],
     ["a function in the body", `#a = 1; w() { this.#a = 2; } get g() { return (() => this.#a)(); }`],
-    ["an await", `#a = Promise.resolve(1); w() { this.#a = Promise.resolve(2); } get g() { return (async () => await this.#a)(); }`],
     ["this itself", `#a = 1; w() { this.#a = 2; } get g() { return this === undefined ? this.#a : 0; }`],
     ["no # field", `get g() { return 1; }`],
-    ["a static getter", `static #s = 1; static w() { Model.#s = 2; } static get g() { return Model.#s; }`],
+    ["a static getter", `static #s = 1; static w() { this.#s = 2; } static get g() { return this.#s; }`],
     ["a private getter", `#a = 1; w() { this.#a = 2; } get #g() { return this.#a; }`],
   ])("accepts %s", (_name, body) => {
     expect(analyze(body).errors).toEqual([]);
@@ -86,6 +84,40 @@ export class Box extends UIElement<{}> { #k = ""; set(v: string) { this.#k = v; 
       "src/fail.ts": `export class Fail extends Error { #k = ""; set(v: string) { this.#k = v; } get k() { return this.#k; } }`,
     });
     expect(new Project(root, options).analysis().errors.filter((e) => e.includes("BLD-22"))).toEqual([]);
+  });
+
+  it("reports a reassigned field that holds an object or an array, read whole or tested", () => {
+    expect(
+      analyze(`#items: string[] = []; load(r: string[]) { this.#items = r; } get items() { return this.#items; }`).errors,
+    ).toHaveLength(1);
+    expect(
+      analyze(`#c: { n: number } | null = null; open() { this.#c = { n: 1 }; } get writing() { return this.#c !== null; }`).errors,
+    ).toHaveLength(1);
+  });
+
+  it("sees a write from a callback the constructor or an initializer sets up, and from destructuring", () => {
+    const g = `get g() { return this.#a; }`;
+    expect(
+      analyze(`#a = 0; constructor(api: { on(f: (v: number) => void): void }) { api.on((v) => { this.#a = v; }); } ${g}`).errors,
+    ).toHaveLength(1);
+    expect(analyze(`#a = 0; #cb = () => { this.#a = 1; }; ${g}`).errors).toHaveLength(1);
+    expect(analyze(`#a = 0; #b = 0; w(p: number[]) { [this.#a, this.#b] = p; } ${g}`).errors).toHaveLength(1);
+    expect(analyze(`#a = 0; w(p: { x: number }) { ({ x: this.#a } = p); } ${g}`).errors).toHaveLength(1);
+    expect(analyze(`#a = 0; #b = 0; w(p: number[]) { [...[(this.#a as number)!]] = p; } ${g}`).errors).toHaveLength(1);
+    expect(
+      analyze(`#a = 0; w(p: { x: number[] }) { ({ ...(this as any).q } = p); ({ y: (this.#a) } = { y: 1 }); } ${g}`).errors,
+    ).toHaveLength(1);
+  });
+
+  it("sees a write by a for loop, and next to targets that are no # field", () => {
+    const g = `get g() { return this.#a; }`;
+    expect(analyze(`#a = 0; w(p: number[]) { for (this.#a of p); } ${g}`).errors).toHaveLength(1);
+    expect(analyze(`#a = ""; w(p: object) { for (this.#a in p); } ${g}`).errors).toHaveLength(1);
+    expect(analyze(`#a = 0; w(p: number[]) { let x = 0; [x, <number>this.#a] = p; void x; } ${g}`).errors).toHaveLength(1);
+  });
+
+  it("does not take a nested class's own # write for the outer class's", () => {
+    expect(analyze(`#a = 0; get g() { return this.#a; } n() { return class { #a = 0; w() { this.#a = 1; } }; }`).errors).toEqual([]);
   });
 
   it("accepts a getter with no body", () => {
