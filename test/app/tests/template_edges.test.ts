@@ -8,6 +8,8 @@ import { scan, ScanError } from "../../../src/scan.ts";
 import { reactive } from "../../../src/reactivity.ts";
 import { flushRenders } from "../../../src/scheduler.ts";
 import { NestedTemplates } from "../src/templates/nested_templates";
+import { configureResume } from "../../../src/resume/client.ts";
+import { defineTables, fnv1a, type PartScript } from "../../../src/resume/wire.ts";
 
 const options = { host: null };
 let warn: ReturnType<typeof vi.spyOn>;
@@ -15,6 +17,26 @@ let warn: ReturnType<typeof vi.spyOn>;
 function box(markup = "") {
   const el = document.createElement("div");
   el.innerHTML = markup;
+  document.body.append(el);
+  return el;
+}
+const tables = defineTables({ v: 1, tags: ["ek-edge", "div"] });
+const text = (a: number[], f: number, l: number, g = 0): PartScript => ({ k: 0, a, g, f, l });
+
+/**
+ * A host as the writer sends it (SSR-26): the drawing's `markup` with no markers and, as its last child, the script that says
+ * where its parts are. Rendering into it puts the markers where the script says and walks the drawing along them, as the
+ * browser does for a resumed host.
+ */
+function resumed(markup: string, parts: PartScript[] = [], tag = "ek-edge") {
+  configureResume({ tables });
+  const el = document.createElement(tag);
+  el.innerHTML = markup;
+  const s = fnv1a([...el.querySelectorAll("*")].map((e) => e.localName).join());
+  el.insertAdjacentHTML(
+    "beforeend",
+    `<script type="application/earkeep+json">${JSON.stringify({ v: 1, c: tables.tags.indexOf(tag), s, p: parts })}</script>`,
+  );
   document.body.append(el);
   return el;
 }
@@ -165,10 +187,18 @@ describe("compiled templates with thunks", () => {
   });
 });
 
-describe("hydration mismatches", () => {
-  it("replaces markup where text was expected, naming no host outside custom elements", () => {
+describe("hydration mismatches in a resumed host (SSR-8, SSR-26)", () => {
+  it("replaces markup where text was expected, naming the host", () => {
     quiet();
-    const el = box("<!--[--><b>x</b><!--]-->");
+    const el = resumed("<b>x</b>");
+    render("text", el, options);
+    expect(shown(el)).toBe("text");
+    expect(warnings()).toEqual(['Hydration mismatch in <ek-edge>: expected text "text", found <b>']);
+  });
+
+  it("names no host when the resumed host is a plain element, not a custom element", () => {
+    quiet();
+    const el = resumed("<b>x</b>", [], "div");
     render("text", el, options);
     expect(shown(el)).toBe("text");
     expect(warnings()).toEqual(['Hydration mismatch: expected text "text", found <b>']);
@@ -176,83 +206,118 @@ describe("hydration mismatches", () => {
 
   it("describes text and comment nodes found where nothing was expected", () => {
     quiet();
-    render(null, box("<!--[-->hi<!--]-->"), options);
-    render(null, box("<!--[--><!--note--><!--]-->"), options);
+    render(null, resumed("hi"), options);
+    render(null, resumed("<!--note-->"), options);
     expect(warnings()).toEqual([
-      'Hydration mismatch: expected nothing, found text "hi"',
-      'Hydration mismatch: expected nothing, found comment "note"',
+      'Hydration mismatch in <ek-edge>: expected nothing, found text "hi"',
+      'Hydration mismatch in <ek-edge>: expected nothing, found comment "note"',
     ]);
   });
 
   it("adds an empty text node for empty text with nothing rendered", () => {
-    const el = box("<!--[--><!--]-->");
+    const el = resumed("");
     render("", el, options);
     render("later", el, options);
     expect(shown(el)).toBe("later");
   });
 
   it("does not adopt unsafeHTML or nodes", () => {
-    const el = box("<!--[--><i>old</i><!--]-->");
+    const el = resumed("<i>old</i>");
     render(unsafeHTML("<i>new</i>"), el, options);
     expect(shown(el)).toBe("<i>new</i>");
   });
 
   it("adopts a plain list, and rebuilds lists whose length differs", () => {
     quiet();
-    const el = box("<!--[--><!--[-->a<!--]--> <!--[-->b<!--]--><!--]-->");
-    const a = el.childNodes[2];
+    const el = resumed("a b", [text([], 0, 1), text([], 2, 1)]);
+    const a = el.firstChild;
     render(["a", "b"], el, options);
     expect(el.childNodes[2]).toBe(a);
-    render(["a", "b", "c"], box("<!--[--><!--[-->a<!--]--><!--]-->"), options);
+    render(["a", "b", "c"], resumed("a", [text([], 0, 1)]), options);
     render(
       repeat(
         [1, 2],
         (n) => n,
         (n) => html`<i>${n}</i>`,
       ),
-      box("<!--[--><!--[--><i>1</i><!--]--><!--]-->"),
+      resumed("<i>1</i>", [{ k: 5, a: [], r: 0, m: 1 }]),
       options,
     );
-    render(["a"], box("<!--[--><b>x</b><!--]-->"), options);
+    render(["a"], resumed("<b>x</b>"), options);
     expect(warnings()).toEqual([
-      "Hydration mismatch: expected 3 items, found 1",
-      "Hydration mismatch: expected 2 items, found 1",
-      "Hydration mismatch: unexpected <b> in a list",
+      "Hydration mismatch in <ek-edge>: expected 3 items, found 1",
+      "Hydration mismatch in <ek-edge>: expected 2 items, found 1",
+      "Hydration mismatch in <ek-edge>: unexpected <b> in a list",
     ]);
   });
 
   it("reports template markup that does not match", () => {
     quiet();
     const p = (x: string) => html`<p>a ${x}</p>`;
-    render(p("v"), box("<!--[--><p>a </p><!--]-->"), options);
-    render(p("v"), box("<!--[--><p>a <b></b></p><!--]-->"), options);
-    render(p("v"), box("<!--[--><p>a <!--[-->v</p><!--]-->"), options);
+    render(p("v"), resumed("<p>a </p>"), options);
+    render(p("v"), resumed("<p>a <b></b></p>"), options);
     const two = (x: string) => html`<p>${x}</p><span></span>`;
-    render(two("v"), box("<!--[--><p>v</p><!--]-->"), options);
-    render(html`hello <b>${"v"}</b>`, box("<!--[--><i></i><b>v</b><!--]-->"), options);
-    render(html`<p>${"v"}</p>`, box("<!--[--><div>v</div><!--]-->"), options);
-    render(html`<p>${"v"}</p>`, box("<!--[--><p>v</p><span></span><!--]-->"), options);
+    render(two("v"), resumed("<p>v</p>", [text([0], 0, 1)]), options);
+    render(html`hello <b>${"v"}</b>`, resumed("<i></i><b>v</b>", [text([1], 0, 1)]), options);
+    render(html`<p>${"v"}</p>`, resumed("<div>v</div>", [text([0], 0, 1)]), options);
+    render(html`<p>${"v"}</p>`, resumed("<p>v</p><span></span>", [text([0], 0, 1)]), options);
     expect(warnings()).toEqual([
-      "Hydration mismatch: expected a marker, found nothing",
-      "Hydration mismatch: expected a marker, found <b>",
-      "Hydration mismatch: unbalanced markers",
-      "Hydration mismatch: expected <span>, found nothing",
-      'Hydration mismatch: expected text "hello ", found <i>',
-      "Hydration mismatch: expected <p>, found <div>",
-      "Hydration mismatch: unexpected <span>",
+      "Hydration mismatch in <ek-edge>: expected a marker, found nothing",
+      "Hydration mismatch in <ek-edge>: expected a marker, found <b>",
+      "Hydration mismatch in <ek-edge>: expected <span>, found nothing",
+      'Hydration mismatch in <ek-edge>: expected text "hello ", found <i>',
+      "Hydration mismatch in <ek-edge>: expected <p>, found <div>",
+      "Hydration mismatch in <ek-edge>: unexpected <span>",
     ]);
+  });
+
+  it("reports a comment where a part's marker was expected, as markers that are not balanced (SSR-8)", () => {
+    quiet();
+    render(html`<p>a ${"v"}</p>`, resumed("<p>a <!--x--></p>"), options);
+    expect(warnings()).toEqual(["Hydration mismatch in <ek-edge>: unbalanced markers"]);
+  });
+
+  it("skips a comment between the items of a repeat, and adopts the items on both sides of it (SSR-26)", () => {
+    quiet();
+    const el = resumed("<ul><i>x</i><!--between--><i>x</i></ul>", [{ k: 4, a: [0], r: 0, m: 2, y: [fnv1a("1"), fnv1a("2")] }]);
+    const [one, two] = el.querySelectorAll("i");
+    const items = repeat(
+      [1, 2],
+      (n) => n,
+      () => html`<i>x</i>`,
+    );
+    render(html`<ul>${items}</ul>`, el, options);
+    expect(warnings()).toEqual([]);
+    expect(el.querySelectorAll("i")[0]).toBe(one);
+    expect(el.querySelectorAll("i")[1]).toBe(two);
+    expect(shown(el)).toBe("<ul><i>x</i><!--between--><i>x</i></ul>");
+  });
+
+  it("adopts a repeat that shares its parent with other nodes, whose range markers enclose the items' (SSR-26)", () => {
+    quiet();
+    const el = resumed("<h2>T</h2><i>x</i><i>x</i>", [{ k: 4, a: [], r: 1, m: 2, y: [fnv1a("1"), fnv1a("2")] }]);
+    const [h, one, two] = [el.querySelector("h2"), ...el.querySelectorAll("i")];
+    const items = repeat(
+      [1, 2],
+      (n) => n,
+      () => html`<i>x</i>`,
+    );
+    render(html`<h2>T</h2>${items}`, el, options);
+    expect(warnings()).toEqual([]);
+    expect(el.querySelector("h2")).toBe(h);
+    expect([...el.querySelectorAll("i")]).toEqual([one, two]);
   });
 
   it("fixes static text that differs, and adopts static comments", () => {
     quiet();
-    const el = box("<!--[-->bye <b>v</b><!--]-->");
+    const el = resumed("bye <b>v</b>", [text([0], 0, 1)]);
     const b = el.querySelector("b");
     render(html`hello <b>${"v"}</b>`, el, options);
     expect(shown(el)).toBe("hello <b>v</b>");
     expect(el.querySelector("b")).toBe(b);
-    expect(warnings()).toEqual(['Hydration mismatch: expected text "hello ", found "bye "']);
+    expect(warnings()).toEqual(['Hydration mismatch in <ek-edge>: expected text "hello ", found "bye "']);
 
-    const withComment = box("<!--[--><!-- note --><p>v</p><!--]-->");
+    const withComment = resumed("<!-- note --><p>v</p>", [text([0], 0, 1)]);
     const para = withComment.querySelector("p");
     render(html`<!-- note --><p>${"v"}</p>`, withComment, options);
     expect(withComment.querySelector("p")).toBe(para);
@@ -266,7 +331,7 @@ describe("hydration mismatches", () => {
             throw new Error("bad value");
           },
         },
-        box("<!--[-->x<!--]-->"),
+        resumed("x"),
         options,
       ),
     ).toThrow("bad value");
@@ -275,7 +340,7 @@ describe("hydration mismatches", () => {
   it("does not warn in production", () => {
     quiet();
     vi.stubEnv("PROD", true);
-    render("text", box("<!--[--><b>x</b><!--]-->"), options);
+    render("text", resumed("<b>x</b>"), options);
     expect(warnings()).toEqual([]);
   });
 });
@@ -410,28 +475,28 @@ describe("less common template values", () => {
   });
 });
 
-describe("hydrating less common markup", () => {
+describe("hydrating less common markup in a resumed host", () => {
   it("says nothing was found where text was expected", () => {
     quiet();
-    render("text", box("<!--[--><!--]-->"), options);
-    expect(warnings()).toEqual(['Hydration mismatch: expected text "text", found nothing']);
-  });
-
-  it("adopts a list whose items hold lists, passing over comments of its own", () => {
-    const el = box("<!--[--><!--[--><!--[-->a<!--]--><!--]--><!--note--><!--]-->");
-    const a = el.childNodes[3];
-    render([["a"]], el, options);
-    expect(el.childNodes[3]).toBe(a);
-    expect(el.textContent).toBe("a");
+    render("text", resumed(""), options);
+    expect(warnings()).toEqual(['Hydration mismatch in <ek-edge>: expected text "text", found nothing']);
   });
 });
 
-describe("hydrating a part bounded by its element", () => {
+describe("hydrating a part bounded by its element in a resumed host", () => {
   it("reports a mismatch on the element, and draws the part afresh", () => {
     quiet();
-    const el = box("<!--[--><p>not a list</p><!--]-->");
+    const el = resumed("<p>not a list</p>", [text([0], 0, 10)]);
     render(html`<p>${["a", "b"]}</p>`, el, options);
     expect(el.querySelector("p")!.textContent).toBe("ab");
-    expect(warnings()[0]).toMatch(/Hydration mismatch: unexpected text "not a list" in a list/);
+    expect(warnings()[0]).toMatch(/Hydration mismatch in <ek-edge>: unexpected text "not a list" in a list/);
+  });
+});
+
+describe("choices on an element without options", () => {
+  it("sets selectedValues as a property, as the server renderer's select has no options to mark", () => {
+    const el = box();
+    render(html`<div .selectedValues=${["a", "b"]}></div>`, el, options);
+    expect((el.firstElementChild as unknown as { selectedValues: string[] }).selectedValues).toEqual(["a", "b"]);
   });
 });

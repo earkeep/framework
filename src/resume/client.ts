@@ -123,6 +123,9 @@ function textBefore(node: Element | ShadowRoot, g: number): Text | null {
  * it takes these off (`unwrapResume`). */
 const made = new WeakSet<Node>();
 
+/** Whether `node` is a marker that `resumeContainer` made: the only markers a first render adopts a drawing by. */
+export const isMade = (node: Node): boolean => made.has(node);
+
 function comment(data: string): Comment {
   const node = document.createComment(data);
   made.add(node);
@@ -254,7 +257,6 @@ export function resumeFailed(host: Element): void {
 
 /** Called as a mismatch clears what a server drew: the hosts in `nodes` will not render, so they are given up on and what waits for them goes on. */
 export function resumeLeaving(nodes: Node[]): void {
-  if (!config) return;
   for (const node of nodes) {
     if (!(node instanceof Element)) continue;
     if (registry().has(node)) {

@@ -98,3 +98,12 @@ export class BindHost extends ViewElement<BindHostViewModel> {
     `;
   }
 }
+
+/** A text field bound to the model's value, with nothing else: what a resumed host's drawing is adopted into. */
+export class BindTyped extends UIElement {
+  readonly model = { text: "model" };
+
+  render() {
+    return html`<input id="text" bind=${this.model.text} />`;
+  }
+}

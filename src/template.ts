@@ -1,6 +1,6 @@
 /**
  * Templates: lit-html syntax with our own renderer. Dynamic child content sits between
- * `<!--[-->` and `<!--]-->` comment markers, which also lets a render adopt server-rendered DOM.
+ * `<!--[-->` and `<!--]-->` comment markers, which is also what a resumed host's drawing is adopted by.
  */
 
 export interface Template {
@@ -18,7 +18,7 @@ import { reportError } from "./errors.ts";
 import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 import { partRoots } from "./server_protocol.ts";
-import { resumeAwake, resumeContainer, resumeLeaving, unwrapResume } from "./resume/client.ts";
+import { isMade, resumeAwake, resumeContainer, resumeLeaving, unwrapResume } from "./resume/client.ts";
 
 /** A template the Vite plugin planned at build time, in place of the static strings. */
 export interface CompiledTemplate extends Plan {
@@ -1522,18 +1522,18 @@ function between(start: Node, end: Node): Node[] {
 /** Split sibling nodes into `[start, end]` marker pairs of nested child parts. */
 function childGroups(nodes: Node[]): [Comment, Comment][] {
   const groups: [Comment, Comment][] = [];
-  let depth = 0;
   let start: Comment | null = null;
   for (const n of nodes) {
     if (n.nodeType !== 8) {
-      if (depth === 0 && !(n.nodeType === 3 && !(n as Text).data.trim())) throw new Mismatch(`unexpected ${describe(n)} in a list`);
+      if (!start && !(n.nodeType === 3 && !(n as Text).data.trim())) throw new Mismatch(`unexpected ${describe(n)} in a list`);
       continue;
     }
+    // Inside a part's range the items' markers do not nest: the parts within an item are marked inside its elements.
     const data = (n as Comment).data;
-    if (data === START) {
-      if (depth++ === 0) start = n as Comment;
-    } else if (data === END) {
-      if (--depth === 0) groups.push([start!, n as Comment]);
+    if (data === START) start = n as Comment;
+    else if (data === END) {
+      groups.push([start!, n as Comment]);
+      start = null;
     }
   }
   return groups;
@@ -1642,22 +1642,15 @@ export function takesParts(el: Node): boolean {
   return givenParts.has(el);
 }
 
-/** Whether `el`'s children start and end with markers of a server's drawing to adopt. */
+/** Whether `el`'s children start and end with the markers resuming placed around a server's drawing, to adopt. */
 export function serverDrawn(el: Node): boolean {
   if (!SERVER_RENDER || givenParts.has(el)) return false;
   // A resumable page's drawing has no markers: they are put where its host's record says (src/resume/client.ts).
   resumeContainer(el as Element);
   const first = el.firstChild;
   const last = el.lastChild;
-  return (
-    !!first &&
-    !!last &&
-    first !== last &&
-    first.nodeType === 8 &&
-    (first as Comment).data === START &&
-    last.nodeType === 8 &&
-    (last as Comment).data === END
-  );
+  // Only the markers resuming made from the host's record count: markers that arrived in the page's HTML are not a drawing to adopt.
+  return !!first && !!last && first !== last && isMade(first) && isMade(last);
 }
 
 /**

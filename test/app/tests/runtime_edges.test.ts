@@ -573,3 +573,55 @@ describe("observable classes", () => {
     expect(fieldsOf(Child)).toEqual([]);
   });
 });
+
+describe("descendants that connect before their ancestor is set up", () => {
+  it("are set up after it in document order, however they connected", async () => {
+    const order: string[] = [];
+    // An element that holds its connection back until `release`, so the test chooses the order the callbacks run in.
+    const heldClass = (id?: string) => {
+      const C = class extends (UIElement as unknown as new () => UIElement) {
+        held = true;
+        connectedCallback() {
+          if (!this.held) super.connectedCallback();
+        }
+        release() {
+          this.held = false;
+          this.connectedCallback();
+        }
+        render() {
+          if (id) order.push(id);
+          return html`<slot></slot>`;
+        }
+      };
+      return C;
+    };
+    const outer = tag("outer");
+    const inner = tag("inner");
+    customElements.define(outer, heldClass("outer"));
+    customElements.define(
+      inner,
+      class extends heldClass() {
+        render() {
+          order.push(this.id);
+          return html``;
+        }
+      },
+    );
+    const root = document.createElement(outer) as HTMLElement & { release(): void };
+    const kids = ["a", "b", "c", "d"].map((id) => {
+      const kid = document.createElement(inner) as HTMLElement & { release(): void };
+      kid.id = id;
+      root.append(kid);
+      return kid;
+    });
+    document.body.append(root);
+    // They connect out of document order, all before the ancestor does: they wait for it.
+    for (const i of [2, 0, 3, 1]) kids[i].release();
+    await settle();
+    expect(order).toEqual([]);
+    root.release();
+    await settle();
+    expect(order).toEqual(["outer", "a", "b", "c", "d"]);
+    root.remove();
+  });
+});

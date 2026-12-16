@@ -142,10 +142,10 @@ export default {
   <li class="rule" id="SSR-6"><a class="id" href="#SSR-6">SSR-6</a>In the browser, a service with state under its key gets <code>restore(state)</code> right after it is built, before its <code>start()</code>. <code>start()</code> still runs, so listeners and sockets are set up; it skips what was restored.</li>
 </ul>
 
-<h2 id="hydration">Hydration</h2>
+<h2 id="hydration">Adopting the server's drawing</h2>
+<p>The browser adopts a drawing only by a host's script (<a href="#resume">Resumable pages</a>): when the element first renders, the runtime puts the part markers where the script says, and the render walks the existing DOM along them instead of creating new nodes. Comment markers that arrive in the page's HTML are not a drawing: a host with no script is not a drawing and draws as a client-made element does, and a stale one is cleared and drawn in the browser (<a href="#SSR-26">SSR-26</a>).</p>
 <ul class="rules">
-  <li class="rule" id="SSR-7"><a class="id" href="#SSR-7">SSR-7</a>A server render leaves the comment markers of the template's child parts in the markup. A view element that connects with server-rendered children adopts them: its first render walks the existing DOM along the markers instead of creating new nodes.</li>
-  <li class="rule" id="SSR-8"><a class="id" href="#SSR-8">SSR-8</a>In development, a first render that would produce different markup is reported as a hydration mismatch, naming the element.</li>
+  <li class="rule" id="SSR-8"><a class="id" href="#SSR-8">SSR-8</a>In development, a first render of a resumed host that would produce different markup from the server's is reported as a hydration mismatch, naming the element, and the host is drawn afresh.</li>
   <li class="rule" id="SSR-9"><a class="id" href="#SSR-9">SSR-9</a>Shadow roots, closed ones included, are serialized as declarative shadow DOM (<code>&lt;template shadowrootmode&gt;</code>), with the adopted stylesheets as <code>&lt;style&gt;</code> elements that the browser swaps back for the shared stylesheets when it adopts the root.</li>
 </ul>
 
@@ -185,10 +185,10 @@ const renderer = createRenderer({ build });</code></pre>
 </ul>
 
 <h2 id="browser">The browser side</h2>
-<p>The browser needs nothing the server render did not already put in the page. Its entry is the app's ordinary one: the page loads the same registry and the same elements, the elements upgrade where the server left markup, and the models are restored from the state script (<a href="#SSR-5">SSR-5</a>, <a href="#SSR-6">SSR-6</a>) before they start. Nothing of <code>@earkeep/framework/ssr</code> is in the client build (<a href="#bundle">Keeping server code out of the browser</a>).</p>
+<p>The browser needs nothing the server render did not already put in the page. Its entry is the generated runtime entry the page loads: the elements load as events wake them and adopt what the server left, and the models are restored from the state script (<a href="#SSR-5">SSR-5</a>, <a href="#SSR-6">SSR-6</a>) before they start. Nothing of <code>@earkeep/framework/ssr</code> is in the client build (<a href="#bundle">Keeping server code out of the browser</a>).</p>
 <p>The runtimes suite checks it in Chrome against a page rendered by the built server module. The page is loaded with the visitor's cookie and the browser finds:</p>
 <ul>
-  <li>the server's nodes kept: an attribute set on the <code>&lt;h1&gt;</code> before any script runs is still there once the app is interactive, so the view adopted the markup instead of replacing it (<a href="#SSR-7">SSR-7</a>);</li>
+  <li>the server's nodes kept: an attribute set on the <code>&lt;h1&gt;</code> before any script runs is still there once the app is interactive, so the view adopted the markup instead of replacing it (<a href="#SSR-26">SSR-26</a>);</li>
   <li>no request to the API from the browser, since the model was restored from the state (<a href="#SSR-6">SSR-6</a>);</li>
   <li>no hydration mismatch and no error in the console (<a href="#SSR-8">SSR-8</a>);</li>
   <li>a shadow root with its styles applied and no leftover <code>&lt;style&gt;</code> element, the shared stylesheet having been adopted back (<a href="#SSR-9">SSR-9</a>);</li>

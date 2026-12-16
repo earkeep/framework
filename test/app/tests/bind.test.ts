@@ -4,8 +4,14 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { mock } from "@earkeep/framework/testing";
-import { flush, provide } from "@earkeep/framework";
-import { BindHost, type BindHostViewModel } from "../src/templates/bind_host";
+import { flush } from "@earkeep/framework";
+import { configureResume } from "../../../src/resume/client.ts";
+import { defineTables, fnv1a } from "../../../src/resume/wire.ts";
+import { script } from "./resume_pages.ts";
+import { BindHost, BindTyped, type BindHostViewModel } from "../src/templates/bind_host";
+
+// Referenced so the module loads and defines its elements.
+void BindTyped;
 import { render, settle } from "./helpers";
 
 function drawn(over: Partial<BindHostViewModel> = {}) {
@@ -298,30 +304,19 @@ describe("an element with a shadow root that holds an element of the project", (
 });
 
 describe("a field the visitor typed in before hydration", () => {
-  it("shows the model's value once the page hydrates, not what was typed (TPL-30)", async () => {
-    // The server's page: the view drawn while the document is marked as a server render.
-    document.documentElement.setAttribute("data-earkeep-render", "server");
-    const served = drawn({ text: "model" });
-    await settle();
-    const markup = served.el.innerHTML;
-    served.el.parentElement!.remove();
-    document.documentElement.removeAttribute("data-earkeep-render");
-
-    // The browser starts from that markup; the visitor types before the view element connects.
-    const host = document.createElement("div");
-    document.body.append(host);
-    provide(host, BindHost, served.vm);
-    const el = document.createElement("x-bind-host");
-    el.innerHTML = markup;
-    // The server's markup holds the model's value as the attribute (its DOM writes it, this one does not).
-    const field = el.querySelector<HTMLInputElement>("#text")!;
-    field.setAttribute("value", "model");
+  it("shows the model's value once the resumed host hydrates, not what was typed (TPL-30)", async () => {
+    configureResume({ tables: defineTables({ v: 7, tags: ["x-bind-typed"] }) });
+    // The writer's page: the field with the model's value as its attribute, and the host's script (the bind part is a property).
+    const holder = document.createElement("div");
+    holder.innerHTML = `<x-bind-typed><input id="text" value="model">${script({ v: 7, c: 0, s: fnv1a("input"), p: [{ k: 2, a: [0] }] })}</x-bind-typed>`;
+    // The visitor types before the element connects.
+    const field = holder.querySelector<HTMLInputElement>("#text")!;
     field.value = "typed too early";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    host.append(el);
+    document.body.append(holder);
     await settle();
     // Adopted, not drawn again from a mismatch: the same node, now showing the model.
-    expect(el.querySelector<HTMLInputElement>("#text")).toBe(field);
+    expect(holder.querySelector<HTMLInputElement>("#text")).toBe(field);
     expect(field.value).toBe("model");
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();

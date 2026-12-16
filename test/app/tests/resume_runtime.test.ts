@@ -480,14 +480,20 @@ describe("what is not a server's drawing", () => {
     made.remove();
   });
 
-  it("a page of markers is hydrated as before", async () => {
+  it("a page of markers is not adopted: markers in the page's HTML are no record, so the host draws its own nodes (SSR-26)", async () => {
     const box = served("<ek-hello><!--[--><p>Ada</p><!--]--></ek-hello>");
     const p = box.querySelector("p")!;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await resume(box);
-    expect(box.querySelector("p")).toBe(p);
+    // The host has no script, so nothing is cleared and nothing adopted: it draws new nodes, beside what the page held.
+    const all = [...box.querySelectorAll("p")];
+    expect(all).toHaveLength(2);
+    expect(all).toContain(p);
+    const drawn = all.find((one) => one !== p)!;
+    expect(drawn.textContent).toBe("Ada");
+    state.name = "Linus";
+    await settle();
+    expect(drawn.textContent).toBe("Linus");
     expect(p.textContent).toBe("Ada");
-    warn.mockRestore();
   });
 
   it("a fragment is no host", async () => {

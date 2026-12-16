@@ -1,5 +1,10 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { isServerRender, provide } from "@earkeep/framework";
+import { UIElement } from "../../../src/element.ts";
+import { html } from "../../../src/template.ts";
+import { reactive } from "../../../src/reactivity.ts";
+import { configureResume } from "../../../src/resume/client.ts";
+import { hello, panel, tables } from "./resume_pages.ts";
 import type { TodoApi } from "../src/todos/todo_model";
 import { FakeTodoApi } from "../src/todos/testing/fake_todo_api";
 import { mount, settle, text } from "./helpers";
@@ -76,41 +81,61 @@ describe("handing state to the browser", () => {
   });
 });
 
-describe("hydration", () => {
-  it("adopts server-rendered children instead of creating new nodes (SSR-7)", async () => {
-    const { html, state } = await serverRender();
-    stateScript(JSON.parse(state!));
-    const holder = document.createElement("div");
-    provide<TodoApi>(holder, new FakeTodoApi(todos));
-    holder.innerHTML = html;
-    const heading = holder.querySelector("h1")!;
-    const firstTitle = holder.querySelector("x-todo-item .title")!;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    document.body.append(holder);
-    await settle();
-    expect(holder.querySelector("h1")).toBe(heading);
-    expect(holder.querySelector("x-todo-item .title")).toBe(firstTitle);
-    expect(holder.querySelectorAll("x-todo-item")).toHaveLength(2);
-    expect(warn).not.toHaveBeenCalled();
-
-    // and it is live afterwards
-    (holder.querySelector("x-todo-item input[type=checkbox]") as HTMLInputElement).click();
-    await settle();
-    expect(text(holder, ".remaining")).toBe("0 left");
-    warn.mockRestore();
+describe("hydrating a resumed host", () => {
+  class EkHello extends UIElement {
+    render() {
+      return html`<p>${name.value}</p>`;
+    }
+  }
+  class EkPanel extends UIElement {
+    render() {
+      return html`<section>${open.value ? html`<div class="panel">Hi</div>` : null}</section>`;
+    }
+  }
+  const name = reactive({ value: "Ada" });
+  const open = reactive({ value: true });
+  beforeAll(() => {
+    configureResume({ tables });
+    customElements.define("ek-hello", EkHello);
+    customElements.define("ek-panel", EkPanel);
+  });
+  afterEach(() => {
+    name.value = "Ada";
+    open.value = true;
   });
 
-  it("reports a hydration mismatch in development and renders the right markup (SSR-8)", async () => {
-    const { html, state } = await serverRender();
-    stateScript(JSON.parse(state!));
-    const holder = document.createElement("div");
-    provide<TodoApi>(holder, new FakeTodoApi(todos));
-    holder.innerHTML = html.replace("Buy milk", "Buy oat milk");
+  /** The server's page, parsed but not yet in the document. */
+  function served(markup: string) {
+    const box = document.createElement("div");
+    box.innerHTML = markup;
+    return box;
+  }
+
+  it("adopts the server's nodes by the host's record instead of creating new ones, and is live afterwards (SSR-28)", async () => {
+    const box = served(hello());
+    const p = box.querySelector("p")!;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    document.body.append(holder);
+    document.body.append(box);
     await settle();
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/hydration mismatch/i), expect.anything());
-    expect(text(holder, "x-todo-item .title")).toBe("Buy milk");
+    expect(box.querySelector("p")).toBe(p);
+    expect(warn).not.toHaveBeenCalled();
+    name.value = "Linus";
+    await settle();
+    expect(box.querySelector("p")).toBe(p);
+    expect(p.textContent).toBe("Linus");
     warn.mockRestore();
+    box.remove();
+  });
+
+  it("reports a hydration mismatch in development and renders what the client draws (SSR-8)", async () => {
+    open.value = false;
+    const box = served(panel(true));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    document.body.append(box);
+    await settle();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/hydration mismatch in <ek-panel>/i), expect.anything());
+    expect(box.querySelector("div")).toBeNull();
+    warn.mockRestore();
+    box.remove();
   });
 });

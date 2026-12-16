@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import { InjectEvent } from "@earkeep/framework/container";
 import { metaOf } from "@earkeep/framework/element";
 import { reactive } from "@earkeep/framework/reactivity";
@@ -12,6 +12,9 @@ import {
   AsyncLeaf,
   type Label,
 } from "../src/asyncinject/views";
+import { configureResume } from "../../../src/resume/client.ts";
+import { defineTables, fnv1a } from "../../../src/resume/wire.ts";
+import { script } from "./resume_pages.ts";
 import { captureErrors, mount, settle } from "./helpers";
 
 type Answer = Label | PromiseLike<Label>;
@@ -270,9 +273,20 @@ describe("children of a waiting view", () => {
 
 // Real Chromium only: happy-dom parses innerHTML differently.
 describe.skipIf("happyDOM" in window)("hydrating a view that waits", () => {
-  // What the server renderer writes for its AsyncLate view (checked in test/ssr/render/async_inject.test.ts), under this view's tag.
-  const SERVER =
-    '<x-async-hydrate><!--[--><p class="late">from the server</p><button>count <!--[-->0<!--]--></button><!--]--></x-async-hydrate>';
+  // What the writer sends for its AsyncLate view (checked in test/ssr/render/async_inject.test.ts), under this view's tag: the
+  // drawing without markers, and the host's script naming its three parts (the paragraph's text, the click, the number).
+  const tables = defineTables({ v: 7, tags: ["x-async-hydrate"] });
+  beforeAll(() => configureResume({ tables }));
+  const SERVER = `<x-async-hydrate><p class="late">from the server</p><button>count 0</button>${script({
+    v: 7,
+    c: 0,
+    s: fnv1a("p,button"),
+    p: [
+      { k: 0, a: [0], g: 0, f: 0 },
+      { k: 3, a: [1], n: 0 },
+      { k: 0, a: [1], g: 0, f: 6, l: 1 },
+    ],
+  })}</x-async-hydrate>`;
   const model = () =>
     reactive({
       label: "from the server",

@@ -107,7 +107,11 @@ export class LightSlots {
    * drawing that holds its slots is put back first: its children are then
    * what the server showed in them (server_slots.ts). */
   constructor(readonly host: HTMLElement) {
-    if (SERVER_RENDER && !takesParts(host)) putBack(host);
+    if (SERVER_RENDER && !takesParts(host)) {
+      // Resuming marks the drawing up from the host's record: what the put back takes as one.
+      serverDrawn(host);
+      putBack(host);
+    }
     this.nodes = serverDrawn(host) ? [] : [...host.childNodes];
     slotsOf.set(host, this);
     if (SERVER_RENDER && isServerRender()) recordGiven(host, () => this.nodes.flatMap(expand));
