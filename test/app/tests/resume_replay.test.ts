@@ -493,6 +493,51 @@ describe("a replayed event (SSR-28)", () => {
     document.body.replaceChildren();
   });
 
+  it("does not ask for an event again that is being called for already, once its dispatch is over (SSR-26)", async () => {
+    let host!: Element;
+    const load = vi.fn(() => new Promise<void>((resolve) => setTimeout(() => (resumeAwake(host), resolve()), 50)));
+    configureResume({ tables, load });
+    const made = sleeping(`ek-replay-${n++}`);
+    host = made.host;
+    const event = click();
+    const first = wake(event, [made.button, host]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await wake(event, [made.button, host], [host], false);
+    await first;
+    expect(load).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren();
+  });
+
+  it("runs the global listener of a host at once for an event being called for already, though a later event holds the host (SSR-26)", async () => {
+    const tag = `ek-replay-${n++}`;
+    customElements.define(
+      tag,
+      class extends UIElement {
+        render() {
+          return html`<i @document:click=${() => heard.push("global")}>x</i>`;
+        }
+      },
+    );
+    const heard: string[] = [];
+    const awakeHost = document.createElement(tag);
+    document.body.append(awakeHost);
+    await settle();
+    let slow!: Element;
+    configureResume({ tables, load: () => new Promise<void>((resolve) => setTimeout(() => (resumeAwake(slow), resolve()), 60)) });
+    const made = sleeping(`ek-replay-${n++}`);
+    slow = made.host;
+    const first = click();
+    const slowTurn = wake(first, [made.button, slow]);
+    // A later event is waiting for the awake host: its listeners are held behind it.
+    const later = wake(click(), [document], [awakeHost], false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The first event is dispatched again, while it is being called for: it is not waited for again, and the listener runs.
+    document.dispatchEvent(first);
+    expect(heard).toEqual(["global"]);
+    await Promise.all([slowTurn, later]);
+    document.body.replaceChildren();
+  });
+
   it("is not called for before the event's dispatch is over, even where the DOM does not report a phase of its own (SSR-26)", async () => {
     configureResume({ tables });
     const { host, button } = sleeping(`ek-replay-${n++}`);
@@ -519,6 +564,7 @@ describe("a replayed event (SSR-28)", () => {
   });
 
   it("keeps the dispatch again from going past the .stop of a listener that heard the original, and not past a .stop.self that was for another target (SSR-26)", async () => {
+    configureResume({ tables });
     const tag = `ek-replay-${n++}`;
     customElements.define(
       tag,
@@ -533,10 +579,13 @@ describe("a replayed event (SSR-28)", () => {
     await settle();
     let reached = 0;
     window.addEventListener("click", () => reached++);
-    // A dispatch again for an original that these listeners heard: it was heard after they were attached.
+    // A dispatch again for an original that these listeners heard: the original reached them, then was stopped there.
     const again = (target: Element) => {
+      const original = click();
+      target.dispatchEvent(original);
+      reached = 0;
       const event = click();
-      (event as unknown as Record<symbol, number>)[REPLAY] = performance.now() + 1000;
+      (event as unknown as Record<symbol, Event>)[REPLAY] = original;
       target.dispatchEvent(event);
     };
     again(host.querySelector("b")!);
@@ -545,7 +594,7 @@ describe("a replayed event (SSR-28)", () => {
     again(host.querySelector("u")!);
     expect(reached).toBe(1);
     again(host.querySelector("i")!);
-    expect(reached).toBe(1);
+    expect(reached).toBe(0);
     document.body.replaceChildren();
   });
 });

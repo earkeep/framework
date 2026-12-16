@@ -68,6 +68,9 @@ export const tables = defineTables({
     "ek-stopdoc",
     "ek-imm",
     "ek-two",
+    "ek-wrap-shadow",
+    "ek-stopleaf",
+    "ek-plainwrap",
   ],
 });
 
@@ -329,3 +332,21 @@ export const trap = () => global("ek-trap", 54, "<p>x</p>", "p", [{ n: 5, w: 1, 
 export const stopdoc = () => global("ek-stopdoc", 55, "<p>x</p>", "p", [{ n: 0 }]);
 export const imm = () => global("ek-imm", 56, "<p>x</p>", "p", [{ n: 5 }]);
 export const two = () => global("ek-two", 57, "<p>x</p>", "p", [{ n: 4 }, { n: 4, w: 1, e: 1 }]);
+/** A sleeping ancestor with a `.stop` on its div, around a leaf host that wakes on load and is awake when the visitor clicks it. */
+export const wrapOverAwake = () => wrap().replace("<ek-leaf>", '<ek-leaf wake="load">');
+/** The same with the ancestor's shadow root around the leaf. */
+export const wrapShadow = () =>
+  `<ek-wrap-shadow><template shadowrootmode="open"><div><ek-leaf wake="load"><button>Leaf</button>${script({ v: 7, c: 51, s: fnv1a("button"), p: [{ k: 3, a: [0], n: 0 }] })}</ek-leaf></div></template>${script(
+    { v: 7, c: 58, s: fnv1a("div,ek-leaf"), p: [{ k: 3, a: [-1, 0], n: 0, e: 2 }] },
+  )}</ek-wrap-shadow>`;
+/** A sleeping ancestor with a plain `@click` on its div, around an awake leaf whose button handler stops the click itself. */
+export const plainWrapOverStopLeaf = () =>
+  `<ek-plainwrap><div><ek-stopleaf wake="load"><div><button>Leaf</button></div>${script({
+    v: 7,
+    c: 59,
+    s: fnv1a("div,button"),
+    p: [
+      { k: 3, a: [0], n: 0 },
+      { k: 3, a: [0, 0], n: 0 },
+    ],
+  })}</ek-stopleaf></div>${script({ v: 7, c: 60, s: fnv1a("div,ek-stopleaf"), p: [{ k: 3, a: [0], n: 0 }] })}</ek-plainwrap>`;

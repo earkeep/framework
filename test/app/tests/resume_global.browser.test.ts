@@ -19,6 +19,9 @@ import {
   imm,
   two,
   wrap,
+  wrapOverAwake,
+  wrapShadow,
+  plainWrapOverStopLeaf,
   dropdown,
   dropdownKeyup,
   EVENTS_OF_BUILD,
@@ -445,5 +448,108 @@ describe.skipIf(!inBrowser)("a host with a listener of the document or the windo
     await page.close();
     const key = new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true, composed: true });
     expect(page.doc.body.dispatchEvent(key)).toBe(false);
+  });
+
+  it("what a sleeping .stop kept from an awake listener below it runs in the replay, in client order (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(wrapOverAwake() + `<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    const leaf = page.doc.querySelector("ek-leaf")!;
+    await until(() => !page.registry.has(leaf) && !!win.__loaded?.includes("ek-leaf"), "the leaf woke on load");
+    await wait(50);
+    let reached = 0;
+    page.win.addEventListener("click", () => reached++);
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 2, "both ran");
+    await wait(150);
+    // The leaf's button handler comes before the ancestor's div, which stops the click: once each, and nothing above hears the original or the replay.
+    expect(win.__log).toEqual(["leaf", "wrap"]);
+    expect(reached).toBe(0);
+  });
+
+  it("the same for a stop at the root of a shadow tree, which the original never got past", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(wrapShadow() + `<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    const leaf = page.doc.querySelector("ek-wrap-shadow")!.shadowRoot!.querySelector("ek-leaf")!;
+    await until(() => !page.registry.has(leaf) && !!win.__loaded?.includes("ek-leaf"), "the leaf woke on load");
+    await wait(50);
+    // Not composed: the window never hears it, and the bootstrap's listener on the root stops it.
+    leaf.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await until(() => (win.__log?.length ?? 0) >= 2, "both ran");
+    await wait(150);
+    expect(win.__log).toEqual(["leaf", "wrap"]);
+  });
+
+  it("a handler that was not set when the event was heard runs when the replay reaches it", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(wrapOverAwake() + `<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number>; __state?: { deaf: boolean } };
+    const leaf = page.doc.querySelector("ek-leaf")!;
+    await until(() => !page.registry.has(leaf) && !!win.__loaded?.includes("ek-leaf"), "the leaf woke on load");
+    win.__delay = { "ek-wrap": 200 };
+    win.__state!.deaf = true;
+    await wait(50);
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await wait(50);
+    win.__state!.deaf = false;
+    await until(() => (win.__log?.length ?? 0) >= 2, "both ran");
+    expect(win.__log).toEqual(["leaf", "wrap"]);
+  });
+
+  it("the calls of one event go by phase across hosts: a capture stop of one keeps the bubble listener of another from running (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(ordA() + stopper_());
+    await page.close();
+    const win = page.win as Page;
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "the capture listener ran");
+    await wait(200);
+    expect(win.__log).toEqual(["capture stop"]);
+  });
+
+  it("an event a woken handler dispatches again is not called for a second time for a host that was slow to wake (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(`<div id="t"></div>` + redispatching() + ordB());
+    await page.close();
+    const win = page.win as Page & { __delay?: Record<string, number> };
+    win.__delay = { "ek-ord-b": 150 };
+    page.doc.body.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 1, "b ran");
+    await wait(300);
+    expect(win.__log).toEqual(["bundefined"]);
+  });
+
+  it("an awake host's capture listener of the document, which a sleeping .stop at the window kept the event from, is called before the elements' (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(
+      stopper() + capclick().replace("<ek-capclick>", '<ek-capclick wake="load">') + `<script type="module" src="${entry}"></script>`,
+    );
+    await page.close();
+    const win = page.win as Page;
+    const awakened = page.doc.querySelector("ek-capclick")!;
+    await until(() => !page.registry.has(awakened) && !!win.__loaded?.includes("ek-capclick"), "the host woke on load");
+    await wait(50);
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__log?.length ?? 0) >= 2, "both ran");
+    await wait(100);
+    expect(win.__log).toEqual(["cap click", "stop"]);
+  });
+
+  it("a stop an awake handler made itself ends the dispatch again where it ended the original, so the listeners above it do not run (SSR-26)", async () => {
+    const page = await parsing({ entry, events: EVENTS_OF_BUILD });
+    await page.write(plainWrapOverStopLeaf() + `<script type="module" src="${entry}"></script>`);
+    await page.close();
+    const win = page.win as Page;
+    const leaf = page.doc.querySelector("ek-stopleaf")!;
+    await until(() => !page.registry.has(leaf) && !!win.__loaded?.includes("ek-stopleaf"), "the leaf woke on load");
+    await wait(50);
+    page.doc.querySelector("button")!.dispatchEvent(click());
+    await until(() => (win.__loaded ?? []).includes("ek-plainwrap"), "the ancestor woke");
+    await wait(150);
+    expect(win.__log).toEqual(["leaf"]);
   });
 });

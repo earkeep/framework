@@ -19,9 +19,15 @@ import { isServerRender, PendingTaskEvent } from "./server_render.ts";
 import { DEV, HOT, SERVER_RENDER } from "./flags.ts";
 import { partRoots } from "./server_protocol.ts";
 import {
-  REPLAY,
+  globalHosts,
   globalListeners,
+  heard,
+  holds,
   isMade,
+  noteRun,
+  noteStop,
+  stoppedAt,
+  replayOf,
   type GlobalListener,
   resumeAwake,
   resumeContainer,
@@ -523,8 +529,6 @@ class AttrPart implements Observer {
   private routed = false;
   /** Takes the part out of its host's list of global listeners (what a wake of a resumed page calls directly). */
   private announced: (() => void) | null = null;
-  /** When the handler was first set: an event that was dispatched before it was not heard by it, and a replay is for the listeners that were not there. */
-  private attached = 0;
   /** Number of values: one, or one per gap in an interpolated attribute. */
   readonly count: number;
   readonly el: Element;
@@ -655,7 +659,6 @@ class AttrPart implements Observer {
       }
       case "event":
         this.handler = value;
-        if (value && !this.attached) this.attached = performance.now();
         if (this.options.delegate && DELEGATED.has(this.key) && !this.ownListener) {
           if (!this.listener && value) {
             this.listener = dispatchDelegated;
@@ -731,9 +734,10 @@ class AttrPart implements Observer {
       where: on === "window" ? "window" : "document",
       type,
       capture: !!this.listenerOptions?.capture,
+      part: this,
       call: (e) => {
         try {
-          this.handle(e);
+          this.handle(e, true);
         } finally {
           flushNow();
         }
@@ -741,28 +745,42 @@ class AttrPart implements Observer {
     };
     const list = globalListeners.get(host) ?? new Set();
     globalListeners.set(host, list.add(listener));
-    this.announced = () => void list.delete(listener);
+    globalHosts.add(host);
+    this.announced = () => {
+      list.delete(listener);
+      if (!list.size) globalHosts.delete(host);
+    };
   }
 
-  /** Call the event handler: a function (with the host as `this`) or an object with handleEvent(). */
-  handle(e: Event) {
+  /** Call the event handler: a function (with the host as `this`) or an object with handleEvent(). `called` is a wake calling a global listener it
+   * woke the host for, directly. */
+  handle(e: Event, called = false) {
     const h = this.handler as ((e: Event) => void) | { handleEvent(e: Event): void } | null;
     // A handler that went null leaves the listener inert: the modifiers do nothing either.
     if (!h) return;
-    // A replay for the element handlers of the hosts a wake woke, marked with when the original was dispatched: a listener of the document or the
-    // window heard the original, or is called directly, and an element's that was there then heard it too.
-    const original = (e as { [REPLAY]?: number })[REPLAY];
-    if (original !== undefined && (this.kind === "global" || this.attached < original)) {
+    // A replay for the element handlers of the hosts a wake woke: the listeners of the document or the window are called directly, and an element's that
+    // the original reached ran for it (the record `noteRun` keeps), not any other, whatever kept the original from them.
+    const original = replayOf(e);
+    if (original && (this.kind === "global" || heard(this, original))) {
       // Its handler heard the original, but the stop of its modifier is the dispatch again's too, which is not to reach what the original did not.
       if (this.kind !== "global" && this.mods.includes("stop") && !(this.mods.includes("self") && e.target !== e.currentTarget))
         e.stopPropagation();
+      // A stop the handler made itself (or an earlier one's) ended the original there: it ends the dispatch again too.
+      if (this.kind !== "global" && stoppedAt(this, original)) e.stopPropagation();
       return;
     }
+    // A global listener the event reaches while a wake has yet to call the listeners of an event heard before it waits for that wake's turn.
+    if (this.kind === "global" && !called && !original && holds(this.options.host as object, e)) return;
+    noteRun(this, original ?? e);
     if (this.mods.includes("self") && e.target !== e.currentTarget) return;
     if (this.mods.includes("prevent")) e.preventDefault();
     if (this.mods.includes("stop")) e.stopPropagation();
-    if (typeof h === "function") h.call(this.options.host, e);
-    else h.handleEvent(e);
+    try {
+      if (typeof h === "function") h.call(this.options.host, e);
+      else h.handleEvent(e);
+    } finally {
+      noteStop(this, original ?? e);
+    }
   }
 
   /** Take values[offset..offset+count), some of them thunks, and keep them up to date. */

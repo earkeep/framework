@@ -8,7 +8,7 @@ import { reactive } from "../../../src/reactivity.ts";
 
 type Page = typeof globalThis & { __log: string[]; __state: typeof state };
 
-const state = reactive({ files: ["notes.md", "todo.md"] });
+const state = reactive({ files: ["notes.md", "todo.md"], deaf: false });
 (globalThis as Page).__state = state;
 const log = (what: string) => ((globalThis as Page).__log ??= []).push(what);
 /** Logs what a listener of the document got, and keeps the event itself for the test to compare. */
@@ -267,7 +267,29 @@ const elements: Record<string, () => CustomElementConstructor> = {
   "ek-leaf": () =>
     class extends UIElement {
       render() {
-        return html`<button @click=${() => log("leaf")}>Leaf</button>`;
+        return html`<button @click=${state.deaf ? null : () => log("leaf")}>Leaf</button>`;
+      }
+    },
+  "ek-stopleaf": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @click=${() => log("leafdiv")}><button @click=${(e: Event) => {
+          e.stopPropagation();
+          log("leaf");
+        }}>Leaf</button></div>`;
+      }
+    },
+  "ek-plainwrap": () =>
+    class extends UIElement {
+      render() {
+        return html`<div @click=${() => log("plain")}><ek-stopleaf></ek-stopleaf></div>`;
+      }
+    },
+  "ek-wrap-shadow": () =>
+    class extends UIElement {
+      static shadow = true;
+      render() {
+        return html`<div @click.stop=${() => log("wrap")}><ek-leaf></ek-leaf></div>`;
       }
     },
   // A handler that dispatches the very event it was given at another node.

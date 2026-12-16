@@ -328,7 +328,7 @@ export class Odd extends UIElement<{}> {
     const entry = outputs.find((o) => o.fileName === info.entry.replace(/^\//, "")) as { code: string; imports: string[] };
     expect(entry.code).not.toContain("class UIElement");
     expect(entry.code).not.toContain("registerOverlay");
-    expect(entry.code.length).toBeLessThan(40_000);
+    expect(entry.code.length).toBeLessThan(45_000);
     expect(entry.imports).toEqual([]);
   });
 

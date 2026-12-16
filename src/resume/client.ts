@@ -28,21 +28,63 @@ export interface HostRecord extends HostScript {
 
 /** A `@document:` or `@window:` listener a host's template has attached: what a wake calls directly for an event that reached the document or the
  * window while the host slept (SSR-26). `call` is the listener as the part runs it (the handler, the modifiers that decide at the call, the render
- * that follows). */
+ * that follows); `part` is what the record of what ran (`heard`) knows it by. */
 export interface GlobalListener {
   where: "document" | "window";
   type: string;
   capture: boolean;
+  part: object;
   call(event: Event): void;
 }
 
 /** The global listeners each host has attached now, in the order they were attached. */
 export const globalListeners = new WeakMap<object, Set<GlobalListener>>();
 
-/** Marks an event the runtime dispatched again at its target for the element handlers of the hosts it woke, with the time the bootstrap heard the
- * original (the clock of `performance.now()`): the global listeners of the page leave it be, since the original reached the awake ones and the woken
- * ones are called directly, and so do the listeners of an element that were attached before that time, which heard the original. */
+/** The hosts that have a global listener now (`globalListeners` cannot be walked): a stop of the bootstrap's at the window's capture kept the event from the
+ * awake ones too, and the wake calls them. */
+export const globalHosts = new Set<object>();
+
+/** Marks an event the runtime dispatched again at its target for the element handlers of the hosts it woke: its value is the original event. The global
+ * listeners of the page leave it be (the original reached the awake ones and the woken ones are called directly), and so do the listeners of an element
+ * that ran for the original (`heard`). */
 export const REPLAY = Symbol.for("earkeep.replay");
+
+/** The event a dispatch again stands for, or undefined for an event that is no replay. */
+export const replayOf = (event: Event): Event | undefined => (event as { [REPLAY]?: Event })[REPLAY];
+
+/** What ran for each event: the listeners (parts) whose handler the event reached, so that a replay leaves exactly those be, whatever the reason the
+ * original did not reach the others (a stop of the bootstrap's at the window, a handler that was not set yet, a listener that was not there). */
+const ran = new WeakMap<Event, Set<object>>();
+
+/** Records that `listener` has been reached by `event` (the original, for a replay's). Does nothing on a page that does not resume. */
+export function noteRun(listener: object, event: Event): void {
+  if (!config) return;
+  const seen = ran.get(event) ?? ran.set(event, new Set()).get(event)!;
+  seen.add(listener);
+}
+
+/** What stopped the event once it had run: the listeners (parts) after whose handler the original was stopped, which a replay stops at again. */
+const stops = new WeakMap<Event, Set<object>>();
+
+/** Records that the event was stopped when `listener`'s handler returned. */
+export function noteStop(listener: object, event: Event): void {
+  if (!config || !event.cancelBubble) return;
+  (stops.get(event) ?? stops.set(event, new Set()).get(event)!).add(listener);
+}
+
+/** Whether the original was stopped after `listener`'s handler ran. */
+export const stoppedAt = (listener: object, event: Event): boolean => stops.get(event)?.has(listener) ?? false;
+
+/** Whether `listener` was reached by `event`. */
+export const heard = (listener: object, event: Event): boolean => ran.get(event)?.has(listener) ?? false;
+
+/** Set by the runtime: whether a global listener of `host` that an event reaches now has to wait for an event heard before it, which a wake has yet to call
+ * (the listener is then called by that wake's turn, after the earlier one). */
+let holder: ((host: object, event: Event) => boolean) | null = null;
+export function onHold(hold: (host: object, event: Event) => boolean): void {
+  holder = hold;
+}
+export const holds = (host: object, event: Event): boolean => !!holder?.(host, event);
 
 /** What runs when a host with a closed shadow root has taken over its drawing: the hosts inside the root, which no bootstrap saw, are read and woken. */
 let adopted: ((root: ShadowRoot) => void) | null = null;
