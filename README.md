@@ -2,7 +2,7 @@
 
 A small TypeScript frontend framework built on MVVM. Views are web components, ViewModels are interfaces, state is observable plain classes, and dependency injection is checked and wired at build time by a Vite plugin.
 
-Documentation: **[framework.earkeep.com](https://framework.earkeep.com)** (the same pages are in [`docs/`](./docs/index.html)).
+Website: **[framework.earkeep.com](https://framework.earkeep.com)**, with the documentation at [framework.earkeep.com/docs](https://framework.earkeep.com/docs/) (the same pages are in [`docs/`](./docs/index.html)).
 
 ## What it is
 
@@ -27,7 +27,7 @@ npm run dev           # the test app, with its gallery at /__gallery
 
 [`docs/spec.html`](./docs/spec.html) lists every rule by ID, and each rule has its test. Agent skills for writing code on the framework are in [`skills/`](./skills/), starting with `earkeep-framework`.
 
-The docs site deploys with `npm run docs:deploy` (Cloudflare's `cf` CLI, signed in to the account that holds it).
+The website is the landing page in [`site/`](./site/) with the docs under `/docs/`: `npm run site:build` assembles it into `dist-site/`, and `npm run site:deploy` deploys it with Cloudflare's `cf` CLI, signed in to the account that holds it.
 
 ## Where development happens
 

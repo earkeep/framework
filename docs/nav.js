@@ -50,7 +50,9 @@
   })();
   document.documentElement.dataset.syntax = stored === "jsx" ? "jsx" : "ts";
 
-  const here = location.pathname.split("/").pop() || "index.html";
+  // The page's file name, also at the extensionless address the site redirects each page to (/docs/tooling).
+  const last = location.pathname.split("/").pop() || "index.html";
+  const here = last.includes(".") ? last : `${last}.html`;
 
   // Links into the old one-page docs (index.html#lazy-elements) land on the page that now holds the section.
   if (here === "index.html" && location.hash) {
@@ -184,6 +186,11 @@
       links.append(toc);
     }
   }
+  // The project's pages, outside the docs and so outside the pager. On the site the docs sit under the landing
+  // page; opened from disk there is no page above them.
+  links.append(el("div", { class: "group" }, "Project"));
+  if (location.protocol.startsWith("http")) links.append(el("a", { href: "../" }, "Home"));
+  links.append(el("a", { href: "https://github.com/earkeep/framework" }, "GitHub"));
   nav.append(links);
 
   const at = pages.findIndex(([href]) => href === here);

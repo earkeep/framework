@@ -39,7 +39,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json && tsc --noEmit -p test/ssr/tsconfig.json",
     "dev": "vite test/app",
     "test:runtimes": "vitest run --project ssr-runtimes",
-    "docs:deploy": "npx cf@1 deploy docs"
+    "site:build": "node site/build.js",
+    "site:deploy": "node site/build.js && npx cf@1 deploy dist-site"
   },
   "dependencies": {
     "parse5": "^8.1.0",

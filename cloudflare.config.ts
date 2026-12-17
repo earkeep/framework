@@ -1,5 +1,5 @@
-// The docs site: docs/ served as static assets by an assets-only Worker
-// (npm run docs:deploy, which runs `cf deploy docs`). The account comes from
+// The site: the landing page and the docs (site/build.js assembles them) served by an assets-only Worker
+// (npm run site:deploy, which runs `cf deploy dist-site`). The account comes from
 // `cf` sign-in, and the custom domain is attached to the Worker once, in
 // Cloudflare, not here. A plain object rather than `defineConfig` from
 // cf/config, so the framework needs no `cf` dependency to deploy its docs.

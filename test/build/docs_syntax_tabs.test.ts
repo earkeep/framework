@@ -8,8 +8,8 @@ const docs = fileURLToPath(new URL("../../docs/", import.meta.url));
 const script = readFileSync(docs + "nav.js", "utf8");
 const pages = readdirSync(docs).filter((f) => f.endsWith(".html") && f !== "spec.html");
 
-function open(page: string, stored?: string) {
-  const window = new Window({ url: `http://docs.test/${page}` });
+function open(page: string, stored?: string, url = `http://docs.test/${page}`) {
+  const window = new Window({ url });
   if (stored) window.localStorage.setItem("earkeep-syntax", stored);
   window.document.write(readFileSync(docs + page, "utf8").replace(/<script[^>]*>[\s\S]*?<\/script>/g, ""));
   window.eval(script);
@@ -48,6 +48,18 @@ describe("the docs' syntax tabs", () => {
     const next = open("views.html", first.localStorage.getItem("earkeep-syntax") ?? undefined);
     expect(next.document.documentElement.dataset.syntax).toBe("jsx");
     expect(next.document.querySelector("[role=tab][data-syntax=jsx]")?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("knows the page at the extensionless address the site serves it at", () => {
+    // framework.earkeep.com redirects /docs/tooling.html to /docs/tooling, and /docs/ is the introduction.
+    for (const [page, url] of [
+      ["tooling.html", "http://docs.test/docs/tooling"],
+      ["index.html", "http://docs.test/docs/"],
+    ]) {
+      const { document } = open(page, undefined, url);
+      expect(document.querySelector("nav [aria-current=page]")?.getAttribute("href"), url).toBe(page);
+      expect(document.querySelector("main .pager"), url).not.toBeNull();
+    }
   });
 
   it("moves between the tabs with the arrow keys, and each tab labels its panel", () => {

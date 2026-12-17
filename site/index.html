@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earkeep framework: MVVM web components with compile-time DI</title>
+<meta name="description" content="A small TypeScript frontend framework built on MVVM. Views are web components, ViewModels are interfaces, state is observable plain classes, and dependency injection is checked at build time.">
+<meta property="og:title" content="Earkeep framework">
+<meta property="og:description" content="MVVM web components for TypeScript, with dependency injection checked at build time.">
+<meta property="og:url" content="https://framework.earkeep.com/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="./"><span class="glyph" aria-hidden="true">&lt;/&gt;</span>Earkeep framework</a>
+  <nav aria-label="Main">
+    <a href="docs/">Docs</a>
+    <a href="docs/reference.html">API</a>
+    <a class="gh" href="https://github.com/earkeep/framework"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero">
+  <p class="eyebrow">TypeScript · Web Components · Vite</p>
+  <h1>Views that know only an&nbsp;interface.</h1>
+  <p class="lead">A small frontend framework built on MVVM. Views are web components, ViewModels are interfaces, state is plain classes made observable at build time, and dependency injection is checked and wired by a Vite plugin before your app ever runs.</p>
+  <div class="ctas">
+    <a class="btn primary" href="docs/first_element.html">Get started</a>
+    <a class="btn" href="docs/">Read the docs</a>
+    <a class="btn ghost" href="https://github.com/earkeep/framework">View on GitHub</a>
+  </div>
+  <p class="setup"><code>plugins: [earkeep()]</code> in <code>vite.config.ts</code>. Nothing is registered by hand.</p>
+</section>
+
+<section class="code-pair" aria-label="Example">
+  <figure class="code">
+    <figcaption><span class="file">todo_list.ts</span><span class="what">What the view needs</span></figcaption>
+<pre><code><span class="k">export interface</span> <span class="t">TodoListViewModel</span> {
+  <span class="k">readonly</span> items: <span class="k">readonly</span> <span class="t">Todo</span>[];
+  <span class="k">readonly</span> remaining: <span class="t">number</span>;
+  draft: <span class="t">string</span>;  <span class="c">// the input binds to it</span>
+  add(): <span class="t">void</span>;
+}</code></pre>
+  </figure>
+  <figure class="code">
+    <figcaption><span class="file">todo_list.ts</span><span class="what">How it draws</span></figcaption>
+<pre><code><span class="k">@container</span>&lt;[], [<span class="t">TodoListViewModel</span>]&gt;()
+<span class="k">export class</span> <span class="t">TodoList</span> <span class="k">extends</span> <span class="t">ViewElement</span>&lt;<span class="t">TodoListViewModel</span>&gt; {
+  render(vm: <span class="t">TodoListViewModel</span>) {
+    <span class="k">return</span> html<span class="s">`
+      &lt;input bind=</span>${vm.draft}<span class="s">&gt;
+      &lt;button @click=</span>${vm.add}<span class="s">&gt;Add&lt;/button&gt;
+      &lt;ul&gt;</span>${repeat(vm.items, (t) =&gt; t.id, (t) =&gt;
+        html<span class="s">`&lt;li&gt;</span>${t.title}<span class="s">&lt;/li&gt;`</span>)}<span class="s">&lt;/ul&gt;
+      &lt;p&gt;</span>${vm.remaining}<span class="s"> left&lt;/p&gt;
+    `</span>;
+  }
+}</code></pre>
+  </figure>
+  <p class="code-note">The view never builds its ViewModel. It asks the DOM above it, and the container the plugin generated answers. In the gallery and in tests, a plain object takes its place.</p>
+</section>
+
+<section class="features" aria-labelledby="why">
+  <h2 id="why">Built for apps that grow</h2>
+  <div class="grid">
+    <div class="feature"><h3>Compile-time DI</h3><p>The plugin reads your types, checks what every view takes from above and writes the wiring, as Dagger or Wire do. A missing provider is a build error, not a blank screen.</p></div>
+    <div class="feature"><h3>Two kinds of component</h3><p>View elements render a ViewModel and their props. UI elements render only their props, like a native control. Both are real custom elements.</p></div>
+    <div class="feature"><h3>Observable state, no base class</h3><p>Models and ViewModels are plain classes. A change updates exactly the bindings that read it, and nothing else on the page.</p></div>
+    <div class="feature"><h3>A gallery for free</h3><p>Stories are mocked ViewModels. Every component in every state on one canvas, served by the same dev server.</p></div>
+    <div class="feature"><h3>Server rendering anywhere</h3><p>Render pages in process in Node, Bun or Cloudflare Workers, hand state to the browser and hydrate, or resume without hydrating.</p></div>
+    <div class="feature"><h3>Agent friendly</h3><p>Every rule has an ID and nearly every one its test, skills for coding agents ship with the package, and comments left in the gallery are files an agent can resolve.</p></div>
+  </div>
+</section>
+
+<section class="perf" aria-labelledby="fast">
+  <div class="perf-text">
+    <h2 id="fast">Close to hand-written DOM code</h2>
+    <p>On the duration benchmarks of js-framework-benchmark, run on one machine with the same keyed table app in each framework, Earkeep comes within 4% of Solid and 9% of hand-written DOM code.</p>
+    <p class="fine">Slowdown against hand-written DOM code (1.0×, where the bars start), geometric mean of nine benchmarks; lower is faster. Chrome on an Apple laptop, 2026-12-15. <a href="docs/tooling.html#performance">Every benchmark and how it was run</a>.</p>
+  </div>
+  <figure class="bars" aria-label="Slowdown against hand-written DOM code, lower is faster">
+    <div class="bar" title="Solid 1.9: 1.05× hand-written DOM code"><span class="name">Solid 1.9</span><span class="track"><span class="fill" style="--v: 1.05"></span></span><span class="val">1.05×</span></div>
+    <div class="bar me" title="Earkeep: 1.09× hand-written DOM code"><span class="name">Earkeep</span><span class="track"><span class="fill" style="--v: 1.09"></span></span><span class="val">1.09×</span></div>
+    <div class="bar" title="Vue 3.5: 1.15× hand-written DOM code"><span class="name">Vue 3.5</span><span class="track"><span class="fill" style="--v: 1.15"></span></span><span class="val">1.15×</span></div>
+    <div class="bar" title="Svelte 5: 1.19× hand-written DOM code"><span class="name">Svelte 5</span><span class="track"><span class="fill" style="--v: 1.19"></span></span><span class="val">1.19×</span></div>
+    <div class="bar" title="React 19: 1.65× hand-written DOM code"><span class="name">React 19</span><span class="track"><span class="fill" style="--v: 1.65"></span></span><span class="val">1.65×</span></div>
+    <div class="bar" title="Lit 3.3: 1.82× hand-written DOM code"><span class="name">Lit 3.3</span><span class="track"><span class="fill" style="--v: 1.82"></span></span><span class="val">1.82×</span></div>
+  </figure>
+</section>
+
+<section class="closing">
+  <h2>Start with one element</h2>
+  <p>The docs build one small todo app chapter by chapter, from a single UI element to server rendering.</p>
+  <div class="ctas">
+    <a class="btn primary" href="docs/first_element.html">Your first element</a>
+    <a class="btn" href="docs/spec.html">Browse the spec</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>MIT licensed · <a href="https://github.com/earkeep/framework">GitHub</a> · <a href="docs/">Docs</a></p>
+  <p>Built for <a href="https://earkeep.com">Earkeep</a>, the ambient meeting transcriber, whose apps run on it.</p>
+</footer>
+
+</body>
+</html>
