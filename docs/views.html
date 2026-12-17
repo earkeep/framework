@@ -278,11 +278,11 @@ document.body.append(document.createElement("x-todo-app"));</code></pre>
 
 <details class="impl">
   <summary>Under the hood: what a view element connecting does</summary>
-  <p>For a view, <code>__ekComponent</code> records its ViewModel's <b>token</b> next to the tag: a string naming the interface by package, file and name, so it is the same in every build.</p>
+  <p>For a view, <code>__ekComponent</code> records its ViewModel's <b>token</b> next to the tag: a string naming the interface by the name of the package it is in, its place in the package (without a leading <code>src/</code>) and its name, so it is the same in every build. Here the package is called <code>todo-app</code>.</p>
 <pre><code>TodoList = __ekComponent(TodoList, {
   "kind": "view",
   "tag": "x-todo-list",
-  "token": "@earkeep/framework/test/app/src/todos/todo_list#TodoListViewModel",
+  "token": "todo-app/todos/todo_list#TodoListViewModel",
   "props": {}
 });</code></pre>
   <p>Connecting, simplified:</p>

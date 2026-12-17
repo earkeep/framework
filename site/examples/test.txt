@@ -1,5 +1,5 @@
 import { mount, fake, testServices } from "@earkeep/framework/testing";
-import * as app from "./todo_app.services";
+import * as app from "../todo_app.services";
 
 // A ViewModel is a plain class: no framework, no DOM
 const todos = new TodoModel(fakeApi);

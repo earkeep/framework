@@ -582,6 +582,7 @@ details.impl ol {
     padding: 16px 16px 40px;
     overscroll-behavior: contain;
   }
+  html[data-menu="open"],
   html[data-menu="open"] body {
     overflow: hidden;
   }

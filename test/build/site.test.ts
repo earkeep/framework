@@ -1,6 +1,9 @@
 /** The landing page: its examples are highlighted at build time, its header matches the docs', and its agent prompt is complete. */
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error a plain script with no types
 import { highlight } from "../../site/highlight.js";
@@ -48,11 +51,44 @@ describe("the landing page", () => {
     for (const part of [
       "npm install @earkeep/framework",
       "node_modules/@earkeep/framework/skills/",
+      "ln -s ../../node_modules/@earkeep/framework/skills/",
       "npx earkeep skill",
       "earkeep()",
       "npx vite",
     ]) {
       expect(prompt, part).toContain(part);
+    }
+  });
+});
+
+describe("the earkeep-framework skill's docs_path.sh", () => {
+  const pkg = fileURLToPath(new URL("../../", import.meta.url));
+  const script = "skills/earkeep-framework/scripts/docs_path.sh";
+
+  it("finds the docs from inside the package, and from a copy of the skill in a project", () => {
+    expect(execFileSync("sh", [pkg + script], { encoding: "utf8" }).trim()).toBe(realpathSync(pkg + "docs"));
+
+    const project = mkdtempSync(join(tmpdir(), "ek-skill-"));
+    try {
+      mkdirSync(join(project, "node_modules/@earkeep"), { recursive: true });
+      symlinkSync(pkg, join(project, "node_modules/@earkeep/framework"));
+      // A copy two folders below a project that has docs of its own: three folders up is the project's docs, not ours.
+      cpSync(pkg + "skills/earkeep-framework", join(project, "skills/earkeep-framework"), { recursive: true });
+      mkdirSync(join(project, "docs"));
+      const run = (cwd: string) =>
+        execFileSync("sh", [join(project, "skills/earkeep-framework/scripts/docs_path.sh")], { cwd, encoding: "utf8" }).trim();
+      expect(run(project)).toBe(realpathSync(pkg + "docs"));
+      expect(run(tmpdir())).toBe(realpathSync(pkg + "docs"));
+      // A symlink into the package reads the package's own docs.
+      mkdirSync(join(project, ".claude/skills"), { recursive: true });
+      symlinkSync("../../node_modules/@earkeep/framework/skills/earkeep-framework", join(project, ".claude/skills/earkeep-framework"));
+      const linked = execFileSync("sh", [join(project, ".claude/skills/earkeep-framework/scripts/docs_path.sh")], {
+        cwd: project,
+        encoding: "utf8",
+      });
+      expect(linked.trim()).toBe(realpathSync(pkg + "docs"));
+    } finally {
+      rmSync(project, { recursive: true, force: true });
     }
   });
 });
