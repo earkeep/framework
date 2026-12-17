@@ -1,3 +1,5 @@
+<p align="center"><img src="https://framework.earkeep.com/icon-512.png" width="96" height="96" alt=""></p>
+
 # Earkeep framework
 
 A small TypeScript frontend framework built on MVVM. Views are web components, ViewModels are interfaces, state is observable plain classes, and dependency injection is checked and wired at build time by a Vite plugin.
