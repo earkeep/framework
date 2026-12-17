@@ -2,7 +2,7 @@
  * under node_modules), so every entry the published manifest names must exist and the commands must start. */
 import { describe, it, expect, beforeAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishedExports } from "../../scripts/build.ts";
@@ -48,6 +48,16 @@ describe("the published package", () => {
       /^\/\/\/ <reference path="\.\/virtual\.d\.ts" preserve="true" \/>/,
     );
     expect(manifest.files).toEqual(expect.arrayContaining(["dist", "bin/chrome_server.js", "docs", "skills"]));
+  });
+
+  it("ships every stylesheet and script its docs pages load", () => {
+    const shipped = (name: string) => existsSync(join(root, "docs", name)) && !/\.(ts|json)$/.test(name);
+    for (const page of readdirSync(join(root, "docs")).filter((f) => f.endsWith(".html"))) {
+      const html = readFileSync(join(root, "docs", page), "utf8");
+      for (const [, name] of html.matchAll(/<(?:link[^>]*href|script[^>]*src)="([^"#:?]+)"/g))
+        expect(shipped(name!), `${page}: ${name}`).toBe(true);
+    }
+    expect(manifest.files).toEqual(expect.arrayContaining(["!docs/*.ts", "!docs/*.json"]));
   });
 
   it("starts both commands from the build", () => {
