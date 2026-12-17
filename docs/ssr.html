@@ -245,7 +245,7 @@ const renderer = createRenderer({ build });</code></pre>
   <li class="rule" id="SSR-16"><a class="id" href="#SSR-16">SSR-16</a>Props and the element's own accessors (a select's <code>.options</code>, then <code>.value</code>) set before the upgrade are set again through the class after it, in the order they were set, before it first renders (<a href="first_element.html#EL-3">EL-3</a>).</li>
   <li class="rule" id="SSR-17"><a class="id" href="#SSR-17">SSR-17</a>Code that creates an element by tag imports its module itself (<code>await import("./SettingsView")</code>), as with any custom element. A server render waits for the element modules it starts loading (<a href="#SSR-4">SSR-4</a>).</li>
 </ul>
-<p>The root's class is found from the element in <code>index.html</code>; an entry that appends the root itself names it with the plugin's <code>root</code> option, so the root and its services load with the entry and the page preloads them.</p>
+<p>The root is the first view <code>index.html</code> names (a page of UI elements alone has its first one); an entry that appends the root itself names it with the plugin's <code>root</code> option. The root and its services load with the entry and the page preloads them; the other elements <code>index.html</code> names load with the entry too.</p>
 
 <details class="impl">
   <summary>Under the hood: what a lazy template carries</summary>

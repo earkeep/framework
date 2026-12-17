@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { existsSync, readFileSync, globSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { filePath } from "./paths.ts";
@@ -578,6 +579,7 @@ class Analyzer {
       recipes,
       root,
       pageElements: this.pageElements,
+      topLevel: this.topLevel,
       stories,
       errors: this.errors,
       warnings: this.warnings,
@@ -868,40 +870,45 @@ class Analyzer {
 
   /** The other elements index.html names beside the root, found with it. */
   private pageElements: ComponentInfo[] = [];
+  /** The root, then the other views and elements in index.html that are in no other custom element. */
+  private topLevel: ComponentInfo[] = [];
 
+  /** The root: the plugin's `root` option, else the first view index.html names (a page of UI elements alone has its first
+   * one, which needs no declaration). Every other element index.html names is in `pageElements`; each view among them
+   * declares what it provides, like the root. */
   private rootComponent(components: ComponentInfo[]): ComponentInfo | null {
     this.pageElements = [];
-    const named = this.project.config.root;
-    if (named) {
-      const component = components.find((c) => c.cls.name === named);
-      if (!component) this.errors.push(`The root view ${named} (the plugin's root option) is not a view of this project.`);
-      else if (component.kind === "view" && !component.declared) {
-        this.errors.push(
-          `${named} is the root view, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to it.`,
-        );
-      }
-      return component ?? null;
-    }
+    this.topLevel = [];
     const html = join(this.project.root, "index.html");
-    if (!existsSync(html)) return null;
-    const text = readFileSync(html, "utf8");
-    // Tags in comments, scripts and templates are not in the page.
-    const body = text
-      .slice(text.search(/<body[\s>]/i) >= 0 ? text.search(/<body[\s>]/i) : 0)
-      .replace(/<!--[\s\S]*?-->|<(script|template)\b[\s\S]*?<\/\1>/gi, "");
-    const found = [...new Set([...body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
-      .map((tag) => components.find((c) => c.tag === tag))
-      .filter((c): c is ComponentInfo => !!c);
-    // The first view is the root; a page of UI elements alone has its first one, which needs no declaration.
-    const component = found.find((c) => c.kind === "view") ?? found[0];
-    if (!component) return null;
-    if (component.kind === "view" && !component.declared) {
-      this.errors.push(
-        `<${component.tag}> is the root element in index.html, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${component.cls.name}.`,
-      );
+    const tags = existsSync(html) ? pageTags(readFileSync(html, "utf8")) : [];
+    const found = tags.map(({ tag }) => components.find((c) => c.tag === tag)).filter((c): c is ComponentInfo => !!c);
+    const top = new Set(tags.filter((t) => t.top).map((t) => t.tag));
+    const named = this.project.config.root;
+    let root: ComponentInfo | undefined;
+    if (named) {
+      root = components.find((c) => c.cls.name === named);
+      if (!root) {
+        this.errors.push(`The root view ${named} (the plugin's root option) is not a view of this project.`);
+        return null;
+      }
+    } else {
+      root = found.find((c) => c.kind === "view") ?? found[0];
+      if (!root) return null;
     }
-    this.pageElements = found.filter((c) => c !== component);
-    return component;
+    this.pageElements = found.filter((c) => c !== root);
+    // Beside the root, not inside it (or another element), a view has nothing above it to provide for it: it declares like the root.
+    this.topLevel = [root, ...this.pageElements.filter((c) => top.has(c.tag))];
+    for (const view of this.topLevel) {
+      if (view.kind !== "view" || view.declared) continue;
+      const which =
+        view === root
+          ? named
+            ? `${named} is the root view`
+            : `<${view.tag}> is the root element in index.html`
+          : `<${view.tag}> is in index.html`;
+      this.errors.push(`${which}, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${view.cls.name}.`);
+    }
+    return root;
   }
 
   // Build errors.
@@ -964,4 +971,39 @@ class Analyzer {
       e.endsWith("*") ? token.startsWith(e.slice(0, -1)) : e === token || e === display(token),
     );
   }
+}
+
+// What index.html puts in the page.
+
+type Node = DefaultTreeAdapterMap["node"];
+type Element = DefaultTreeAdapterMap["element"];
+type Template = DefaultTreeAdapterMap["element"] & { content: DefaultTreeAdapterMap["documentFragment"] };
+
+const HTML = "http://www.w3.org/1999/xhtml";
+
+/** The tag of every custom element in the page (a name with a dash, lowercased by the parser, in the HTML namespace: an
+ * element in an svg is never upgraded), once each, in document order. `top` tells that one of them is in no other custom
+ * element, which could answer for it: nothing above it provides anything. Comments, the text of scripts, styles and
+ * textareas, and attribute values are not elements. A `<template>` holds nothing the page shows, except a declarative
+ * shadow root (`shadowrootmode` open or closed), whose content is its host's own. */
+export function pageTags(html: string): { tag: string; top: boolean }[] {
+  const tags = new Map<string, boolean>();
+  const walk = (node: Node, inside: boolean) => {
+    let within = inside;
+    if ("tagName" in node) {
+      if (node.tagName.includes("-") && node.namespaceURI === HTML) {
+        tags.set(node.tagName, !!tags.get(node.tagName) || !inside);
+        within = true;
+      }
+      if (node.tagName === "template") {
+        const element = node as Element;
+        if (element.attrs.some((a) => a.name === "shadowrootmode" && /^(open|closed)$/i.test(a.value)))
+          walk((element as Template).content, inside);
+        return;
+      }
+    }
+    if ("childNodes" in node) node.childNodes.forEach((child) => walk(child, within));
+  };
+  walk(parse(html), false);
+  return [...tags].map(([tag, top]) => ({ tag, top }));
 }

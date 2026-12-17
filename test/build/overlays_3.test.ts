@@ -73,6 +73,38 @@ export class SiteHeader extends UIElement<{ label?: string }> { render() { retur
     expect(await fails(page, {})).toContain("is provided nowhere on the path, and is not one of the app's boundaries");
   });
 
+  it("loads what index.html names beside the root the root option names, and checks each view among them (DI-17)", async () => {
+    const header = `
+import { UIElement, html } from "@earkeep/framework";
+export class SiteHeader extends UIElement<{ label?: string }> { render() { return html\`<b></b>\`; } }`;
+    const named = {
+      "index.html": `<!doctype html><html><body><x-site-header></x-site-header></body></html>`,
+      "src/site_header.ts": header,
+    };
+    const { code } = await buildProject(named, { ...options, root: "AppView", serverRender: false });
+    expect(code).toContain("SiteHeader");
+    // Another view in the page is a top-level view like the root: its needs are the boundaries and nothing else, and it declares.
+    const pane = (decl: string) => `
+import { ViewElement, container, html } from "@earkeep/framework";
+export interface OtherPaneViewModel { readonly rows: number }
+${decl}
+export class OtherPane extends ViewElement<OtherPaneViewModel> { render(vm: OtherPaneViewModel) { return html\`<i>\${vm.rows}</i>\`; } }`;
+    const second = (decl: string) => ({
+      "index.html": `<!doctype html><html><body><x-app></x-app><x-other-pane></x-other-pane></body></html>`,
+      "src/other_pane.ts": pane(decl),
+    });
+    expect(await fails(second("@container<[], [OtherPaneViewModel]>()"), options)).toContain(
+      "OtherPaneViewModel (its view model) is provided nowhere on the path, and is not one of the app's boundaries",
+    );
+    expect(await fails(second(""), options)).toContain("<x-other-pane> is in index.html, so it must declare what it provides");
+    // Inside another element, one is provided for by it, as at run time: loaded, and not held to the boundaries.
+    const inside = {
+      ...second("@container<[], [OtherPaneViewModel]>()"),
+      "index.html": `<!doctype html><html><body><x-app><x-other-pane></x-other-pane></x-app></body></html>`,
+    };
+    expect(await fails(inside, options)).not.toContain("OtherPaneViewModel (its view model) is provided nowhere");
+  });
+
   it("loads every element index.html names, not only the root, and none named in a comment or a script (BLD-1)", async () => {
     const header = `
 import { UIElement, html } from "@earkeep/framework";
