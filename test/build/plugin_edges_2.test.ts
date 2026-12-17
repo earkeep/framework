@@ -144,6 +144,16 @@ export class HelloApp extends ViewElement<HelloAppViewModel> {
 });
 
 describe("under Vitest", () => {
+  it("loads the framework through Vite, so an installed copy's virtual imports resolve", async () => {
+    const { default: earkeep } = await import("../../src/vite/index.ts");
+    const plugin = earkeep() as unknown as {
+      config(c: object, env: { command: string }): { test: { server: { deps: { inline: string[] } }; setupFiles: string[] } };
+    };
+    const { test } = plugin.config({}, { command: "serve" });
+    expect(test.server.deps.inline).toEqual(["@earkeep/framework"]);
+    expect(test.setupFiles).toHaveLength(1);
+  });
+
   it("keys Vitest's transform cache by the project's wiring, the same while the wiring is", async () => {
     const { default: earkeep } = await import("../../src/vite/index.ts");
     const root = writeProject(base);

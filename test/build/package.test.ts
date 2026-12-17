@@ -1,0 +1,49 @@
+/** What npm ships: the build (scripts/build.ts) compiles src/ to dist/, which an installed copy runs (Node strips no types
+ * under node_modules), so every entry the published manifest names must exist and the commands must start. */
+import { describe, it, expect, beforeAll } from "vitest";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { publishedExports } from "../../scripts/build.ts";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+
+describe("the published package", () => {
+  beforeAll(() => {
+    execFileSync(process.execPath, ["scripts/build.ts"], { cwd: root, stdio: "pipe" });
+  }, 120_000);
+
+  it("has a JavaScript file and declarations for every export", () => {
+    const published = publishedExports(manifest.exports);
+    expect(Object.keys(published)).toEqual(Object.keys(manifest.exports));
+    for (const entry of Object.values(published)) {
+      expect(existsSync(join(root, entry.default)), entry.default).toBe(true);
+      expect(existsSync(join(root, entry.types)), entry.types).toBe(true);
+    }
+  });
+
+  it("imports no TypeScript file at run time", () => {
+    const vite = readFileSync(join(root, "dist/vite/index.js"), "utf8");
+    expect(vite).toContain("testing_setup${extname(import.meta.url)}");
+    expect(existsSync(join(root, "dist/testing_setup.js"))).toBe(true);
+    expect(readFileSync(join(root, "dist/cli.js"), "utf8")).toContain('import("./server/screenshot.js")');
+  });
+
+  it("ships the commands, the browser server and the ambient declarations", () => {
+    for (const name of ["earkeep.js", "earkeep_ssr.js"]) {
+      expect(readFileSync(join(root, "dist/bin", name), "utf8")).not.toContain("/src/");
+      expect(statSync(join(root, "dist/bin", name)).mode & 0o111).not.toBe(0);
+    }
+    expect(existsSync(join(root, "bin/chrome_server.js"))).toBe(true);
+    expect(existsSync(join(root, "dist/virtual.d.ts"))).toBe(true);
+    expect(manifest.files).toEqual(expect.arrayContaining(["dist", "bin/chrome_server.js", "docs", "skills"]));
+  });
+
+  it("starts both commands from the build", () => {
+    const run = (name: string) => execFileSync(process.execPath, [join(root, "dist/bin", name), "--help"], { encoding: "utf8" });
+    expect(run("earkeep.js")).toContain("earkeep screenshot");
+    expect(run("earkeep_ssr.js")).toContain("earkeep-ssr render");
+  });
+});

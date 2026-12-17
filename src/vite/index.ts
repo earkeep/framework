@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { dirname, relative, sep } from "node:path";
+import { dirname, extname, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolvedConfig } from "vite";
@@ -234,7 +234,12 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           "import.meta.env.EARKEEP_SERVER_RENDER": JSON.stringify(serverRender),
           "import.meta.env.EARKEEP_HOT": JSON.stringify(env.command === "serve"),
         },
-        test: { setupFiles: [fileURLToPath(new URL("../testing_setup.ts", import.meta.url))] },
+        test: {
+          setupFiles: [fileURLToPath(new URL(`../testing_setup${extname(import.meta.url)}`, import.meta.url))],
+          // The framework's testing modules import the plugin's virtual modules, which only Vite's own loader knows: an
+          // installed copy (under node_modules) is otherwise left to Node's.
+          server: { deps: { inline: ["@earkeep/framework"] } },
+        },
       } as Record<string, unknown>;
     },
 

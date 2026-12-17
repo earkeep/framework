@@ -1,7 +1,23 @@
 {
   "name": "@earkeep/framework",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A small TypeScript frontend framework built on MVVM, with compile-time dependency injection.",
+  "keywords": [
+    "typescript",
+    "web-components",
+    "custom-elements",
+    "mvvm",
+    "dependency-injection",
+    "vite",
+    "vite-plugin",
+    "ssr",
+    "server-side-rendering",
+    "hydration",
+    "reactivity",
+    "observable",
+    "frontend-framework"
+  ],
+  "author": "Jakub Kulhan <ahoj@jakubkulhan.cz>",
   "type": "module",
   "license": "MIT",
   "homepage": "https://framework.earkeep.com",
@@ -11,6 +27,12 @@
   },
   "bugs": {
     "url": "https://github.com/earkeep/framework/issues"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -32,6 +54,14 @@
     "./ssr/vite": "./src/ssr/vite.ts",
     "./resume": "./src/resume/runtime.ts"
   },
+  "files": [
+    "dist",
+    "bin/chrome_server.js",
+    "docs",
+    "!docs/*.ts",
+    "!docs/*.json",
+    "skills"
+  ],
   "scripts": {
     "test": "vitest run",
     "coverage": "vitest run --coverage",
@@ -40,7 +70,12 @@
     "dev": "vite test/app",
     "test:runtimes": "vitest run --project ssr-runtimes",
     "site:build": "node site/build.js",
-    "site:deploy": "node site/build.js && npx cf@1 deploy dist-site"
+    "site:deploy": "node site/build.js && npx cf@1 deploy dist-site",
+    "build": "node scripts/build.ts",
+    "prepack": "node scripts/build.ts prepack",
+    "postpack": "node scripts/build.ts postpack",
+    "release": "node scripts/build.ts release",
+    "prepublishOnly": "echo 'Publish with npm run release: a plain npm publish sends the registry a manifest without the dist/ paths.' && exit 1"
   },
   "dependencies": {
     "parse5": "^8.1.0",
