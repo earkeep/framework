@@ -1,0 +1,12 @@
+// The docs site, served as static assets from docs/ (npm run docs:deploy).
+// The account comes from `wrangler login` or CLOUDFLARE_ACCOUNT_ID, and the
+// custom domain is attached to the Worker once, in Cloudflare, not here.
+{
+  "name": "earkeep-framework-docs",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./docs",
+    "html_handling": "auto-trailing-slash",
+  },
+  "workers_dev": false,
+}

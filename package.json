@@ -3,7 +3,15 @@
   "version": "0.0.0",
   "description": "A small TypeScript frontend framework built on MVVM, with compile-time dependency injection.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "homepage": "https://framework.earkeep.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/earkeep/framework.git"
+  },
+  "bugs": {
+    "url": "https://github.com/earkeep/framework/issues"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./di": "./src/di.ts",
@@ -30,7 +38,8 @@
     "test:merge": "vitest run --merge-reports --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json && tsc --noEmit -p test/ssr/tsconfig.json",
     "dev": "vite test/app",
-    "test:runtimes": "vitest run --project ssr-runtimes"
+    "test:runtimes": "vitest run --project ssr-runtimes",
+    "docs:deploy": "npx wrangler@4 deploy"
   },
   "dependencies": {
     "parse5": "^8.1.0",
