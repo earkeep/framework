@@ -118,7 +118,7 @@
   const onSite = location.protocol.startsWith("http");
   const header = el("header", { class: "site-header" });
   header.innerHTML = `<div class="site-header-inner">
-    <a class="site-mark" href="${onSite ? "../" : "index.html"}"><span class="glyph" aria-hidden="true">&lt;/&gt;</span>Earkeep framework</a>
+    <a class="site-mark" href="${onSite ? "../" : "index.html"}"><img class="glyph" src="icon.svg" alt="" width="32" height="32">Earkeep framework</a>
     <nav class="site-nav" aria-label="Site">
       <a${here === "reference.html" ? "" : ' class="here"'} href="index.html">Docs</a>
       <a${here === "reference.html" ? ' class="here"' : ""} href="reference.html">API</a>

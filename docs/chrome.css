@@ -122,15 +122,8 @@ body {
   white-space: nowrap;
 }
 .site-mark .glyph {
-  display: inline-grid;
-  place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font: 700 13px var(--mono);
-  letter-spacing: 0;
 }
 .site-nav {
   display: flex;
@@ -174,7 +167,6 @@ body {
   .site-mark .glyph {
     width: 24px;
     height: 24px;
-    font-size: 11px;
   }
   .site-nav {
     gap: 0;
