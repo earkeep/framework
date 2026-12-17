@@ -79,14 +79,14 @@ export class Extra extends UIElement<{}> { render() { return html\`<i></i>\`; } 
       expect(code).toMatch(/import\("[^"]*internal[^"]*"\)\.then\(\(m\) => m\.__ekRegistry\(\{ components: \[\] \}\), /);
       expect(code).toMatch(/export \{[^}]*wake/);
       // A root the server did not draw is loaded.
-      expect(code).toContain(`document.querySelector("x-shop-app")`);
+      expect(code).toContain(`["x-shop-app"].forEach(wakeRoot)`);
     } finally {
       await server.close();
     }
   });
 
   it("BLD-20: an element's overlay modules load with it", () => {
-    const code = resumeModule("t", "i", [{ tag: "x-a", file: "/a.ts", services: ["/s.ts"] }], null);
+    const code = resumeModule("t", "i", [{ tag: "x-a", file: "/a.ts", services: ["/s.ts"] }], []);
     expect(code).toContain(`"x-a": () => Promise.all([import("/a.ts"), import("/s.ts").catch(() => {})]).then(([m]) => m),`);
     expect(code).not.toContain("document.querySelector");
   });
@@ -179,7 +179,7 @@ export class Odd extends UIElement<{}> {
     expect(resumeTables(els, [1], []).v).not.toBe(resumeTables(els, [2], []).v);
     // The wire format is part of what the id covers: a record of an older format is never read as the current one.
     expect(resumeTables(els, [1], []).v).toBe(fnv1a(JSON.stringify([WIRE_FORMAT, ["x-a", "x-b"], ["1"], []])));
-    const code = resumeModule("t", "i", els, null);
+    const code = resumeModule("t", "i", els, []);
     expect(code.match(/"x-b":/g)).toHaveLength(1);
     expect(code.indexOf('"x-a"')).toBeLessThan(code.indexOf('"x-b"'));
   });
@@ -402,24 +402,29 @@ export class Odd extends UIElement<{}> {
   });
 
   it("BLD-20: the root is loaded when its record is stale, and when a script that is not the last child is not its record", () => {
-    const code = resumeModule("t", "i", [{ tag: "x-app", file: "/a.ts", services: [] }], "x-app");
-    const run = (known: unknown, last: unknown) => {
+    const code = resumeModule("t", "i", [{ tag: "x-app", file: "/a.ts", services: [] }], ["x-app", "x-footer"]);
+    const run = (known: unknown, last: unknown, present = true) => {
       const loaded: string[] = [];
       const root = { lastElementChild: last };
       const globals = { [Symbol.for("earkeep.resume")]: { get: () => known } };
-      const body = code.slice(code.indexOf("const root ="), code.indexOf("export { wake }"));
-      new Function("document", "globalThis", "load", body)({ querySelector: () => root }, globals, (t: string) => loaded.push(t));
-      return loaded;
+      const body = code.slice(code.indexOf("const undrawn"), code.indexOf("export { wake }"));
+      new Function("document", "globalThis", "load", body)(
+        { querySelectorAll: () => (present ? [root, root] : []) },
+        globals,
+        (t: string) => loaded.push(t),
+      );
+      return [...new Set(loaded)];
     };
     const script = { localName: "script", getAttribute: () => "application/earkeep+json" };
-    expect(run(0, script)).toEqual(["x-app"]); // stale: drawn again by its own code
+    expect(run(0, script)).toEqual(["x-app", "x-footer"]); // stale: drawn again by its own code
     expect(run({ v: 1 }, null)).toEqual([]); // the bootstrap read it
     expect(run(undefined, script)).toEqual([]); // no bootstrap, its script is the last child
-    expect(run(undefined, { localName: "p", getAttribute: () => null })).toEqual(["x-app"]);
+    expect(run(undefined, { localName: "p", getAttribute: () => null })).toEqual(["x-app", "x-footer"]);
+    expect(run({ v: 1 }, null, false)).toEqual(["x-app", "x-footer"]); // not in the page: the app appends it
   });
 
   it("BLD-20: a core import that failed is tried again by the next wake", () => {
-    const code = resumeModule("t", "/core.ts", [{ tag: "x-app", file: "/a.ts", services: [] }], null);
+    const code = resumeModule("t", "/core.ts", [{ tag: "x-app", file: "/a.ts", services: [] }], []);
     expect(code).toMatch(/core = undefined/);
   });
 

@@ -90,7 +90,6 @@ The class is named `TagChip`, so its tag is `<x-tag-chip>`. Use it in the page b
 ```html
 <body>
   <x-tag-chip label="urgent"></x-tag-chip>
-  <script type="module" src="/src/main.ts"></script>
 </body>
 ```
 

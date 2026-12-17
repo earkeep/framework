@@ -369,7 +369,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           RESUME_TABLES,
           INTERNAL,
           resumeElements(a),
-          a.root?.tag ?? null,
+          pageElements(a).map((c) => c.tag),
           options.lazyElements === false ? REGISTRY : null,
         );
       }
@@ -553,12 +553,15 @@ function resumeTablesOf(a: Analysis, events: (a: Analysis) => Map<string, boolea
   );
 }
 
+/** The root, then the other elements index.html names: what the page loads itself. */
+const pageElements = (a: Analysis): ComponentInfo[] => (a.root ? [a.root, ...a.pageElements] : []);
+
 function registryModule(a: Analysis, lazy: LazyPlan | null = null): string {
   const lines = [`import { __ekRegistry } from ${JSON.stringify(INTERNAL)};`];
-  // With lazy elements, only the root: templates load the elements they hold, and code that makes an element
+  // With lazy elements, only the elements the page names, the root first: templates load the elements they hold, and code that makes an element
   // imports its module, which defines it.
   const components = a.components
-    .filter((c) => c.cls.exported && (!lazy || c === a.root))
+    .filter((c) => c.cls.exported && (!lazy || pageElements(a).includes(c)))
     .map((c, i) => {
       lines.push(`import { ${c.cls.name} as c${i} } from ${JSON.stringify(c.cls.file)};`);
       return `c${i}`;

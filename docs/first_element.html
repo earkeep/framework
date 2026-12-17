@@ -29,8 +29,8 @@ import earkeep from "@earkeep/framework/vite";
 export default defineConfig({
   plugins: [earkeep()],
 });</code></pre>
-<p>Nothing is registered by hand. The plugin finds every component (every class that extends <code>ViewElement</code> or <code>UIElement</code>) and adds a script to <code>index.html</code> that defines them all. A component never has to be imported to be used in a template or a page.</p>
-<p class="rule" id="BLD-1"><a class="id" href="#BLD-1">BLD-1</a>Every class extending <code>ViewElement</code> or <code>UIElement</code> in the scanned sources (<code>include</code>, default <code>src/**/*.{ts,tsx}</code>) is defined as a custom element without being imported by the app. The plugin injects the script that defines them into <code>index.html</code>.</p>
+<p>Nothing is registered by hand. The plugin finds every component (every class that extends <code>ViewElement</code> or <code>UIElement</code>) and adds a script to <code>index.html</code> that defines them. A component never has to be imported to be used in a template or a page.</p>
+<p class="rule" id="BLD-1"><a class="id" href="#BLD-1">BLD-1</a>Every class extending <code>ViewElement</code> or <code>UIElement</code> in the scanned sources (<code>include</code>, default <code>src/**/*.{ts,tsx}</code>) is defined as a custom element without being imported by the app. The plugin injects the script that defines them into <code>index.html</code>. The elements <code>index.html</code> names load with the page, the first view among them being the root, and the rest as the templates that draw them need them (<a href="ssr.html#lazy-elements">Lazy elements</a>).</p>
 
 <h2 id="ui-element">A UI element</h2>
 <p>There are two kinds of component. Start with the simpler one: a <b>UI element</b> renders only its props, like a native control. Buttons, badges, chips and inputs are UI elements. It implements one method, <code>render(props)</code>, which returns a template.</p>
@@ -84,7 +84,6 @@ export class TagChip extends UIElement&lt;TagChipProps, TagChipEvents&gt; {
 <p class="file">index.html</p>
 <pre><code>&lt;body&gt;
   &lt;x-tag-chip label="urgent" removable&gt;&lt;/x-tag-chip&gt;
-  &lt;script type="module" src="/src/main.ts"&gt;&lt;/script&gt;
 &lt;/body&gt;</code></pre>
 <p>Run <code>vite</code> and the chip renders. The class is named <code>TagChip</code>, so its tag is <code>&lt;x-tag-chip&gt;</code>; the next sections explain props and names.</p>
 

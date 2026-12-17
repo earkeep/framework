@@ -577,6 +577,7 @@ class Analyzer {
       componentsByClass,
       recipes,
       root,
+      pageElements: this.pageElements,
       stories,
       errors: this.errors,
       warnings: this.warnings,
@@ -865,7 +866,11 @@ class Analyzer {
     return names;
   }
 
+  /** The other elements index.html names beside the root, found with it. */
+  private pageElements: ComponentInfo[] = [];
+
   private rootComponent(components: ComponentInfo[]): ComponentInfo | null {
+    this.pageElements = [];
     const named = this.project.config.root;
     if (named) {
       const component = components.find((c) => c.cls.name === named);
@@ -880,11 +885,14 @@ class Analyzer {
     const html = join(this.project.root, "index.html");
     if (!existsSync(html)) return null;
     const text = readFileSync(html, "utf8");
-    const body = text.slice(text.search(/<body[\s>]/i) >= 0 ? text.search(/<body[\s>]/i) : 0);
-    // The first view in the page; a page of UI elements alone has its first one, which needs no declaration.
-    const found = [...body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)]
-      .map((m) => components.find((c) => c.tag === m[1]))
+    // Tags in comments, scripts and templates are not in the page.
+    const body = text
+      .slice(text.search(/<body[\s>]/i) >= 0 ? text.search(/<body[\s>]/i) : 0)
+      .replace(/<!--[\s\S]*?-->|<(script|template)\b[\s\S]*?<\/\1>/gi, "");
+    const found = [...new Set([...body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)].map((m) => m[1]))]
+      .map((tag) => components.find((c) => c.tag === tag))
       .filter((c): c is ComponentInfo => !!c);
+    // The first view is the root; a page of UI elements alone has its first one, which needs no declaration.
     const component = found.find((c) => c.kind === "view") ?? found[0];
     if (!component) return null;
     if (component.kind === "view" && !component.declared) {
@@ -892,6 +900,7 @@ class Analyzer {
         `<${component.tag}> is the root element in index.html, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${component.cls.name}.`,
       );
     }
+    this.pageElements = found.filter((c) => c !== component);
     return component;
   }
 

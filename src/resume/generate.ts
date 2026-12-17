@@ -46,13 +46,13 @@ export function resumeTablesModule(tables: BuildTables): string {
 }
 
 /** The browser's runtime entry (`virtual:earkeep/resume`): configures resuming with the tables and a loader for each
- * element, and exports `wake`. Nothing else loads before a wake. `root` is the root element, loaded when the server did not draw it
- * (a page that was not server rendered, whose root the app appends itself). */
+ * element, and exports `wake`. Nothing else loads before a wake. `roots` are the elements the page itself names (the root first),
+ * each loaded when the server did not draw it (a page that was not server rendered, whose root the app appends itself). */
 export function resumeModule(
   tablesId: string,
   internal: string,
   elements: ResumeElement[],
-  root: string | null,
+  roots: string[],
   /** The registry's id, when every element is defined up front (lazy elements off): a client-only page has nothing else to define them. */
   registry: string | null = null,
 ): string {
@@ -66,7 +66,7 @@ export function resumeModule(
       const services = e.services.map((f) => `import(${JSON.stringify(f)}).catch(() => {})`);
       return `  ${JSON.stringify(e.tag)}: () => ${services.length ? `Promise.all([${load}, ${services.join(", ")}]).then(([m]) => m)` : load},`;
     });
-  const R = root ? JSON.stringify(root) : "";
+  const R = JSON.stringify(roots);
   return [
     `import { configureResume, wake } from "@earkeep/framework/resume";`,
     `import { tables } from ${JSON.stringify(tablesId)};`,
@@ -80,7 +80,7 @@ export function resumeModule(
     // Without a root, a page's own modules define their elements: the core, when it runs, sees this and is ready, so the entry never has
     // to load it. (Not a registry call: that would fetch the core on every page, whatever it holds.)
     // Whichever runs first leaves the other what it needs: the core a function that makes it ready, the entry a flag.
-    ...(root
+    ...(roots.length
       ? []
       : [
           `{ const f = globalThis[Symbol.for("earkeep.ready")]; typeof f === "function" ? f() : (globalThis[Symbol.for("earkeep.ready")] = true); }`,
@@ -89,11 +89,18 @@ export function resumeModule(
     // The root is loaded unless the server drew it: one the app's own code appends, or that the page's HTML holds undrawn. Drawn is
     // what resuming says: the bootstrap's record of the host (0 when it is stale), or, without the bootstrap, a record script as the
     // host's last element, which is where the client reads it.
-    ...(root
+    ...(roots.length
       ? [
-          `const root = document.querySelector(${R});`,
-          `const known = root && globalThis[Symbol.for("earkeep.resume")]?.get(root), last = root?.lastElementChild;`,
-          `if (!root || known === 0 || (known === undefined && !(last?.localName === "script" && last.getAttribute("type") === "application/earkeep+json"))) load(${R});`,
+          `const undrawn = (root) => {`,
+          `  const known = globalThis[Symbol.for("earkeep.resume")]?.get(root), last = root.lastElementChild;`,
+          `  return known === 0 || (known === undefined && !(last?.localName === "script" && last.getAttribute("type") === "application/earkeep+json"));`,
+          `};`,
+          // An element is loaded when none of the page is there (the app appends it) or any one of them was not drawn by the server.
+          `const wakeRoot = (tag) => {`,
+          `  const all = [...document.querySelectorAll(tag)];`,
+          `  if (!all.length || all.some(undrawn)) load(tag);`,
+          `};`,
+          `${R}.forEach(wakeRoot);`,
         ]
       : []),
     // After resuming is configured: defining an element renders it, and a render before that would not adopt the server's drawing.

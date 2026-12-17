@@ -51,29 +51,48 @@ export class Chip extends UIElement<{ label?: string }> { render({ label }: { la
     ).resolves.toBeDefined();
   });
 
-  it("keeps the root checks for the view a UI element only wraps or comes before (DI-17)", async () => {
-    const header = `
-import { UIElement, html } from "@earkeep/framework";
-export class SiteHeader extends UIElement<{ label?: string }> { render() { return html\`<b></b>\`; } }`;
+  it("keeps the root checks for the view a UI element wraps (DI-17)", async () => {
     const shell = `
 import { UIElement, html } from "@earkeep/framework";
 export class Shell extends UIElement<{ label?: string }> { render() { return html\`<x-app></x-app>\`; } }`;
-    const unmet = "is provided nowhere on the path, and is not one of the app's boundaries";
-    // The view after a header is the root, as it is alone.
-    const before = await fails(
-      {
-        "index.html": `<!doctype html><html><body><x-site-header></x-site-header><x-app></x-app></body></html>`,
-        "src/site_header.ts": header,
-      },
-      {},
-    );
-    expect(before).toContain(unmet);
-    // A UI element wrapping the view is the root, and the view's needs are checked all the same.
     const wrapped = await fails(
       { "index.html": `<!doctype html><html><body><x-shell></x-shell></body></html>`, "src/shell.ts": shell },
       {},
     );
-    expect(wrapped).toContain(unmet);
+    expect(wrapped).toContain("is provided nowhere on the path, and is not one of the app's boundaries");
+  });
+
+  it("takes the first view of index.html as the root, past a UI element before it, and checks it (DI-17)", async () => {
+    const header = `
+import { UIElement, html } from "@earkeep/framework";
+export class SiteHeader extends UIElement<{ label?: string }> { render() { return html\`<b></b>\`; } }`;
+    const page = {
+      "index.html": `<!doctype html><html><body><x-site-header></x-site-header><x-app></x-app></body></html>`,
+      "src/site_header.ts": header,
+    };
+    expect(await fails(page, {})).toContain("is provided nowhere on the path, and is not one of the app's boundaries");
+  });
+
+  it("loads every element index.html names, not only the root, and none named in a comment or a script (BLD-1)", async () => {
+    const header = `
+import { UIElement, html } from "@earkeep/framework";
+export class SiteHeader extends UIElement<{ label?: string }> { render() { return html\`<b></b>\`; } }`;
+    const note = `
+import { UIElement, html } from "@earkeep/framework";
+export class NoteBox extends UIElement<{ label?: string }> { render() { return html\`<i></i>\`; } }`;
+    const page = {
+      "index.html": `<!doctype html><html><body><!-- <x-note-box></x-note-box> --><x-site-header></x-site-header><x-app></x-app><x-app></x-app><script>"<x-note-box>"</script></body></html>`,
+      "src/site_header.ts": header,
+      "src/note_box.ts": note,
+    };
+    // The entry wakes, as it does the root, each element the page names once: the root (its first view), then the others.
+    const { code } = await buildProject(page, options);
+    expect(code).toMatch(/\[\s*"x-app",\s*"x-site-header"\s*\]\.forEach\(wakeRoot\)/);
+    // The registry (no server rendering) imports them all too, and neither the commented nor the scripted one.
+    const plain = await buildProject(page, { ...options, serverRender: false });
+    expect(plain.code).toContain("SiteHeader");
+    expect(plain.code).toContain("AppView");
+    expect(plain.code).not.toContain("NoteBox");
   });
 });
 

@@ -239,7 +239,7 @@ const renderer = createRenderer({ build });</code></pre>
 </ul>
 
 <h2 id="lazy-elements">Lazy elements</h2>
-<p>Templates name elements by tag, so a naive registry would import every element up front. By default the registry imports only the root element, and each compiled template loads the modules of the elements it holds the first time it is drawn, together with their services files. The bundler then splits the app along what it shows. <code>earkeep({ lazyElements: false })</code> loads every element at once.</p>
+<p>Templates name elements by tag, so a naive registry would import every element up front. By default the registry imports only the elements <code>index.html</code> names (the first is the root), and each compiled template loads the modules of the elements it holds the first time it is drawn, together with their services files. The bundler then splits the app along what it shows. <code>earkeep({ lazyElements: false })</code> loads every element at once.</p>
 <ul class="rules">
   <li class="rule" id="SSR-15"><a class="id" href="#SSR-15">SSR-15</a>An element whose module is not loaded yet renders empty the first time, then upgrades in place when its module arrives. Code that reaches into a child right after rendering (a method through a ref in <code>rendered()</code>) may find it not upgraded yet.</li>
   <li class="rule" id="SSR-16"><a class="id" href="#SSR-16">SSR-16</a>Props and the element's own accessors (a select's <code>.options</code>, then <code>.value</code>) set before the upgrade are set again through the class after it, in the order they were set, before it first renders (<a href="first_element.html#EL-3">EL-3</a>).</li>

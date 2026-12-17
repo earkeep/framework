@@ -71,6 +71,8 @@ export interface Analysis {
   componentsByClass: Map<ClassInfo, ComponentInfo>;
   recipes: Map<string, { cls: ClassInfo; deps: DepSpec[] }>;
   root: ComponentInfo | null;
+  /** The other framework elements index.html names beside the root: loaded with the page like the root. */
+  pageElements: ComponentInfo[];
   stories: { file: string; order: string[] }[];
   errors: string[];
   /** Findings of the checks set to warn: the build reports them and goes on. */
