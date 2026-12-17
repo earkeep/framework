@@ -1,138 +1,47 @@
-/* Tokens from Earkeep's DESIGN.md: warm paper surfaces, one cool accent, hairlines instead of shadows. */
-:root {
-  --bg: #e7e4dd;
-  --paper: #fdfbf7;
-  --panel: #f7f3eb;
-  --card: #ffffff;
-  --card-alt: #f7f3ea;
-  --raised: #fbf9f5;
-  --border: #e6ddcd;
-  --hairline: #ece6da;
-  --ink: #322e27;
-  --text-2: #6f685b;
-  --text-3: #9a9182;
-  --text-4: #bcb3a1;
-  --accent: #4a9eff;
-  --accent-strong: #1668d8;
-  --link: #1668d8;
-  --soft: #4a9eff12;
-  --sel: #4a9eff26;
-  --soft-border: #4a9eff38;
-  --caution: #a97c14;
-  --caution-soft: #fbf5e8;
-  --caution-tile: #f2e4c0;
-  --font: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #141310;
-    --paper: #1c1a17;
-    --panel: #211f1b;
-    --card: #2a2723;
-    --card-alt: #25221e;
-    --raised: #2e2b26;
-    --border: #3a352e;
-    --hairline: #312d27;
-    --ink: #ece6dc;
-    --text-2: #b5ac9c;
-    --text-3: #8f8778;
-    --text-4: #635c51;
-    --link: #4a9eff;
-    --soft: #4a9eff1a;
-    --sel: #4a9eff33;
-    --soft-border: #4a9eff4d;
-    --caution: #d6a63f;
-    --caution-soft: #2a2314;
-    --caution-tile: #41351a;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #141310;
-  --paper: #1c1a17;
-  --panel: #211f1b;
-  --card: #2a2723;
-  --card-alt: #25221e;
-  --raised: #2e2b26;
-  --border: #3a352e;
-  --hairline: #312d27;
-  --ink: #ece6dc;
-  --text-2: #b5ac9c;
-  --text-3: #8f8778;
-  --text-4: #635c51;
-  --link: #4a9eff;
-  --soft: #4a9eff1a;
-  --sel: #4a9eff33;
-  --soft-border: #4a9eff4d;
-  --caution: #d6a63f;
-  --caution-soft: #2a2314;
-  --caution-tile: #41351a;
-}
-* {
-  box-sizing: border-box;
-}
 html {
   scroll-behavior: smooth;
 }
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font: 400 16px/1.6 var(--font);
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
-::selection {
-  background: var(--sel);
-}
-
 /* The nav at the screen's left edge, the text a fixed measure centred in the rest. */
 .layout {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
 }
-nav {
+.layout > nav {
   position: sticky;
-  top: 0;
+  top: 64px;
   align-self: start;
-  height: 100vh;
+  height: calc(100vh - 64px);
   overflow-y: auto;
-  padding: 40px 16px 40px 24px;
+  padding: 24px 16px 40px 24px;
   font-size: 14px;
   background: var(--panel);
   border-right: 1px solid var(--hairline);
 }
-nav .brand {
-  display: block;
-  font-weight: 700;
-  font-size: 20px;
-  letter-spacing: -0.02em;
-  margin-bottom: 4px;
-  color: var(--ink);
-  text-decoration: none;
-  padding: 0;
-}
-nav .brand:hover {
-  background: none;
-}
-nav .tag {
+.layout > nav .tag {
   color: var(--text-3);
   font-size: 12px;
   font-weight: 500;
   margin-bottom: 8px;
 }
-nav .tag code {
+.layout > nav .tag code {
   font-size: 12px;
   background: none;
   border: 0;
   padding: 0;
 }
-nav .group {
+.layout > nav .group {
   color: var(--text-3);
   font-weight: 700;
   font-size: 12px;
   margin: 16px 0 4px;
   padding: 0 8px;
 }
-nav a {
+.layout > nav a {
   display: block;
   color: var(--text-2);
   font-weight: 500;
@@ -140,21 +49,21 @@ nav a {
   padding: 4px 8px;
   border-radius: 8px;
 }
-nav a:hover {
+.layout > nav a:hover {
   background: var(--soft);
   color: var(--ink);
 }
-nav a[aria-current="page"] {
+.layout > nav a[aria-current="page"] {
   background: var(--soft);
   color: var(--ink);
   font-weight: 600;
 }
-nav .toc {
+.layout > nav .toc {
   margin: 0 0 8px 8px;
   padding-left: 8px;
   border-left: 1px solid var(--border);
 }
-nav .toc a {
+.layout > nav .toc a {
   font-size: 12px;
   padding: 4px 8px;
 }
@@ -178,19 +87,19 @@ h2 {
   font-weight: 700;
   margin: 64px 0 16px;
   letter-spacing: -0.02em;
-  scroll-margin-top: 24px;
+  scroll-margin-top: 88px;
 }
 h3 {
   font-size: 20px;
   font-weight: 700;
   margin: 40px 0 8px;
-  scroll-margin-top: 24px;
+  scroll-margin-top: 88px;
 }
 h4 {
   font-size: 16px;
   font-weight: 700;
   margin: 24px 0 8px;
-  scroll-margin-top: 24px;
+  scroll-margin-top: 88px;
 }
 h4 code {
   font-size: 14px;
@@ -298,12 +207,14 @@ th {
   margin-bottom: 16px;
 }
 
-/* Behaviors with an ID: the docs are also the framework's spec. */
+/* Behaviors with an ID: the docs are also the framework's spec. nav.js folds each into a one-line chip (the ID and the
+   start of its text) that a button opens; without scripts the rule simply shows in full. */
 .rule {
   position: relative;
   border-left: 2px solid var(--soft-border);
   padding-left: 16px;
   margin-left: 0;
+  scroll-margin-top: 88px;
 }
 ul.rules,
 ol.rules {
@@ -314,7 +225,8 @@ ul.rules > li,
 ol.rules > li {
   margin-bottom: 8px;
 }
-.rule > .id {
+.rule .id,
+.rule-id {
   display: inline-block;
   font: 600 12px/1.6 var(--mono);
   color: var(--accent-strong);
@@ -325,13 +237,112 @@ ol.rules > li {
   padding: 0 4px;
   margin-right: 8px;
 }
-.rule:target {
+.rule:target,
+.rule[data-open="true"]:target {
   background: var(--soft);
   border-left-color: var(--accent);
   border-radius: 0 8px 8px 0;
 }
-.rule {
-  scroll-margin-top: 24px;
+.rule[data-open] {
+  margin-bottom: 8px;
+}
+.rule[data-open] > .id {
+  display: none;
+}
+.rule[data-open="true"] > .id {
+  display: inline-block;
+}
+.rule-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.rule-toggle:hover .rule-peek {
+  color: var(--ink);
+}
+.rule-toggle:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.rule-chev {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  background:
+    linear-gradient(currentColor 0 0) 50% 50% / 8px 2px no-repeat,
+    linear-gradient(currentColor 0 0) 50% 50% / 2px 8px no-repeat;
+  color: var(--text-3);
+}
+.rule[data-open="true"] .rule-chev {
+  background: linear-gradient(currentColor 0 0) 50% 50% / 8px 2px no-repeat;
+}
+.rule-peek {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  color: var(--text-3);
+}
+.rule[data-open="true"] .rule-toggle {
+  display: inline-flex;
+  width: auto;
+}
+.rule[data-open="true"] .rule-toggle .rule-id,
+.rule[data-open="true"] .rule-peek {
+  display: none;
+}
+.rule-body {
+  display: block;
+  margin-top: 4px;
+}
+/* A folded body is hidden "until-found", so the browser's find still reaches its text and opens it (nav.js listens for beforematch). */
+.rule-body[hidden]:not([hidden="until-found"]) {
+  display: none;
+}
+.rules-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 8px 16px;
+  background: var(--card-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.rules-bar button {
+  flex: none;
+  height: 32px;
+  padding: 0 16px;
+  font: 600 14px var(--font);
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.rules-bar button:hover {
+  border-color: var(--text-3);
+}
+.rules-bar button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 
 /* "Under the hood": how a feature is built and what the build turns code into. Collapsed by default. */
@@ -495,36 +506,136 @@ details.impl ol {
   text-align: right;
 }
 
-@media (max-width: 760px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-  nav {
+/* A phone: the menu is a bar under the header that opens the page list as a panel; code and tables scroll in their own
+   boxes, never the page. */
+.docs-bar {
+  display: none;
+}
+@media (max-width: 860px) {
+  .site-header {
     position: static;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--hairline);
-    padding: 24px 16px;
   }
-  nav .toc {
+  .docs-bar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    height: 48px;
+    padding: 0 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--hairline);
+    font-size: 14px;
+  }
+  .docs-bar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 16px;
+    font: 600 14px var(--font);
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .docs-bar button::before {
+    content: "";
+    width: 12px;
+    height: 8px;
+    background:
+      linear-gradient(currentColor 0 0) 0 0 / 100% 2px no-repeat,
+      linear-gradient(currentColor 0 0) 0 50% / 100% 2px no-repeat,
+      linear-gradient(currentColor 0 0) 0 100% / 100% 2px no-repeat;
+  }
+  .docs-bar button:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: 2px;
+  }
+  .docs-bar .where {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-2);
+  }
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Without scripts the menu is never built, so it is only hidden once nav.js has marked the page. */
+  html[data-menu] .layout > nav {
     display: none;
+  }
+  html[data-menu="open"] .layout > nav {
+    display: block;
+    position: fixed;
+    z-index: 24;
+    top: var(--bar-bottom, 48px);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: auto;
+    align-self: stretch;
+    border: 0;
+    padding: 16px 16px 40px;
+    overscroll-behavior: contain;
+  }
+  html[data-menu="open"] body {
+    overflow: hidden;
+  }
+  .layout > nav a {
+    padding: 8px;
   }
   main {
     padding: 24px 16px 80px;
   }
-  /* A wide table scrolls in its own box, as code does, not the page. */
   table {
     display: block;
+    max-width: 100%;
     overflow-x: auto;
   }
+  pre {
+    max-width: 100%;
+    padding: 16px 16px;
+  }
+  .syntax-tabs {
+    right: 8px;
+  }
   h1 {
-    font-size: 28px;
+    font-size: 32px;
+  }
+  h2,
+  h3,
+  h4,
+  .rule {
+    scroll-margin-top: 72px;
+  }
+  h2 {
+    font-size: 24px;
+    margin-top: 48px;
+  }
+  .lead {
+    font-size: 18px;
   }
   .flow {
     flex-direction: column;
   }
   .flow .arrow {
     padding: 4px 0;
+  }
+  .pager {
+    flex-direction: column;
+  }
+  .pager a {
+    max-width: none;
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
+  pre code {
+    overflow-wrap: normal;
   }
 }
 

@@ -96,7 +96,7 @@
   }
 
   const pages = groups.flatMap(([, list]) => list);
-  const nav = document.querySelector("nav");
+  const nav = document.querySelector(".layout > nav");
   const main = document.querySelector("main");
   if (!nav || !main) return;
 
@@ -107,10 +107,49 @@
     return node;
   };
 
-  nav.append(el("a", { class: "brand", href: "index.html" }, "Earkeep framework"));
+  nav.id = "docs-menu";
+  nav.setAttribute("aria-label", "Docs");
   const tag = el("div", { class: "tag" });
-  tag.append(el("code", {}, "@earkeep/framework"), " · draft 0.8");
+  tag.append(el("code", {}, "@earkeep/framework"), " · 0.1");
   nav.append(tag);
+
+  // The site's header, the same as the landing page's: wordmark, Docs, API and GitHub. On the site the wordmark leads to
+  // the landing page above the docs; opened from disk there is none, so it leads to the introduction.
+  const onSite = location.protocol.startsWith("http");
+  const header = el("header", { class: "site-header" });
+  header.innerHTML = `<div class="site-header-inner">
+    <a class="site-mark" href="${onSite ? "../" : "index.html"}"><span class="glyph" aria-hidden="true">&lt;/&gt;</span>Earkeep framework</a>
+    <nav class="site-nav" aria-label="Site">
+      <a${here === "reference.html" ? "" : ' class="here"'} href="index.html">Docs</a>
+      <a${here === "reference.html" ? ' class="here"' : ""} href="reference.html">API</a>
+      <a class="gh" href="https://github.com/earkeep/framework" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+    </nav>
+  </div>`;
+  nav.parentElement.before(header);
+
+  // On a phone the page list is a panel a bar under the header opens, so the text keeps the whole width.
+  const root = document.documentElement;
+  const where = el("span", { class: "where" }, (pages.find(([href]) => href === here) ?? ["", "Docs"])[1]);
+  const toggle = el("button", { type: "button", "aria-expanded": "false", "aria-controls": "docs-menu" }, "Menu");
+  const bar = el("div", { class: "docs-bar" });
+  bar.append(toggle, where);
+  nav.parentElement.before(bar);
+  const setMenu = (open) => {
+    if (open) root.style.setProperty("--bar-bottom", `${Math.max(0, Math.round(bar.getBoundingClientRect().bottom))}px`);
+    root.dataset.menu = open ? "open" : "closed";
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  setMenu(false);
+  toggle.addEventListener("click", () => setMenu(root.dataset.menu !== "open"));
+  nav.addEventListener("click", (e) => {
+    if (e.target.closest?.("a")) setMenu(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && root.dataset.menu === "open") {
+      setMenu(false);
+      toggle.focus();
+    }
+  });
   // Every example that has both syntaxes gets a tab strip in its header. A tab on any of them
   // switches all of them, on every page, and the choice is kept. Without scripts no strip is
   // made and the template strings show.
@@ -171,6 +210,85 @@
     block.prepend(strip);
   });
   setSyntax(document.documentElement.dataset.syntax, false);
+
+  // Rules fold into a one-line chip (the ID and the start of the text) that a button opens, so a page reads as prose
+  // first and spec second. A link to a rule (#EL-2) opens it; without scripts every rule shows in full.
+  const rules = [];
+  for (const rule of main.querySelectorAll(".rule[id]")) {
+    const idLink = [...rule.children].find((child) => child.matches("a.id"));
+    if (!idLink) continue;
+    const body = el("div", { class: "rule-body", id: `${rule.id}-body` });
+    body.setAttribute("hidden", "until-found");
+    body.addEventListener("beforematch", () => {
+      showRule(rule, true);
+      labelAll();
+    });
+    body.append(...[...rule.childNodes].filter((node) => node !== idLink));
+    const peek = body.textContent.replace(/\s+/g, " ").trim().slice(0, 140);
+    const button = el("button", { type: "button", class: "rule-toggle", "aria-expanded": "false", "aria-controls": body.id });
+    button.append(
+      el("span", { class: "rule-chev", "aria-hidden": "true" }),
+      el("span", { class: "rule-id" }, rule.id),
+      el("span", { class: "rule-peek" }, peek),
+    );
+    rule.replaceChildren(button, idLink, body);
+    rule.dataset.open = "false";
+    rules.push(rule);
+  }
+  const isOpen = (rule) => rule.dataset.open === "true";
+  const showRule = (rule, open) => {
+    rule.dataset.open = String(open);
+    rule.querySelector(":scope > .rule-toggle").setAttribute("aria-expanded", String(open));
+    const body = rule.querySelector(":scope > .rule-body");
+    if (open) body.removeAttribute("hidden");
+    else body.setAttribute("hidden", "until-found");
+  };
+  let allButton = null;
+  const labelAll = () => {
+    if (allButton) allButton.textContent = rules.every(isOpen) ? "Collapse all" : "Expand all";
+  };
+  for (const rule of rules)
+    rule.querySelector(":scope > .rule-toggle").addEventListener("click", () => {
+      showRule(rule, !isOpen(rule));
+      labelAll();
+    });
+  const intro = main.querySelector(":scope > .lead") ?? main.querySelector("h1");
+  if (rules.length && intro) {
+    const barTag = el("div", { class: "rules-bar" });
+    allButton = el("button", { type: "button" });
+    barTag.append(el("span", {}, `${rules.length} spec ${rules.length === 1 ? "rule" : "rules"} on this page`), allButton);
+    allButton.addEventListener("click", () => {
+      const open = !rules.every(isOpen);
+      for (const rule of rules) showRule(rule, open);
+      labelAll();
+    });
+    intro.after(barTag);
+    labelAll();
+  }
+  // Opens what a link points at: the rule itself, or the folded section a rule or heading sits in.
+  const reveal = (id) => {
+    const target = id ? document.getElementById(id) : null;
+    if (!target) return;
+    const rule = rules.find((r) => r.contains(target));
+    let folded = false;
+    if (rule && !isOpen(rule)) {
+      showRule(rule, true);
+      labelAll();
+      folded = true;
+    }
+    for (let d = target.closest("details"); d; d = d.parentElement?.closest("details")) {
+      if (!d.open) folded = true;
+      d.open = true;
+    }
+    if (folded) target.scrollIntoView?.();
+  };
+  const hashId = () => decodeURIComponent(location.hash.slice(1));
+  reveal(hashId());
+  window.addEventListener("hashchange", () => reveal(hashId()));
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest?.('a[href^="#"]');
+    if (link) reveal(decodeURIComponent(link.getAttribute("href").slice(1)));
+  });
   const links = el("div", { class: "links" });
   for (const [title, list] of groups) {
     links.append(el("div", { class: "group" }, title));

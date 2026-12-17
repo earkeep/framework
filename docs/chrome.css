@@ -1,0 +1,184 @@
+/* Shared by the landing page and every docs page: Earkeep's DESIGN.md tokens (warm paper surfaces, one cool accent,
+   hairlines instead of shadows), the base typography and the site header. A plain stylesheet, so docs pages also work
+   opened from disk. */
+:root {
+  --bg: #e7e4dd;
+  --paper: #fdfbf7;
+  --panel: #f7f3eb;
+  --card: #ffffff;
+  --card-alt: #f7f3ea;
+  --raised: #fbf9f5;
+  --border: #e6ddcd;
+  --hairline: #ece6da;
+  --ink: #322e27;
+  --text-2: #6f685b;
+  --text-3: #7a7263;
+  --text-4: #bcb3a1;
+  --accent: #4a9eff;
+  --accent-strong: #1668d8;
+  --link: #1668d8;
+  --soft: #4a9eff12;
+  --sel: #4a9eff26;
+  --soft-border: #4a9eff38;
+  --on-accent: #ffffff;
+  --caution: #a97c14;
+  --caution-soft: #fbf5e8;
+  --caution-tile: #f2e4c0;
+  --font: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141310;
+    --paper: #1c1a17;
+    --panel: #211f1b;
+    --card: #2a2723;
+    --card-alt: #25221e;
+    --raised: #2e2b26;
+    --border: #3a352e;
+    --hairline: #312d27;
+    --ink: #ece6dc;
+    --text-2: #b5ac9c;
+    --text-3: #8f8778;
+    --text-4: #635c51;
+    --link: #4a9eff;
+    --soft: #4a9eff1a;
+    --sel: #4a9eff33;
+    --soft-border: #4a9eff4d;
+    --caution: #d6a63f;
+    --caution-soft: #2a2314;
+    --caution-tile: #41351a;
+    --on-accent: #141310;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141310;
+  --paper: #1c1a17;
+  --panel: #211f1b;
+  --card: #2a2723;
+  --card-alt: #25221e;
+  --raised: #2e2b26;
+  --border: #3a352e;
+  --hairline: #312d27;
+  --ink: #ece6dc;
+  --text-2: #b5ac9c;
+  --text-3: #8f8778;
+  --text-4: #635c51;
+  --link: #4a9eff;
+  --soft: #4a9eff1a;
+  --sel: #4a9eff33;
+  --soft-border: #4a9eff4d;
+  --caution: #d6a63f;
+  --caution-soft: #2a2314;
+  --caution-tile: #41351a;
+  --on-accent: #141310;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 16px/1.6 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: var(--sel);
+}
+
+/* The header both halves of the site share: wordmark on the left, Docs, API and GitHub on the right. */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--paper);
+  border-bottom: 1px solid var(--hairline);
+}
+.site-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 64px;
+  padding: 0 24px;
+}
+.site-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.site-mark .glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 13px var(--mono);
+  letter-spacing: 0;
+}
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-weight: 500;
+  text-decoration: none;
+}
+.site-nav a:hover,
+.site-nav a.here {
+  color: var(--ink);
+  background: var(--soft);
+}
+.site-nav svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.site-header a:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .site-header-inner {
+    padding: 0 16px;
+    height: 56px;
+  }
+  .site-mark {
+    font-size: 16px;
+  }
+  .site-mark .glyph {
+    width: 24px;
+    height: 24px;
+    font-size: 11px;
+  }
+  .site-nav {
+    gap: 0;
+    font-size: 15px;
+  }
+  .site-nav .gh span {
+    display: none;
+  }
+}

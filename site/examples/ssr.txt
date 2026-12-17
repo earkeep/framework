@@ -1,0 +1,21 @@
+// src/server.ts: a fetch handler, the shape Node, Bun and Cloudflare Workers all take
+import { createRenderer, createHandler } from "@earkeep/framework/ssr";
+import type { OnStart, Snapshot } from "@earkeep/framework";
+import "virtual:earkeep/registry";
+import build from "../dist/client/earkeep-resume.json";
+
+const renderer = createRenderer({ build, allowHosts: ["api.example.com"] });
+export default { fetch: createHandler({ renderer, upstream: "http://localhost:3000" }) };
+
+// A model hands its state to the browser by implementing Snapshot
+export class TodoModel implements OnStart, Snapshot<{ items: Todo[] }> {
+  items: Todo[] = [];
+  #restored = false;
+
+  snapshot() { return { items: this.items }; }
+  restore(state: { items: Todo[] }) { this.items = state.items; this.#restored = true; }
+
+  async start(signal: AbortSignal) {
+    if (!this.#restored) this.items = await this.api.list(signal);
+  }
+}

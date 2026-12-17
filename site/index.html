@@ -12,59 +12,75 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="../docs/chrome.css">
 <link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
 </head>
 <body>
 
-<header class="top">
-  <a class="mark" href="./"><span class="glyph" aria-hidden="true">&lt;/&gt;</span>Earkeep framework</a>
-  <nav aria-label="Main">
-    <a href="docs/">Docs</a>
-    <a href="docs/reference.html">API</a>
-    <a class="gh" href="https://github.com/earkeep/framework"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
-  </nav>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-mark" href="./"><span class="glyph" aria-hidden="true">&lt;/&gt;</span>Earkeep framework</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="docs/">Docs</a>
+      <a href="docs/reference.html">API</a>
+      <a class="gh" href="https://github.com/earkeep/framework" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+    </nav>
+  </div>
 </header>
 
 <main>
 
 <section class="hero">
-  <p class="eyebrow">TypeScript · Web Components · Vite</p>
-  <h1>Views that know only an&nbsp;interface.</h1>
-  <p class="lead">A small frontend framework built on MVVM. Views are web components, ViewModels are interfaces, state is plain classes made observable at build time, and dependency injection is checked and wired by a Vite plugin before your app ever runs.</p>
-  <div class="ctas">
-    <a class="btn primary" href="docs/first_element.html">Get started</a>
-    <a class="btn" href="docs/">Read the docs</a>
-    <a class="btn ghost" href="https://github.com/earkeep/framework">View on GitHub</a>
+  <div class="hero-text">
+    <p class="eyebrow">TypeScript · Web Components · Vite</p>
+    <h1>Views that know only an&nbsp;interface.</h1>
+    <p class="lead">A small frontend framework built on MVVM. Views are web components, ViewModels are interfaces, state is plain classes made observable at build time, and dependency injection is checked and wired by a Vite plugin before your app ever runs.</p>
+    <div class="ctas">
+      <a class="btn primary" href="docs/first_element.html">Get started</a>
+      <a class="btn" href="docs/">Read the docs</a>
+      <a class="btn ghost" href="https://github.com/earkeep/framework">View on GitHub</a>
+    </div>
+    <p class="setup"><code>npm install @earkeep/framework</code>, then <code>plugins: [earkeep()]</code> in <code>vite.config.ts</code>. Nothing is registered by hand.</p>
   </div>
-  <p class="setup"><code>plugins: [earkeep()]</code> in <code>vite.config.ts</code>. Nothing is registered by hand.</p>
+  <img class="doodle" src="doodle-hero.svg" alt="" width="400" height="267">
 </section>
 
-<section class="code-pair" aria-label="Example">
-  <figure class="code">
-    <figcaption><span class="file">todo_list.ts</span><span class="what">What the view needs</span></figcaption>
-<pre><code><span class="k">export interface</span> <span class="t">TodoListViewModel</span> {
-  <span class="k">readonly</span> items: <span class="k">readonly</span> <span class="t">Todo</span>[];
-  <span class="k">readonly</span> remaining: <span class="t">number</span>;
-  draft: <span class="t">string</span>;  <span class="c">// the input binds to it</span>
-  add(): <span class="t">void</span>;
-}</code></pre>
+<section class="examples" aria-labelledby="code">
+  <h2 id="code">From a control to a server render</h2>
+  <p class="section-lead">Six files of one small todo app, each taken from the docs.</p>
+  <div class="tabbed">
+  <figure class="code" data-tab="UI element">
+    <figcaption><span class="file">src/ui/tag_chip.ts</span><span class="what">Props in, events out</span></figcaption>
+    <pre><code data-example="ui_element"></code></pre>
+    <p class="code-note">A UI element renders only its props, like a native control. Its tag, <code>&lt;x-tag-chip&gt;</code>, comes from the class name and is registered for you, so a page or another template uses it as it would a built-in element.</p>
   </figure>
-  <figure class="code">
-    <figcaption><span class="file">todo_list.ts</span><span class="what">How it draws</span></figcaption>
-<pre><code><span class="k">@container</span>&lt;[], [<span class="t">TodoListViewModel</span>]&gt;()
-<span class="k">export class</span> <span class="t">TodoList</span> <span class="k">extends</span> <span class="t">ViewElement</span>&lt;<span class="t">TodoListViewModel</span>&gt; {
-  render(vm: <span class="t">TodoListViewModel</span>) {
-    <span class="k">return</span> html<span class="s">`
-      &lt;input bind=</span>${vm.draft}<span class="s">&gt;
-      &lt;button @click=</span>${vm.add}<span class="s">&gt;Add&lt;/button&gt;
-      &lt;ul&gt;</span>${repeat(vm.items, (t) =&gt; t.id, (t) =&gt;
-        html<span class="s">`&lt;li&gt;</span>${t.title}<span class="s">&lt;/li&gt;`</span>)}<span class="s">&lt;/ul&gt;
-      &lt;p&gt;</span>${vm.remaining}<span class="s"> left&lt;/p&gt;
-    `</span>;
-  }
-}</code></pre>
+  <figure class="code" data-tab="View element">
+    <figcaption><span class="file">src/todos/todo_list.ts</span><span class="what">What the view needs, and how it draws</span></figcaption>
+    <pre><code data-example="view"></code></pre>
+    <p class="code-note">The view never builds its ViewModel. It asks the DOM above it, and the container the plugin generated answers. A method is passed as it is, and the <code>@container</code> line says what the view provides and needs.</p>
   </figure>
-  <p class="code-note">The view never builds its ViewModel. It asks the DOM above it, and the container the plugin generated answers. In the gallery and in tests, a plain object takes its place.</p>
+  <figure class="code" data-tab="ViewModel">
+    <figcaption><span class="file">src/todos/todo_list_view_model.ts</span><span class="what">A plain class over a model</span></figcaption>
+    <pre><code data-example="view_model"></code></pre>
+    <p class="code-note">The implementation takes its models through the constructor and adapts them to what the view needs. Its fields are observable and its getters are cached; <code>new TodoListViewModel(todos)</code> works in a test with no framework.</p>
+  </figure>
+  <figure class="code" data-tab="Story">
+    <figcaption><span class="file">src/todos/todo_list.stories.ts</span><span class="what">Every state, on one canvas</span></figcaption>
+    <pre><code data-example="story"></code></pre>
+    <p class="code-note">A story is a mocked ViewModel. The gallery, served by the same dev server at <code>/__gallery</code>, shows each one, and a story that no longer fits its interface fails to compile.</p>
+  </figure>
+  <figure class="code" data-tab="Test">
+    <figcaption><span class="file">src/todos/todo_list.test.ts</span><span class="what">Plain classes, or a mounted view over fakes</span></figcaption>
+    <pre><code data-example="test"></code></pre>
+    <p class="code-note">A test builds only the services it names and fakes the rest; anything the view reaches that is neither is an error that names the chain.</p>
+  </figure>
+  <figure class="code" data-tab="Server rendering">
+    <figcaption><span class="file">src/server.ts</span><span class="what">The same code in Node, Bun and Workers</span></figcaption>
+    <pre><code data-example="ssr"></code></pre>
+    <p class="code-note">The renderer answers with a fetch handler. A model that implements <code>Snapshot</code> hands its state to the browser, which restores it before <code>start()</code>.</p>
+  </figure>
+  </div>
 </section>
 
 <section class="features" aria-labelledby="why">
@@ -75,9 +91,39 @@
     <div class="feature"><h3>Observable state, no base class</h3><p>Models and ViewModels are plain classes. A change updates exactly the bindings that read it, and nothing else on the page.</p></div>
     <div class="feature"><h3>A gallery for free</h3><p>Stories are mocked ViewModels. Every component in every state on one canvas, served by the same dev server.</p></div>
     <div class="feature"><h3>Server rendering anywhere</h3><p>Render pages in process in Node, Bun or Cloudflare Workers, hand state to the browser and hydrate, or resume without hydrating.</p></div>
-    <div class="feature"><h3>Agent friendly</h3><p>Every rule has an ID and nearly every one its test, skills for coding agents ship with the package, and comments left in the gallery are files an agent can resolve.</p></div>
+    <div class="feature"><h3>Agent friendly</h3><p>Every rule has an ID and nearly every one its test, <a href="#skills">skills for coding agents ship with the package</a>, and comments left in the gallery are files an agent can resolve.</p></div>
   </div>
 </section>
+
+<section class="skills" aria-labelledby="skills">
+  <img class="doodle" src="doodle-skills.svg" alt="" width="360" height="240">
+  <div class="skills-text">
+    <h2 id="skills">Skills for your coding agent</h2>
+    <p>The package ships agent skills in <code>skills/</code>, one folder per job, in the open Agent Skills format. They hold what an agent gets wrong without being told: the rules that give correct code the first time, the habits from React, Lit and Vue that do not apply here, and which page or rule of the docs to read for depth. Start from <code>earkeep-framework</code>.</p>
+    <ul class="skill-list">
+      <li><code>earkeep-framework</code> the mental model, the pitfalls and the map of the rest</li>
+      <li><code>earkeep-framework-elements</code> UI and view elements, templates, props and events</li>
+      <li><code>earkeep-framework-services</code> ViewModels, models, services files and <code>@container</code></li>
+      <li><code>earkeep-framework-reactivity</code> why state does and does not update the page</li>
+      <li><code>earkeep-framework-testing</code>, <code>-gallery</code> and <code>-ssr</code> tests, stories, server rendering</li>
+    </ul>
+  </div>
+  <div class="prompt">
+    <div class="prompt-head">
+      <h3>Paste this into your coding agent</h3>
+      <button type="button" class="btn copy" data-copy="agent-prompt">Copy prompt</button>
+    </div>
+    <pre id="agent-prompt" tabindex="0"><code>Set up a new web app on @earkeep/framework in this folder and start it.
+
+1. Install the packages. If there is no package.json, run npm init -y first and add "type": "module" to it. Then run npm install @earkeep/framework and npm install -D vite (the plugin needs Vite 8).
+2. Install the framework's agent skills. The package ships them in node_modules/@earkeep/framework/skills/, one folder per job (earkeep-framework, earkeep-framework-elements, and so on). Copy every folder except earkeep-framework-contributing (that one is for changing the framework itself) into this project's skills folder: .claude/skills/ for Claude Code, .agents/skills/ for agents that read that one. Then run npx earkeep skill, which adds the skill for gallery comments (add --dir .agents/skills for the second kind of agent). Read the earkeep-framework skill before you write any code.
+3. Configure the build. vite.config.ts has import earkeep from "@earkeep/framework/vite" (a default export) and puts earkeep() in plugins. tsconfig.json has strict on, target ES2022, module ESNext, moduleResolution bundler, verbatimModuleSyntax, allowImportingTsExtensions, noEmit and types ["vite/client"].
+4. Write a first screen the way the docs teach (node_modules/@earkeep/framework/docs/first_element.html and views.html): a UI element, and a view element TodoApp with its ViewModel interface beside it, a ViewModel class in its own file over a TodoModel, the services file src/todo_app.services.ts that exports the ViewModel class and TodoModel, and the @container line on the view, which names that file (services.html shows the pattern). Put &lt;x-todo-app&gt;&lt;/x-todo-app&gt; in index.html. Register nothing by hand: the plugin defines every element.
+5. Run npx vite and open the URL it prints. Fix every build error it reports (the plugin checks dependency injection at build time). Then tell me the URL and what you built.</code></pre>
+    <p class="fine" id="copy-status" role="status" aria-live="polite">The skills are plain folders: copy or symlink them to wherever your agent reads skills. <a href="docs/#skills">More in the docs</a>.</p>
+  </div>
+</section>
+
 
 <section class="perf" aria-labelledby="fast">
   <div class="perf-text">
@@ -96,6 +142,7 @@
 </section>
 
 <section class="closing">
+  <img class="doodle" src="doodle-start.svg" alt="" width="280" height="187">
   <h2>Start with one element</h2>
   <p>The docs build one small todo app chapter by chapter, from a single UI element to server rendering.</p>
   <div class="ctas">
@@ -107,7 +154,7 @@
 </main>
 
 <footer class="foot">
-  <p>MIT licensed · <a href="https://github.com/earkeep/framework">GitHub</a> · <a href="docs/">Docs</a></p>
+  <p>MIT licensed · <a href="https://github.com/earkeep/framework">GitHub</a> · <a href="https://github.com/earkeep/framework/issues">Issues</a> · <a href="docs/">Docs</a></p>
   <p>Built for <a href="https://earkeep.com">Earkeep</a>, the ambient meeting transcriber, whose apps run on it.</p>
 </footer>
 

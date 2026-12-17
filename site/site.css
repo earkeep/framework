@@ -1,17 +1,6 @@
-/* The landing page. Tokens from Earkeep's DESIGN.md, as in docs/style.css: warm paper, one cool accent, hairlines. */
+/* The landing page. Tokens, typography and the header come from the docs' chrome.css, so both halves of the site match;
+   this file holds what only the landing page has. */
 :root {
-  --bg: #fdfbf7;
-  --panel: #f7f3eb;
-  --card: #ffffff;
-  --border: #e6ddcd;
-  --hairline: #ece6da;
-  --ink: #322e27;
-  --text-2: #6f685b;
-  --text-3: #7a7263;
-  --accent: #4a9eff;
-  --accent-strong: #1668d8;
-  --on-accent: #ffffff;
-  --soft: #4a9eff12;
   --bar: #d9d0bf;
   --code-bg: #2a2723;
   --code-ink: #ece6dc;
@@ -19,40 +8,14 @@
   --code-t: #e9c46a;
   --code-s: #a8c99a;
   --code-c: #a39a8b;
-  --font: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1a17;
-    --panel: #211f1b;
-    --card: #2a2723;
-    --border: #3a352e;
-    --hairline: #312d27;
-    --ink: #ece6dc;
-    --text-2: #b5ac9c;
-    --text-3: #8f8778;
-    --accent-strong: #4a9eff;
-    --on-accent: #141310;
-    --soft: #4a9eff1a;
     --bar: #4a443b;
     --code-bg: #141310;
   }
 }
 
-* {
-  box-sizing: border-box;
-}
-html {
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px/1.6 var(--font);
-  -webkit-font-smoothing: antialiased;
-}
-body {
-  margin: 0;
-}
 a {
   color: var(--accent-strong);
   text-decoration: none;
@@ -71,8 +34,11 @@ h3 {
   line-height: 1.15;
   margin: 0;
 }
+img {
+  max-width: 100%;
+  height: auto;
+}
 
-.top,
 main > section,
 .foot {
   max-width: 1120px;
@@ -81,65 +47,23 @@ main > section,
   padding-right: 24px;
 }
 
-/* Header */
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding-top: 24px;
-  padding-bottom: 24px;
-}
-.mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink);
-  font-weight: 700;
-  font-size: 18px;
-}
-.mark:hover {
-  text-decoration: none;
-}
-.glyph {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font: 700 13px var(--mono);
-}
-.top nav {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}
-.top nav a {
-  color: var(--text-2);
-  font-weight: 500;
-}
-.top nav a:hover {
-  color: var(--ink);
-  text-decoration: none;
-}
-.gh {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.gh svg {
-  width: 16px;
-  height: 16px;
-  fill: currentColor;
-}
-
 /* Hero */
 .hero {
-  padding-top: 80px;
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 40px;
+  align-items: center;
+  padding-top: 64px;
   padding-bottom: 64px;
-  text-align: center;
+}
+.doodle {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.hero .doodle {
+  max-width: 400px;
+  justify-self: center;
 }
 .eyebrow {
   margin: 0 0 16px;
@@ -150,21 +74,19 @@ main > section,
   text-transform: uppercase;
 }
 .hero h1 {
-  font-size: clamp(40px, 7vw, 72px);
+  font-size: clamp(40px, 6vw, 64px);
   font-weight: 700;
   max-width: 14ch;
-  margin: 0 auto;
 }
 .lead {
   max-width: 640px;
-  margin: 24px auto 0;
+  margin: 24px 0 0;
   color: var(--text-2);
   font-size: 19px;
 }
 .ctas {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: 16px;
   margin-top: 40px;
 }
@@ -204,12 +126,59 @@ main > section,
   font-size: 14px;
 }
 
-/* Code */
-.code-pair {
-  display: grid;
-  grid-template-columns: 2fr 3fr;
-  gap: 24px;
+/* Examples: a strip of tabs over one code surface. Without scripts every example shows, one under the other. */
+.examples {
   padding-bottom: 80px;
+}
+.examples h2,
+.skills h2,
+.features h2,
+.perf h2,
+.closing h2 {
+  font-size: clamp(28px, 4vw, 40px);
+}
+.examples h2 {
+  text-align: center;
+}
+.section-lead {
+  margin: 16px 0 40px;
+  text-align: center;
+  color: var(--text-2);
+}
+.tabbed {
+  display: grid;
+  gap: 24px;
+}
+.tab-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scrollbar-width: thin;
+}
+.tab-strip button {
+  flex: none;
+  height: 40px;
+  padding: 0 16px;
+  font: 600 15px var(--font);
+  color: var(--text-2);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tab-strip button:hover {
+  color: var(--ink);
+  border-color: var(--text-3);
+}
+.tab-strip button[aria-selected="true"] {
+  color: var(--on-accent);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+.tab-strip button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 .code {
   margin: 0;
@@ -217,11 +186,13 @@ main > section,
   background: var(--code-bg);
   color: var(--code-ink);
   overflow: hidden;
+  min-width: 0;
 }
 .code figcaption {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
   padding: 16px 24px;
   border-bottom: 1px solid #ffffff14; /* a hairline on the dark code surface */
   font-size: 13px;
@@ -239,6 +210,7 @@ main > section,
   overflow-x: auto;
   font-size: 14px;
   line-height: 1.7;
+  tab-size: 2;
 }
 .k {
   color: var(--code-k);
@@ -252,12 +224,16 @@ main > section,
 .c {
   color: var(--code-c);
 }
-.code-note {
-  grid-column: 1 / -1;
-  max-width: 720px;
-  margin: 0 auto;
-  color: var(--text-2);
-  text-align: center;
+.code .code-note {
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid #ffffff14;
+  color: var(--code-c);
+  font-size: 15px;
+}
+.code .code-note code {
+  color: var(--code-ink);
+  font-size: 14px;
 }
 
 /* Features */
@@ -357,12 +333,108 @@ main > section,
   text-align: right;
 }
 
+/* Skills */
+.skills {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 24px 64px;
+  align-items: center;
+  padding-top: 64px;
+  padding-bottom: 80px;
+  border-top: 1px solid var(--hairline);
+}
+.skills .doodle {
+  grid-column: 1;
+  grid-row: 1;
+  max-width: 360px;
+  justify-self: center;
+}
+.skills-text {
+  grid-column: 2;
+  grid-row: 1;
+}
+.skills-text p {
+  margin: 16px 0 0;
+  color: var(--text-2);
+}
+.skill-list {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+.skill-list code {
+  color: var(--ink);
+  font-size: 13px;
+  margin-right: 4px;
+}
+.prompt {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+}
+.prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--hairline);
+}
+.prompt-head h3 {
+  font-size: 18px;
+}
+.prompt pre {
+  margin: 0;
+  padding: 24px;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.prompt .fine {
+  margin: 0;
+  padding: 16px 24px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+.btn.copy {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 15px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.btn.copy.done {
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+}
+.btn:focus-visible,
+.prompt pre:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
 /* Closing */
 .closing {
   padding-top: 64px;
   padding-bottom: 80px;
   text-align: center;
   border-top: 1px solid var(--hairline);
+}
+.closing .doodle {
+  max-width: 280px;
+  margin: 0 auto 24px;
 }
 .closing p {
   color: var(--text-2);
@@ -384,9 +456,25 @@ main > section,
 }
 
 @media (max-width: 880px) {
-  .code-pair,
+  .hero {
+    grid-template-columns: 1fr;
+    padding-top: 40px;
+  }
+  .hero .doodle {
+    max-width: 280px;
+    grid-row: 1;
+  }
+  .skills,
   .perf {
     grid-template-columns: 1fr;
+  }
+  .skills-text,
+  .skills .doodle {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .skills .doodle {
+    max-width: 240px;
   }
   .grid {
     grid-template-columns: 1fr 1fr;
@@ -396,16 +484,47 @@ main > section,
   }
 }
 @media (max-width: 560px) {
+  main > section,
+  .foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
   .grid {
     grid-template-columns: 1fr;
   }
-  .hero {
-    padding-top: 48px;
-  }
-  .top nav {
-    gap: 16px;
+  .hero h1 {
+    font-size: 36px;
   }
   .lead {
     font-size: 17px;
+  }
+  .ctas .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .code figcaption,
+  .code .code-note,
+  .prompt-head {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .code pre,
+  .prompt pre {
+    padding: 16px;
+    font-size: 13px;
+  }
+  .prompt-head {
+    flex-wrap: wrap;
+  }
+  .bar {
+    grid-template-columns: 72px 1fr 48px;
+    gap: 8px;
+  }
+  .examples,
+  .features,
+  .skills,
+  .perf,
+  .closing {
+    padding-bottom: 48px;
   }
 }

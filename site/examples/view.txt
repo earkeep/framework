@@ -1,0 +1,25 @@
+import { ViewElement, container, html, repeat } from "@earkeep/framework";
+import type { Todo } from "./todo_model";
+
+// What the view needs: display-ready data and commands, nothing about where they come from
+export interface TodoListViewModel {
+  readonly items: readonly Todo[];
+  readonly remaining: number;
+  readonly loading: boolean;
+  draft: string; // writable: the view binds the input to it
+  add(): void;
+}
+
+// What it provides and needs, in one line
+@container<[], [TodoListViewModel]>()
+export class TodoList extends ViewElement<TodoListViewModel> {
+  render(vm: TodoListViewModel) {
+    if (vm.loading) return html`<p>Loading…</p>`;
+    return html`
+      <input bind=${vm.draft}>
+      <button @click=${vm.add}>Add</button>
+      <ul>${repeat(vm.items, (t) => t.id, (t) => html`<li>${t.title}</li>`)}</ul>
+      <p>${vm.remaining} left</p>
+    `;
+  }
+}

@@ -1,0 +1,21 @@
+import { mount, fake, testServices } from "@earkeep/framework/testing";
+import * as app from "./todo_app.services";
+
+// A ViewModel is a plain class: no framework, no DOM
+const todos = new TodoModel(fakeApi);
+await todos.start(new AbortController().signal);
+const vm = new TodoListViewModel(todos);
+vm.draft = "Buy milk";
+vm.add();
+expect(vm.remaining).toBe(1);
+expect(vm.draft).toBe("");
+
+// A mounted view over the real services, with a fake API
+it("lists the todos", async () => {
+  const { element, dispose } = await mount(TodoList, {
+    services: [testServices({ real: [app], fakes: [fake<TodoApi>(fakeApi)] })],
+    fakes: [fake<TodoApi>({ list: async () => [{ id: "1", title: "Read", done: false }] })],
+  });
+  expect(element.textContent).toContain("Read");
+  dispose();
+});

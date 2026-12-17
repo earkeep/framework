@@ -1,0 +1,26 @@
+import { UIElement, html } from "@earkeep/framework";
+
+export interface TagChipProps {
+  label: string;
+  removable?: boolean;
+}
+
+type TagChipEvents = { remove: void };
+
+export class TagChip extends UIElement<TagChipProps, TagChipEvents> {
+  render({ label, removable }: TagChipProps) {
+    return html`
+      <span class="tag">
+        ${label}
+        ${removable ? html`<button @click=${this.dismiss}>×</button>` : null}
+      </span>
+    `;
+  }
+
+  private dismiss() {
+    this.emit("remove");
+  }
+}
+
+// Used as a native element: attributes in markup, a property and a listener from a template
+html`<x-tag-chip .label=${tag.name} removable @remove=${tag.remove}></x-tag-chip>`;
