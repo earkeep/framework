@@ -16,7 +16,6 @@ A ViewModel interface sits beside the view that draws it, and the `@container` l
 
 ```ts
 import { ViewElement, container, html } from "@earkeep/framework";
-import type { TodoItemViewModel } from "./todo_item";
 
 export interface TodoListViewModel {
   readonly remaining: number;
@@ -25,7 +24,7 @@ export interface TodoListViewModel {
   add(): void;
 }
 
-@container<[], [TodoListViewModel, TodoItemViewModel]>()
+@container<[], [TodoListViewModel]>()
 export class TodoList extends ViewElement<TodoListViewModel> {
   render(vm: TodoListViewModel) {
     if (vm.loading) return html`<p>Loading…</p>`;

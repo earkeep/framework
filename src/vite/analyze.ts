@@ -870,7 +870,7 @@ class Analyzer {
     if (named) {
       const component = components.find((c) => c.cls.name === named);
       if (!component) this.errors.push(`The root view ${named} (the plugin's root option) is not a view of this project.`);
-      else if (!component.declared) {
+      else if (component.kind === "view" && !component.declared) {
         this.errors.push(
           `${named} is the root view, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to it.`,
         );
@@ -881,17 +881,18 @@ class Analyzer {
     if (!existsSync(html)) return null;
     const text = readFileSync(html, "utf8");
     const body = text.slice(text.search(/<body[\s>]/i) >= 0 ? text.search(/<body[\s>]/i) : 0);
-    for (const m of body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)) {
-      const component = components.find((c) => c.tag === m[1]);
-      if (!component) continue;
-      if (!component.declared) {
-        this.errors.push(
-          `<${component.tag}> is the root element in index.html, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${component.cls.name}.`,
-        );
-      }
-      return component;
+    // The first view in the page; a page of UI elements alone has its first one, which needs no declaration.
+    const found = [...body.matchAll(/<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g)]
+      .map((m) => components.find((c) => c.tag === m[1]))
+      .filter((c): c is ComponentInfo => !!c);
+    const component = found.find((c) => c.kind === "view") ?? found[0];
+    if (!component) return null;
+    if (component.kind === "view" && !component.declared) {
+      this.errors.push(
+        `<${component.tag}> is the root element in index.html, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${component.cls.name}.`,
+      );
     }
-    return null;
+    return component;
   }
 
   // Build errors.

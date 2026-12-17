@@ -24,6 +24,11 @@ describe("the published package", () => {
     }
   });
 
+  it("is committed pointing at the sources, never at dist/ (a pack repoints it only while it runs)", () => {
+    for (const file of Object.values(manifest.exports as Record<string, string>)) expect(file).toMatch(/^\.\/src\//);
+    for (const file of Object.values(manifest.bin as Record<string, string>)) expect(file).toMatch(/^(\.\/)?bin\//);
+  });
+
   it("imports no TypeScript file at run time", () => {
     const vite = readFileSync(join(root, "dist/vite/index.js"), "utf8");
     expect(vite).toContain("testing_setup${extname(import.meta.url)}");
@@ -38,6 +43,10 @@ describe("the published package", () => {
     }
     expect(existsSync(join(root, "bin/chrome_server.js"))).toBe(true);
     expect(existsSync(join(root, "dist/virtual.d.ts"))).toBe(true);
+    // Kept references to it point at the shipped copy, not into src/.
+    expect(readFileSync(join(root, "dist/testing.d.ts"), "utf8")).toMatch(
+      /^\/\/\/ <reference path="\.\/virtual\.d\.ts" preserve="true" \/>/,
+    );
     expect(manifest.files).toEqual(expect.arrayContaining(["dist", "bin/chrome_server.js", "docs", "skills"]));
   });
 

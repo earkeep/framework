@@ -1,4 +1,4 @@
-/// <reference path="./virtual.d.ts" />
+/// <reference path="./virtual.d.ts" preserve="true" />
 /** Stories and tests: fake by default, real by choice. A story or test container holds only what is listed:
  * `real` names production services to run, `fakes` takes the place of production services, `services` loads both
  * from test services. Everything a view reaches must be supplied, and every entry must be reached. */

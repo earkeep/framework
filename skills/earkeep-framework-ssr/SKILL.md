@@ -5,7 +5,7 @@ description: Use when rendering @earkeep/framework pages on the server with @ear
 
 # Server rendering, hydration and lazy elements
 
-Entry point: `earkeep-framework`. Docs: `ssr.html`. The renderer is `@earkeep/framework/ssr`, in `src/ssr/`.
+Entry point: `earkeep-framework`. Docs: `ssr.html`. The renderer is `@earkeep/framework/ssr`.
 
 Elements, services and models run unchanged on the server and in the browser. The server renders the page, writes model state into it, and the browser adopts the markup instead of drawing again. A template written as JSX (`.tsx`) is compiled to the same plan as an `html` template string, so it renders and hydrates exactly the same way: nothing below depends on the syntax.
 

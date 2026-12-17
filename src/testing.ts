@@ -1,4 +1,4 @@
-/// <reference path="./virtual.d.ts" />
+/// <reference path="./virtual.d.ts" preserve="true" />
 import "virtual:earkeep/registry";
 import { observeMock } from "./reactivity.ts";
 import { mountStory } from "./stories.ts";

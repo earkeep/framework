@@ -152,6 +152,9 @@ describe("under Vitest", () => {
     const { test } = plugin.config({}, { command: "serve" });
     expect(test.server.deps.inline).toEqual(["@earkeep/framework"]);
     expect(test.setupFiles).toHaveLength(1);
+    // A user who inlines everything keeps that: an array merged into `true` would break it.
+    const all = plugin.config({ test: { server: { deps: { inline: true } } } }, { command: "serve" }) as unknown as { test: object };
+    expect(all.test).not.toHaveProperty("server");
   });
 
   it("keys Vitest's transform cache by the project's wiring, the same while the wiring is", async () => {

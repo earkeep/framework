@@ -10,9 +10,9 @@
 //                                     publish: npm sends the registry the manifest it reads after packing, which postpack has
 //                                     already restored, so this publishes with the manifest pointed at dist/ throughout
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -38,6 +38,17 @@ function build(): void {
   execFileSync(process.execPath, [tsc, "-p", join(root, "tsconfig.build.json")], { cwd: root, stdio: "inherit" });
   // Ambient declarations of the virtual modules are not emitted by tsc.
   copyFileSync(join(root, "src/virtual.d.ts"), join(dist, "virtual.d.ts"));
+  // tsc keeps a `/// <reference path>` to it as a path into src/, which is not shipped: point it at the copy.
+  for (const entry of readdirSync(dist, { recursive: true, encoding: "utf8" })) {
+    if (!entry.endsWith(".d.ts")) continue;
+    const file = join(dist, entry);
+    const text = readFileSync(file, "utf8");
+    const fixed = text.replace(
+      /(<reference path=")[^"]*src\/virtual\.d\.ts"/g,
+      `$1${relative(dirname(file), join(dist, "virtual.d.ts")).replace(/^(?!\.)/, "./")}"`,
+    );
+    if (fixed !== text) writeFileSync(file, fixed);
+  }
   // The commands: the repository's wrappers import src/*.ts, the installed ones the compiled files.
   mkdirSync(join(dist, "bin"), { recursive: true });
   for (const name of ["earkeep.js", "earkeep_ssr.js"]) {
@@ -63,7 +74,8 @@ function prepack(): void {
     "./virtual": { types: "./dist/virtual.d.ts" },
     "./package.json": "./package.json",
   };
-  manifest.bin = { earkeep: "./dist/bin/earkeep.js", "earkeep-ssr": "./dist/bin/earkeep_ssr.js" };
+  // Without a leading "./": npm drops (with a warning) a bin path that has one.
+  manifest.bin = { earkeep: "dist/bin/earkeep.js", "earkeep-ssr": "dist/bin/earkeep_ssr.js" };
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 }
 

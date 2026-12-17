@@ -187,6 +187,14 @@ export class Clock extends UIElement<{ label: string }> {
       /x-hello-app[\s\S]*@container/,
     );
   });
+
+  it("a UI element as the root element in index.html needs no declaration (DI-17)", async () => {
+    const ui = `import { UIElement, html } from "@earkeep/framework";
+export class HelloApp extends UIElement<{ label?: string }> {
+  render({ label }: { label?: string }) { return html\`<p>\${label}</p>\`; }
+}`;
+    await expect(buildProject({ "src/HelloApp.ts": ui })).resolves.toBeDefined();
+  });
 });
 
 describe("templates are compiled at build time", () => {

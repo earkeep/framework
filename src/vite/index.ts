@@ -227,7 +227,9 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
     /** For the earkeep command, and for the server renderer's plugin (src/ssr/vite.ts), which refuses an app built without server rendering. */
     api: { gallery, serverRender, report: () => report(get().analysis(), (f) => relative(config.root, f).split(sep).join("/")) },
 
-    config(_, env) {
+    config(user, env) {
+      // A user's `inline: true` already loads everything through Vite, and an array merged into it would break it.
+      const inlineAll = (user as { test?: { server?: { deps?: { inline?: unknown } } } }).test?.server?.deps?.inline === true;
       return {
         // Read by the framework's sources; outside Vite every feature stays on.
         define: {
@@ -238,7 +240,7 @@ export default function earkeep(options: EarkeepOptions = {}): Plugin {
           setupFiles: [fileURLToPath(new URL(`../testing_setup${extname(import.meta.url)}`, import.meta.url))],
           // The framework's testing modules import the plugin's virtual modules, which only Vite's own loader knows: an
           // installed copy (under node_modules) is otherwise left to Node's.
-          server: { deps: { inline: ["@earkeep/framework"] } },
+          ...(inlineAll ? {} : { server: { deps: { inline: ["@earkeep/framework"] } } }),
         },
       } as Record<string, unknown>;
     },

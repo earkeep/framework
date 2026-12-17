@@ -336,7 +336,7 @@ export function analyzeServices(ctx: ServicesContext, catalog: Catalog): Service
 
   // The root's Needs are the app's boundaries: what its entry supplies. Anything else nothing on the path provides.
   const root = a.root;
-  if (root?.declared) {
+  if (root) {
     const boundaries = ctx.project.config.boundaries ?? [];
     const allowed = (t: string) => boundaries.some((b) => (b.endsWith("*") ? t.startsWith(b.slice(0, -1)) : b === t || b === display(t)));
     for (const [t, why] of needs.get(root)!) {

@@ -36,6 +36,45 @@ export class PlainView extends ViewElement<AppViewModel> { render(vm: AppViewMod
     );
     expect(message).toContain("PlainView is the root view, so it must declare what it provides");
   });
+
+  it("may be a UI element, which has no ViewModel to declare (DI-17)", async () => {
+    await expect(
+      buildProject(
+        {
+          ...appended,
+          "src/chip.ts": `
+import { UIElement, html } from "@earkeep/framework";
+export class Chip extends UIElement<{ label?: string }> { render({ label }: { label?: string }) { return html\`<b>\${label}</b>\`; } }`,
+        },
+        { ...options, root: "Chip" },
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps the root checks for the view a UI element only wraps or comes before (DI-17)", async () => {
+    const header = `
+import { UIElement, html } from "@earkeep/framework";
+export class SiteHeader extends UIElement<{ label?: string }> { render() { return html\`<b></b>\`; } }`;
+    const shell = `
+import { UIElement, html } from "@earkeep/framework";
+export class Shell extends UIElement<{ label?: string }> { render() { return html\`<x-app></x-app>\`; } }`;
+    const unmet = "is provided nowhere on the path, and is not one of the app's boundaries";
+    // The view after a header is the root, as it is alone.
+    const before = await fails(
+      {
+        "index.html": `<!doctype html><html><body><x-site-header></x-site-header><x-app></x-app></body></html>`,
+        "src/site_header.ts": header,
+      },
+      {},
+    );
+    expect(before).toContain(unmet);
+    // A UI element wrapping the view is the root, and the view's needs are checked all the same.
+    const wrapped = await fails(
+      { "index.html": `<!doctype html><html><body><x-shell></x-shell></body></html>`, "src/shell.ts": shell },
+      {},
+    );
+    expect(wrapped).toContain(unmet);
+  });
 });
 
 describe("what the page preloads for its root", () => {
