@@ -1,4 +1,4 @@
-# What wrangler.jsonc serves from docs/ is the pages, their style and nav.js;
+# What cloudflare.config.ts serves from docs/ is the pages, their style and nav.js;
 # the checks and indexes beside them belong to the test suite.
 *.ts
 *.json

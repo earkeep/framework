@@ -27,7 +27,7 @@ npm run dev           # the test app, with its gallery at /__gallery
 
 [`docs/spec.html`](./docs/spec.html) lists every rule by ID, and each rule has its test. Agent skills for writing code on the framework are in [`skills/`](./skills/), starting with `earkeep-framework`.
 
-The docs site deploys with `npm run docs:deploy` (wrangler, signed in with `wrangler login` or `CLOUDFLARE_API_TOKEN`).
+The docs site deploys with `npm run docs:deploy` (Cloudflare's `cf` CLI, signed in to the account that holds it).
 
 ## Where development happens
 

@@ -39,7 +39,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/app/tsconfig.json && tsc --noEmit -p test/ssr/tsconfig.json",
     "dev": "vite test/app",
     "test:runtimes": "vitest run --project ssr-runtimes",
-    "docs:deploy": "npx wrangler@4 deploy"
+    "docs:deploy": "npx cf@1 deploy docs"
   },
   "dependencies": {
     "parse5": "^8.1.0",
