@@ -73,8 +73,11 @@ export interface Analysis {
   root: ComponentInfo | null;
   /** The other framework elements index.html names beside the root: loaded with the page like the root. */
   pageElements: ComponentInfo[];
-  /** The root, then the other elements of index.html that are in no other custom element: DI-17 holds each of them. */
+  /** The root, then the other elements of index.html that are in no view (a view or a UI element each): DI-17 holds each of them. */
   topLevel: ComponentInfo[];
+  /** The elements index.html puts inside a view, by that view: its children as much as those of its template, so what they
+   * need is what the view needs. */
+  pageChildren: Map<ComponentInfo, ComponentInfo[]>;
   stories: { file: string; order: string[] }[];
   errors: string[];
   /** Findings of the checks set to warn: the build reports them and goes on. */

@@ -246,10 +246,14 @@ export function deriveNeeds(a: Analysis, all: boolean) {
     // its own view model), but it does not climb, since no provider on the path could ever build it.
     if ((c.declared || all) && c.vmToken && (c.declared || !a.isExternal(c.vmToken))) add(c.vmToken, "its view model");
     for (const m of c.declared?.members ?? []) for (const t of depTokens(m.service.deps)) add(t, `${m.service.name} needs it`);
-    for (const tag of c.templateTags) {
-      const child = a.componentForTag(tag, c.cls.file);
+    const children = [
+      ...c.templateTags.map((tag) => a.componentForTag(tag, c.cls.file)),
+      // What index.html puts inside a view is its child as much as what its template holds.
+      ...(a.pageChildren.get(c) ?? []),
+    ];
+    for (const child of children) {
       if (!child || child === c) continue;
-      for (const [t, why] of compute(child)) if (!a.isExternal(t)) add(t, `${why} < ${tag}`);
+      for (const [t, why] of compute(child)) if (!a.isExternal(t)) add(t, `${why} < ${child.tag}`);
     }
     gross.set(c, everything);
     const provided = new Set(c.declared?.members.flatMap((m) => m.service.provides));
@@ -335,7 +339,7 @@ export function analyzeServices(ctx: ServicesContext, catalog: Catalog): Service
   }
 
   // The root's Needs are the app's boundaries: what its entry supplies. Anything else nothing on the path provides.
-  // Every top-level view, the root and the others index.html names beside it: nothing above any of them provides anything.
+  // Every top-level element, the root and the others index.html names in no view: nothing above any of them provides anything.
   for (const root of a.topLevel) {
     const boundaries = ctx.project.config.boundaries ?? [];
     const allowed = (t: string) => boundaries.some((b) => (b.endsWith("*") ? t.startsWith(b.slice(0, -1)) : b === t || b === display(t)));

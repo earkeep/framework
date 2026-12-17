@@ -580,6 +580,7 @@ class Analyzer {
       root,
       pageElements: this.pageElements,
       topLevel: this.topLevel,
+      pageChildren: this.pageChildren,
       stories,
       errors: this.errors,
       warnings: this.warnings,
@@ -872,17 +873,21 @@ class Analyzer {
   private pageElements: ComponentInfo[] = [];
   /** The root, then the other views and elements in index.html that are in no other custom element. */
   private topLevel: ComponentInfo[] = [];
+  /** The elements index.html puts inside a view, by that view: its children as much as those of its template. */
+  private pageChildren = new Map<ComponentInfo, ComponentInfo[]>();
 
   /** The root: the plugin's `root` option, else the first view index.html names (a page of UI elements alone has its first
-   * one, which needs no declaration). Every other element index.html names is in `pageElements`; each view among them
-   * declares what it provides, like the root. */
+   * one, which needs no declaration). Every other element index.html names is in `pageElements`; the top-level ones are held to the
+   * boundaries (DI-17), and a view declares its container, checked with the others. */
   private rootComponent(components: ComponentInfo[]): ComponentInfo | null {
     this.pageElements = [];
     this.topLevel = [];
+    this.pageChildren = new Map();
     const html = join(this.project.root, "index.html");
-    const tags = existsSync(html) ? pageTags(readFileSync(html, "utf8")) : [];
-    const found = tags.map(({ tag }) => components.find((c) => c.tag === tag)).filter((c): c is ComponentInfo => !!c);
-    const top = new Set(tags.filter((t) => t.top).map((t) => t.tag));
+    const occurrences = (existsSync(html) ? pageTags(readFileSync(html, "utf8")) : [])
+      .map(({ tag, ancestors }) => ({ component: components.find((c) => c.tag === tag), ancestors }))
+      .filter((o): o is { component: ComponentInfo; ancestors: string[] } => !!o.component);
+    const found = [...new Set(occurrences.map((o) => o.component))];
     const named = this.project.config.root;
     let root: ComponentInfo | undefined;
     if (named) {
@@ -896,17 +901,23 @@ class Analyzer {
       if (!root) return null;
     }
     this.pageElements = found.filter((c) => c !== root);
-    // Beside the root, not inside it (or another element), a view has nothing above it to provide for it: it declares like the root.
-    this.topLevel = [root, ...this.pageElements.filter((c) => top.has(c.tag))];
-    for (const view of this.topLevel) {
-      if (view.kind !== "view" || view.declared) continue;
-      const which =
-        view === root
-          ? named
-            ? `${named} is the root view`
-            : `<${view.tag}> is the root element in index.html`
-          : `<${view.tag}> is in index.html`;
-      this.errors.push(`${which}, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${view.cls.name}.`);
+    // Only a view's overlay answers for what is inside it: an element nested in a view is that view's child, as one in its
+    // template is, and its needs are the view's. An element in no view (beside the root, or in a UI element or a custom element
+    // of another library) has nothing above it to provide for it: it is held to the boundaries like the root.
+    const viewOf = (ancestors: string[]) => {
+      const tag = [...ancestors].reverse().find((t) => components.find((c) => c.tag === t)?.kind === "view");
+      return tag && components.find((c) => c.tag === tag);
+    };
+    const top = new Set<ComponentInfo>([root]);
+    for (const { component, ancestors } of occurrences) {
+      const parent = viewOf(ancestors);
+      if (!parent) top.add(component);
+      else this.pageChildren.set(parent, [...new Set([...(this.pageChildren.get(parent) ?? []), component])]);
+    }
+    this.topLevel = [...top];
+    if (root.kind === "view" && !root.declared) {
+      const which = named ? `${named} is the root view` : `<${root.tag}> is the root element in index.html`;
+      this.errors.push(`${which}, so it must declare what it provides: add \`@container<[Provides], [Needs]>()\` to ${root.cls.name}.`);
     }
     return root;
   }
@@ -981,29 +992,29 @@ type Template = DefaultTreeAdapterMap["element"] & { content: DefaultTreeAdapter
 
 const HTML = "http://www.w3.org/1999/xhtml";
 
-/** The tag of every custom element in the page (a name with a dash, lowercased by the parser, in the HTML namespace: an
- * element in an svg is never upgraded), once each, in document order. `top` tells that one of them is in no other custom
- * element, which could answer for it: nothing above it provides anything. Comments, the text of scripts, styles and
- * textareas, and attribute values are not elements. A `<template>` holds nothing the page shows, except a declarative
- * shadow root (`shadowrootmode` open or closed), whose content is its host's own. */
-export function pageTags(html: string): { tag: string; top: boolean }[] {
-  const tags = new Map<string, boolean>();
-  const walk = (node: Node, inside: boolean) => {
-    let within = inside;
+/** Every custom element in the page (a name with a dash, lowercased by the parser, in the HTML namespace: an element in an
+ * svg is never upgraded), in document order, with the tags of the custom elements around it, outermost first (a declarative
+ * shadow root's host is around what it holds). Comments, the text of scripts, styles and textareas, and attribute values are
+ * not elements. A `<template>` holds nothing the page shows, except a declarative shadow root (`shadowrootmode` open or
+ * closed), whose content is its host's own. */
+export function pageTags(html: string): { tag: string; ancestors: string[] }[] {
+  const found: { tag: string; ancestors: string[] }[] = [];
+  const walk = (node: Node, ancestors: string[]) => {
+    let around = ancestors;
     if ("tagName" in node) {
       if (node.tagName.includes("-") && node.namespaceURI === HTML) {
-        tags.set(node.tagName, !!tags.get(node.tagName) || !inside);
-        within = true;
+        found.push({ tag: node.tagName, ancestors });
+        around = [...ancestors, node.tagName];
       }
       if (node.tagName === "template") {
         const element = node as Element;
         if (element.attrs.some((a) => a.name === "shadowrootmode" && /^(open|closed)$/i.test(a.value)))
-          walk((element as Template).content, inside);
+          walk((element as Template).content, ancestors);
         return;
       }
     }
-    if ("childNodes" in node) node.childNodes.forEach((child) => walk(child, within));
+    if ("childNodes" in node) node.childNodes.forEach((child) => walk(child, around));
   };
-  walk(parse(html), false);
-  return [...tags].map(([tag, top]) => ({ tag, top }));
+  walk(parse(html), []);
+  return found;
 }

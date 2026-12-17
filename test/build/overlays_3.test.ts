@@ -96,13 +96,38 @@ export class OtherPane extends ViewElement<OtherPaneViewModel> { render(vm: Othe
     expect(await fails(second("@container<[], [OtherPaneViewModel]>()"), options)).toContain(
       "OtherPaneViewModel (its view model) is provided nowhere on the path, and is not one of the app's boundaries",
     );
-    expect(await fails(second(""), options)).toContain("<x-other-pane> is in index.html, so it must declare what it provides");
-    // Inside another element, one is provided for by it, as at run time: loaded, and not held to the boundaries.
-    const inside = {
+    // Undeclared: one error for it, not two.
+    const undeclared = await fails(second(""), options);
+    expect(undeclared).toContain("no @container declaration, and nothing else builds OtherPaneViewModel");
+    expect(undeclared).not.toContain("so it must declare what it provides");
+    // Only a view's overlay answers for what is inside it. In no view (a wrapper that is a UI element or a library's element,
+    // or nothing), it has nothing above it to provide for it, and is held to the boundaries.
+    const unmet = "OtherPaneViewModel (its view model) is provided nowhere on the path, and is not one of the app's boundaries";
+    const card = `
+import { UIElement, html } from "@earkeep/framework";
+export class Card extends UIElement<{ label?: string }> { render() { return html\`<slot></slot>\`; } }`;
+    const placed = (body: string) => ({
       ...second("@container<[], [OtherPaneViewModel]>()"),
-      "index.html": `<!doctype html><html><body><x-app><x-other-pane></x-other-pane></x-app></body></html>`,
-    };
-    expect(await fails(inside, options)).not.toContain("OtherPaneViewModel (its view model) is provided nowhere");
+      "src/card.ts": card,
+      "index.html": `<!doctype html><html><body>${body}</body></html>`,
+    });
+    for (const body of [
+      "<x-app></x-app><x-other-pane></x-other-pane>",
+      "<x-app></x-app><sl-card><x-other-pane></x-other-pane></sl-card>",
+      "<x-app></x-app><x-card><x-other-pane></x-other-pane></x-card>",
+    ])
+      expect(await fails(placed(body), options), body).toContain(unmet);
+    // Inside a view it is that view's child, as one in its template is: the view must provide it or list it in Needs.
+    const inside = await fails(placed("<x-app><x-other-pane></x-other-pane></x-app>"), options);
+    expect(inside).not.toContain(unmet);
+    expect(inside).toContain("AppView");
+    expect(inside).toContain("missing: OtherPaneViewModel (its view model < x-other-pane)");
+    // Through a UI element and a view in a view, it is still the nearest view that answers.
+    expect(await fails(placed("<x-app><x-card><x-other-pane></x-other-pane></x-card></x-app>"), options)).toContain(
+      "missing: OtherPaneViewModel (its view model < x-other-pane)",
+    );
+    // A view nested in itself adds nothing.
+    expect(await fails(placed("<x-app><x-app></x-app></x-app>"), options)).not.toContain("missing: OtherPane");
   });
 
   it("loads every element index.html names, not only the root, and none named in a comment or a script (BLD-1)", async () => {
